@@ -186,18 +186,23 @@ Name the file under `[studio]` in the config as `rules`. Changing it replays eve
   copied into this repository, and the program makes no network requests.
 - The program writes one thing, a local cache (`~/.cache/oiv` unless the config says
   otherwise). The cache holds each session's summary with six sample prompts and answers,
-  its readings, a few facts about each reference, and the last validation table. Delete
-  the folder to remove them.
+  its readings, a few facts about each reference, and the last validation table. Secrets
+  in the samples are masked before they are saved, and the cache's database file can be
+  read by its owner alone. What it kept for a session file is erased the next time the
+  program runs after that file is removed. Delete the folder to remove everything.
 - The studio listens on 127.0.0.1 only, refuses requests addressed to another host name,
   and its pages load nothing from other origins. Fonts, styles and scripts come from the
   studio itself.
 - Secrets are masked before anything is shown. That covers ecash tokens (`cashuA...`),
-  private keys (`nsec1...`), API keys (`sk-...`), `Bearer` values, and fields with names
-  such as `token`, `api_key`, `mnemonic` or `password`.
+  private keys (`nsec1...`), API keys (`sk-...`), `Bearer` values, and any value kept under
+  a name such as `token`, `api_key`, `authorization`, `mnemonic` or `password`, at any
+  depth and in text that holds JSON. An answer's token probabilities are left out when
+  its tokens spell out masked text.
 - A proxy database, when the config names one, is opened read-only, and four tables of it
   are read by name.
 - A presenting switch replaces host names with Host A, Host B and so on, and hides them
-  inside stored text, for when others can see the screen.
+  inside stored text in any case, for when others can see the screen. That includes the
+  model name a host reported. A model named in your config is shown whole.
 
 ## What is not built yet
 

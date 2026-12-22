@@ -52,21 +52,20 @@ class Masker:
     def __init__(self, labels: Iterable[str], identifiers: dict[str, list[str]] | None = None):
         ordered = sorted(set(labels))
         self._labels = {name: f"Host {_letters(i)}" for i, name in enumerate(ordered)}
-        strings = set(ordered)
+        strings = {name for name in ordered if name}
         for values in (identifiers or {}).values():
             strings.update(v for v in values if v)
+        # Longest first, so a name inside a longer name never leaves the rest of it showing.
         self._strings = sorted(strings, key=len, reverse=True)
+        self._known = re.compile("|".join(re.escape(s) for s in self._strings), re.IGNORECASE) if self._strings else None
 
     def label(self, name: str) -> str:
         return self._labels.get(name, "Host")
 
     def scrub(self, text: str) -> str:
-        """Hides every known host identifier inside free text, and the host of any address."""
+        """Hides every known host identifier inside free text, in any case, and the host of any address."""
         text = _ADDRESS.sub(r"\1" + HIDDEN, text)
-        for s in self._strings:
-            if s in text:
-                text = text.replace(s, HIDDEN)
-        return text
+        return self._known.sub(HIDDEN, text) if self._known else text
 
 
 def titles(sessions, display: Display, tz=None) -> dict[str, tuple[str, str]]:

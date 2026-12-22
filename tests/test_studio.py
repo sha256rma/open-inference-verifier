@@ -4,7 +4,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import DECOY_SECRETS, build_audit_world
+from conftest import DECOY_SECRETS, PLAIN_SECRETS, build_audit_world, write_jsonl
 from oiv.studio.app import create_app
 
 
@@ -263,3 +263,45 @@ def test_a_changed_rules_file_is_picked_up_on_the_next_page(tmp_path):
     text = html.unescape(client.get("/rules").text)
     assert "every 10th answer" in text and "Text audit every 10 prompts" in text
     assert client.get("/progress").json()["state"] == "ready"
+
+
+def test_values_stored_under_secret_names_are_masked_on_every_page(studio):
+    client, workspace = studio
+    flaky = session_id(workspace, "audit1", "wl_node_same0")
+    seen = ""
+    for path in ("/", f"/sessions/{flaky}", f"/sessions/{flaky}/turns/0", f"/sessions/{flaky}/turns/41"):
+        text = page(client, path)
+        seen += text
+        for secret in PLAIN_SECRETS:
+            assert secret not in text, (path, secret)
+    for kept in ("attempt_failed", "httpStatus", "Api key", "x-api-key", "kept"):
+        assert kept in seen, kept
+
+
+def test_presenting_hides_a_host_name_inside_the_model_a_host_reported(studio):
+    client, workspace = studio
+    other = session_id(workspace, "audit1", "fp8_other3")
+    assert "hosted/other3/model-x" in page(client, f"/sessions/{other}")
+    client.post("/presenting")
+    try:
+        for path in ("/", f"/sessions/{other}", f"/sessions/{other}/turns/0"):
+            text = page(client, path)
+            assert "other3" not in text.lower(), path
+        assert "hosted/[hidden]/model-x" in page(client, f"/sessions/{other}")
+    finally:
+        client.post("/presenting")
+
+
+def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
+    answer = f"Paris {DECOY_SECRETS[2]}"
+    cut = [[answer[i:i + 5], -0.1, [[answer[i:i + 5], -0.1]]] for i in range(0, len(answer), 5)]
+    record = {"ts": 1000.0, "t": "t1", "q": "t1-city", "status": 200, "s": 1.0, "a": answer, "fin": "stop", "pt": 12, "ct": 9,
+              "model": "vendor/model-y", "prov": "Gamma", "lp": cut}
+    write_jsonl(tmp_path / "runs" / "gamma.jsonl", [record])
+    (tmp_path / "config.toml").write_text(
+        f'[studio]\ncache = "{tmp_path}/cache"\n\n[[source]]\nname = "direct"\nruns = "{tmp_path}/runs"\n', encoding="utf-8")
+    client = TestClient(create_app(tmp_path / "config.toml", background=False, allowed_hosts=["testserver"]))
+    (session,) = client.app.state.studio.workspace.sessions
+    text = page(client, f"/sessions/{session.id}/turns/0")
+    assert "Token probabilities" in text and "are not shown" in text and "tok-chosen" not in text
+    assert "[redacted]" in text and "decoy" not in text

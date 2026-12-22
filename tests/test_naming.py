@@ -90,3 +90,8 @@ def test_titles_add_the_time_when_day_and_route_still_repeat():
     sessions = [_S("a", "generic:api.maker.example", "maker", 20 * day), _S("b", "generic:api.maker.example", "maker", 20 * day + 6 * 3600)]
     named = titles(sessions, Display(routers={}, hosts={"api.maker.example": "Maker API"}, providers={}), tz=timezone.utc)
     assert named == {"a": ("Maker API", "21 January 1970, 00:00"), "b": ("Maker API", "21 January 1970, 06:00")}
+
+
+def test_scrub_hides_an_identifier_in_any_case():
+    masker = Masker(["Alpha via Hub"], {"s": ["Alpha"]})
+    assert masker.scrub("accounts/alpha/models/x and ALPHA") == "accounts/[hidden]/models/x and [hidden]"

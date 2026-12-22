@@ -35,6 +35,11 @@
     </details>
     {% endif %}
   </section>
+  {% elif t.bars_hidden %}
+  <section class="probs">
+    <h3>Token probabilities</h3>
+    <p class="quiet">The host returned probabilities for {{ t.tokens }} answer tokens. They are not shown, because the tokens spell out text that is masked on this page.</p>
+  </section>
   {% endif %}
   <section class="fields-all">
     <h3>Every saved field</h3>

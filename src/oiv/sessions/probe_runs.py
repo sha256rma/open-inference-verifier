@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Iterator
 
 from oiv.config import Source
+from oiv.redact import redact
 
 BUCKETS = 96
 SAMPLES = 6
@@ -168,10 +169,11 @@ def _summarise(session: Session) -> None:
             (session.activity if ok else session.failures)[bucket] += 1
     step = max(1, len(answered) // SAMPLES)
     for q, answer in answered[::step][:SAMPLES]:
-        session.samples.append({"question": q, "prompt": lookup.get(q, (None, {}))[0], "answer": answer})
+        # A summary is kept in the cache, so its samples are masked here and no secret is written there.
+        session.samples.append(redact({"question": q, "prompt": lookup.get(q, (None, {}))[0], "answer": answer}))
 
 
-SUMMARY = "1"
+SUMMARY = "2"
 
 
 def _stamp(path: Path | None) -> str:
@@ -195,11 +197,26 @@ def _unpack(data: dict) -> Session:
     return Session(**data)
 
 
+def _id(source: Source, relative: Path) -> str:
+    return hashlib.sha1(f"{source.name}/{relative.as_posix()}".encode()).hexdigest()[:12]
+
+
+def _forget(source: Source, store, found: set[str]) -> None:
+    """Drops what the cache kept for run files that are gone from the source's folder."""
+    for key in store.keys("summary"):
+        path = Path(key)
+        if key not in found and path.is_relative_to(source.runs) and not path.exists():
+            store.drop("summary", key)
+            store.drop("replay", _id(source, path.relative_to(source.runs)))
+
+
 def discover(source: Source, store=None) -> list[Session]:
     """Every run file under the source's folder, nested one level by tag or flat.
 
     Reading a file to summarise it takes time, so a store can be passed to remember
-    summaries until the file or the source's settings change.
+    summaries until the file or the source's settings change. What the store kept for a
+    file that has since been removed is dropped. A folder that is away as a whole, such as
+    an unplugged disk, drops nothing.
     """
     routes = _routes(source.routes)
     sessions = []
@@ -207,7 +224,10 @@ def discover(source: Source, store=None) -> list[Session]:
         return sessions
     setup = json.dumps([SUMMARY, str(source.questions), _stamp(source.questions), _stamp(source.routes), source.model,
                         source.via, source.settings], sort_keys=True)
-    for path in sorted(list(source.runs.glob("*/*.jsonl")) + list(source.runs.glob("*.jsonl"))):
+    paths = sorted(list(source.runs.glob("*/*.jsonl")) + list(source.runs.glob("*.jsonl")))
+    if store:
+        _forget(source, store, {str(path) for path in paths})
+    for path in paths:
         relative = path.relative_to(source.runs)
         fingerprint = f"{_stamp(path)}:{setup}"
         kept = store.get("summary", str(path), fingerprint) if store else None
@@ -216,7 +236,7 @@ def discover(source: Source, store=None) -> list[Session]:
             continue
         tag = relative.parts[0] if len(relative.parts) > 1 else None
         session = Session(
-            id=hashlib.sha1(f"{source.name}/{relative.as_posix()}".encode()).hexdigest()[:12],
+            id=_id(source, relative),
             source=source.name, path=path, tag=tag, route=path.stem, route_info=routes.get(path.stem),
             claimed_model=source.model, via=source.via, questions=source.questions, settings=dict(source.settings),
         )

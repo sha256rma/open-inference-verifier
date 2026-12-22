@@ -8,6 +8,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 
 DECOY_SECRETS = ["nsec1decoydecoydecoydecoydecoydecoy", "cashuAdecoytokendecoytokendecoytoken", "sk-or-v1-decoydecoydecoydecoy"]
+# Values with no telling shape. Only the name they are stored under marks them as secret.
+PLAIN_SECRETS = ["plain-header-value-7f3a", "plain-route-value-9c1e", "plain-field-value-2b6d"]
 
 
 def line(q, answer, *, status=200, ts=1000.0, provider="hub:Alpha", pt=12, first=None, **extra):
@@ -53,7 +55,8 @@ def make_proxy_db(path: Path, response_id: str = "resp-1"):
     db.execute("INSERT INTO request_attempts VALUES ('att-1','req-1',1,'primary','https://node-a.example','model-x','wl:node-a:alpha',1000,1001,502,'failed','bad gateway',NULL)")
     db.execute("INSERT INTO request_attempts VALUES ('att-2','req-1',2,'retry','https://node-a.example','model-x','wl:node-a:alpha',1001,1002,200,'succeeded',NULL,?)", (response_id,))
     db.execute("INSERT INTO request_events VALUES ('ev-1','req-1','att-1',1,1000,'attempt_started','https://node-a.example','{}')")
-    db.execute("INSERT INTO request_events VALUES ('ev-2','req-1','att-1',2,1001,'attempt_failed','https://node-a.example','{\"httpStatus\":502}')")
+    db.execute("INSERT INTO request_events VALUES ('ev-2','req-1','att-1',2,1001,'attempt_failed','https://node-a.example',?)",
+               (json.dumps({"httpStatus": 502, "headers": {"Authorization": f"Basic {PLAIN_SECRETS[0]}"}}),))
     db.execute("INSERT INTO usage_tracking VALUES ('use-1',1002,'model-x','https://node-a.example','req-1',0.0,0.04,12,3,15,'hub:Alpha',?,40.0,NULL)", (response_id,))
     db.execute("INSERT INTO sdk_storage VALUES ('api_keys', ?)", (DECOY_SECRETS[2],))
     db.execute("INSERT INTO sdk_storage VALUES ('xcashu_tokens', ?)", (DECOY_SECRETS[1],))
@@ -166,18 +169,21 @@ def build_audit_world(root: Path) -> Path:
             run(tag, f"wl:node:same{r}", Maker(), 8, 200 + 10 * r + t, "hub:Maker", start + 86400 * (t + 1) + 600 * r)
         for r in range(7):
             run(tag, f"fp8:other{r}", Maker(tilt=0.3, prompt_tokens=13), 8, 300 + 10 * r + t, f"hub:Other{r}",
-                start + 86400 * (t + 1) + 6000 + 600 * r, group="declares fp8")
+                start + 86400 * (t + 1) + 6000 + 600 * r, group="declares fp8",
+                **({"model": "hosted/other3/model-x"} if r == 3 else {}))
     flaky = root / "runs" / "audit1" / "wl_node_same0.jsonl"
     with flaky.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(line("t1-animal", "", status=429, ts=start + 86400 + 90.0,
                                      err=f"upstream said no. Authorization: Bearer abc.def-123 and {DECOY_SECRETS[1]}")) + "\n")
-        handle.write(json.dumps(line("t1-city", f"Paris {DECOY_SECRETS[2]}", ts=start + 86400 + 92.0, provider="hub:Maker",
-                                     id="leaky")) + "\n")
+        leaky = line("t1-city", f"Paris {DECOY_SECRETS[2]}", ts=start + 86400 + 92.0, provider="hub:Maker", id="leaky")
+        leaky["req"] = {"headers": {"x-api-key": PLAIN_SECRETS[2]}, "note": "kept"}
+        handle.write(json.dumps(leaky) + "\n")
     run("audit_thinking", "wl:node:same0", Maker(), 2, 400, "hub:Maker", start + 3 * 86400, rt=9, r="thinking it over")
     write_jsonl(root / "direct" / "gamma.jsonl", [
         {"ts": start + 4 * 86400 + i, "t": "t1", "q": "t1-animal", "status": 200, "s": 0.9, "a": "Dog", "fin": "stop", "pt": 12,
          "ct": 2, "rt": 0, "cost": 0.00002, "model": "vendor/model-y", "prov": "Gamma", "fp": "fp_1",
          "lp": [["Dog", -0.05, [["Dog", -0.05]]]]} for i in range(3)])
+    routes["wl:node:same0"]["api_key"] = PLAIN_SECRETS[1]
     (root / "routes.json").write_text(json.dumps(routes), encoding="utf-8")
     state = root / "state"
     state.mkdir(exist_ok=True)

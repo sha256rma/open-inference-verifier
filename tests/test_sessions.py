@@ -3,10 +3,11 @@ import sqlite3
 
 import pytest
 
-from conftest import DECOY_SECRETS, line
+from conftest import DECOY_SECRETS, line, write_jsonl
 from oiv.config import Source
 from oiv.sessions.probe_runs import discover, load_turns, read_page, read_raw
 from oiv.sessions.proxy_db import ProxyDb
+from oiv.store import Store
 
 
 def source(world, **changes):
@@ -155,3 +156,32 @@ def test_proxy_db_cannot_write(world):
 
 def test_missing_proxy_db_gives_no_rows(world):
     assert ProxyDb(world / "state" / "absent.db").lifecycle(["resp-1"]) == {}
+
+
+def test_samples_kept_in_the_cache_hold_no_secret(world, tmp_path):
+    write_jsonl(world / "runs" / "audit1" / "leaky.jsonl", [line("t1-animal", f"Otter {DECOY_SECRETS[2]}", ts=5000.0)])
+    store = Store(tmp_path / "cache" / "oiv.sqlite")
+    leaky = by_route(discover(source(world), store))["leaky"]
+    assert leaky.samples[0]["answer"] == "Otter [redacted]"
+    kept = " ".join(row[0] for row in sqlite3.connect(tmp_path / "cache" / "oiv.sqlite").execute("SELECT value FROM kept"))
+    assert "Otter" in kept and DECOY_SECRETS[2] not in kept and "sk-or-" not in kept
+
+
+def test_a_removed_run_file_takes_its_cached_rows_with_it(world, tmp_path):
+    store = Store(tmp_path / "oiv.sqlite")
+    first = by_route(discover(source(world), store))
+    gone, stays = first["fp8_beta-fp8"], first["wl_node-a_alpha"]
+    store.put("replay", gone.id, "f", {"firings": []})
+    store.put("replay", stays.id, "f", {"firings": []})
+    gone.path.unlink()
+    assert [s.route for s in discover(source(world), store)] == ["wl_node-a_alpha"]
+    assert store.keys("summary") == [str(stays.path)]
+    assert store.get("replay", gone.id, "f") is None and store.get("replay", stays.id, "f") == {"firings": []}
+
+
+def test_cached_rows_stay_while_the_whole_runs_folder_is_away(world, tmp_path):
+    store = Store(tmp_path / "oiv.sqlite")
+    discover(source(world), store)
+    (world / "runs").rename(world / "runs-away")
+    assert discover(source(world), store) == []
+    assert len(store.keys("summary")) == 2

@@ -96,6 +96,11 @@ def _plain(value) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
+def _safe(value, name=None):
+    """A stored value with its secrets masked, judged together with the name it was stored under."""
+    return redact(value) if name is None else redact({name: value})[name]
+
+
 def counts(firing: Scored) -> str:
     """Where a reading's weight came from, in words."""
     if firing.outcome not in ("match", "differs") or not (firing.same[1] or firing.other[1]):
@@ -148,9 +153,14 @@ class Namer:
         title, second = self._workspace.titles[session_id]
         return (self._masker.label(title), second) if self._masker else (title, second)
 
-    def text(self, value) -> str:
-        """Any stored value as text, with secrets masked, and host names hidden while presenting."""
-        text = redact(_plain(value))
+    def text(self, value, name: str | None = None) -> str:
+        """Any stored value as text, with secrets masked, and host names hidden while presenting.
+
+        Secrets are masked in the value as it was stored, before it is written out as text,
+        because some are known only by the name they are kept under. Give the value's own
+        name where it has one.
+        """
+        text = _plain(_safe(value, name))
         return self._masker.scrub(text) if self._masker else text
 
 
@@ -178,13 +188,24 @@ def _marks(outcome: Outcome, rule: str | None) -> list:
     return out
 
 
+def asked_model(workspace: Workspace, session, namer: Namer) -> str:
+    """The model a session asked for.
+
+    A model named in the config is the user's own word and the same for every session of
+    its source, so it tells no host apart and is shown whole. One taken from what the host
+    reported is stored text like any other.
+    """
+    named = any(source.name == session.source and source.model for source in workspace.config.sources)
+    return redact(session.claimed_model or "") if named else namer.text(session.claimed_model or "")
+
+
 def session_row(workspace: Workspace, session, namer: Namer, slowest: str | None) -> dict:
     outcome = workspace.outcomes[session.id]
     title, second = namer.title(session.id)
     facts = [f"{number(session.turns)} prompts", f"{number(session.failed)} failed" if session.failed else "",
              money(session.cost, session.cost_unit)]
     return {
-        "id": session.id, "title": title, "second": second, "model": redact(session.claimed_model or ""),
+        "id": session.id, "title": title, "second": second, "model": asked_model(workspace, session, namer),
         "facts": ", ".join(f for f in facts if f),
         "samples": [{"prompt": excerpt(namer.text(s.get("prompt") or s.get("question") or ""), 120),
                      "answer": excerpt(namer.text(s.get("answer") or ""), 150)} for s in session.samples],
@@ -233,7 +254,7 @@ def _spark(firings: list[Scored]) -> dict | None:
     }
 
 
-def _how(firing: Scored, reference) -> list[str]:
+def _how(firing: Scored, reference, namer: Namer) -> list[str]:
     """How a reading was measured, one fact per line."""
     detail, lines = firing.detail or {}, []
     if firing.mechanism == "text-audit":
@@ -243,7 +264,7 @@ def _how(firing: Scored, reference) -> list[str]:
                 key = test if statistic in ("one-word", "hamming-full") else f"{test}.{'p50' if statistic == 'hamming-50' else 'fw'}"
                 names[key] = f"{STATISTICS[statistic]} of test {test}"
         for key, z in (detail.get("z") or {}).items():
-            lines.append(f"Distance on {names.get(key, key)}: {z:+.2f} baseline spreads.")
+            lines.append(f"Distance on {names.get(key) or namer.text(key)}: {z:+.2f} baseline spreads.")
         if detail.get("band"):
             lines.append(f"Across 20 halves of the reference the result ran from {detail['band'][0]:.2f} to {detail['band'][1]:.2f}.")
         if detail.get("baseline") == "honest":
@@ -254,7 +275,7 @@ def _how(firing: Scored, reference) -> list[str]:
             lines.append(f"Questions with two or more answers: {detail['questions']}.")
     elif firing.mechanism == "first-token":
         for test, value in (detail.get("tests") or {}).items():
-            lines.append(f"Distance on test {test}: {value:.3f} nats.")
+            lines.append(f"Distance on test {namer.text(test)}: {value:.3f} nats.")
         if detail.get("largest_baseline") is not None:
             lines.append(f"The largest honest distance at this size is {detail['largest_baseline']:.3f} nats, and the mark is 3 times that.")
         if detail.get("honest"):
@@ -266,7 +287,7 @@ def _how(firing: Scored, reference) -> list[str]:
         for offset, count in sorted((detail.get("offsets") or {}).items(), key=lambda kv: -kv[1]):
             lines.append(f"{int(offset):+d} tokens on {count} questions.")
         for question, (expected, seen) in (detail.get("examples") or {}).items():
-            lines.append(f"{question}: the reference counted {expected} and this host {seen}.")
+            lines.append(f"{namer.text(question)}: the reference counted {expected} and this host {seen}.")
         if detail.get("variants"):
             lines.append(f"Questions where this host reported more than one count: {detail['variants']}.")
     return lines
@@ -300,7 +321,7 @@ def _lane(outcome: Outcome, fired: list[Scored]) -> list[dict]:
     return marks
 
 
-def _rules(workspace: Workspace, outcome: Outcome) -> list[dict]:
+def _rules(workspace: Workspace, outcome: Outcome, namer: Namer) -> list[dict]:
     blocks = []
     for rule in workspace.rules.rules:
         fired = [f for f in outcome.firings if f.rule == rule.name]
@@ -308,7 +329,7 @@ def _rules(workspace: Workspace, outcome: Outcome) -> list[dict]:
         blocks.append({
             "name": rule.name, "mechanism": rule.mechanism, "what": MECHANISMS.get(rule.mechanism, ""),
             "skipped": outcome.skipped.get(rule.name, ""), "times": number(sum(f.times for f in fired)),
-            "latest": _reading(latest) if latest else None, "how": _how(latest, outcome.reference) if latest else [],
+            "latest": _reading(latest) if latest else None, "how": _how(latest, outcome.reference, namer) if latest else [],
             "readings": [_reading(f) for f in reversed(fired)], "spark": _spark(fired), "lane": _lane(outcome, fired),
             "leads": bool(latest and outcome.strongest is latest),
         })
@@ -331,27 +352,28 @@ def _trail(outcome: Outcome) -> list[dict]:
 def turn_row(turn, namer: Namer) -> dict:
     shown = turn.answer if turn.ok else (turn.error or "")
     return {
-        "index": turn.index, "number": number(turn.index + 1), "ok": turn.ok, "test": turn.test or "",
-        "question": turn.question or "", "prompt": excerpt(namer.text(turn.prompt or turn.question or ""), 90),
+        "index": turn.index, "number": number(turn.index + 1), "ok": turn.ok, "test": namer.text(turn.test or ""),
+        "question": namer.text(turn.question or ""), "prompt": excerpt(namer.text(turn.prompt or turn.question or ""), 90),
         "answer": excerpt(namer.text(shown or ""), 110), "status": turn.status,
         "tokens": f"{turn.prompt_tokens} + {turn.completion_tokens} tokens" if turn.ok and turn.prompt_tokens is not None else "",
         "seconds": f"{turn.seconds:.1f} s" if turn.seconds is not None else "",
     }
 
 
-def _yes(value) -> str:
-    return "yes" if value is True else "no" if value is False else str(value)
+def _yes(value):
+    """True and False in words. Any other value is left as it is."""
+    return "yes" if value is True else "no" if value is False else value
 
 
 def session_view(workspace: Workspace, outcome: Outcome, turns: list, page: int, namer: Namer) -> dict:
     session, reference = outcome.session, outcome.reference
     title, second = namer.title(session.id)
     pages = max(1, math.ceil(session.turns / PER_PAGE))
-    models = ", ".join(f"{redact(name)} on {number(count)}" for name, count in sorted(session.models.items(), key=lambda kv: -kv[1]))
-    tests = ", ".join(f"{redact(name)} {number(count)}" for name, count in sorted(session.tests.items()))
+    models = ", ".join(f"{namer.text(name)} on {number(count)}" for name, count in sorted(session.models.items(), key=lambda kv: -kv[1]))
+    tests = ", ".join(f"{namer.text(name)} {number(count)}" for name, count in sorted(session.tests.items()))
     lasted = duration(session.ended - session.started) if session.started is not None and session.ended is not None else ""
     facts = [
-        ("Model", redact(session.claimed_model or "") or "Not recorded"), ("Model the host reported", models or "Not recorded"),
+        ("Model", asked_model(workspace, session, namer) or "Not recorded"), ("Model the host reported", models or "Not recorded"),
         ("Reasoning", "on" if session.reasoning else "off"), ("Started", when(session.started) or "Not recorded"),
         ("Lasted", lasted or "Not recorded"),
         ("Prompts", f"{number(session.turns)}, of which {number(session.failed)} failed"),
@@ -360,7 +382,7 @@ def session_view(workspace: Workspace, outcome: Outcome, turns: list, page: int,
         ("Token probabilities", f"returned with {number(session.with_probabilities)} of {number(session.ok)} answers"),
         ("Cost", money(session.cost, session.cost_unit) or "Not recorded"),
     ]
-    route = [(key.replace("_", " ").capitalize(), namer.text(_yes(value)))
+    route = [(key.replace("_", " ").capitalize(), namer.text(_yes(value), key))
              for key, value in (session.route_info or {}).items() if value not in (None, "")]
     route.append(("File", namer.text(str(session.path))))
     about = None
@@ -384,7 +406,7 @@ def session_view(workspace: Workspace, outcome: Outcome, turns: list, page: int,
         "verdict": verdict_view(outcome), "reference": about, "label_at": f"{workspace.rules.label_at:g}",
         "cap": f"{workspace.rules.cap:g}", "reached": number(reached["turn"] + 1) if reached else "",
         "strip": strip(session, [], PAGE_COLUMNS, PAGE_HOLES), "trail": _trail(outcome) if scored else [],
-        "span": (when(session.started), when(session.ended)), "rules": _rules(workspace, outcome) if scored else [],
+        "span": (when(session.started), when(session.ended)), "rules": _rules(workspace, outcome, namer) if scored else [],
         "turns": [turn_row(turn, namer) for turn, _ in turns], "page": page, "pages": pages,
         "first": number((page - 1) * PER_PAGE + 1), "last": number(min(page * PER_PAGE, session.turns)),
         "total": number(session.turns), "empty": session.turns == 0,
@@ -406,24 +428,26 @@ def probability_bars(lp) -> list[dict]:
 
 def fields(record: dict, namer: Namer | None = None) -> list[dict]:
     """Every field a record holds, in the order it was saved, under its stored name."""
-    text = namer.text if namer else lambda value: redact(_plain(value))
+    text = namer.text if namer else lambda value, name=None: _plain(_safe(value, name))
     rows = []
     for key, value in record.items():
-        shown = text(value)
-        if key == "ts" and isinstance(value, (int, float)):
-            shown = when(value)
-        elif key == "lp" and isinstance(value, list):
-            shown = f"{len(value)} answer tokens with probabilities"
-        elif value is None:
-            shown = "Not recorded"
-        raw = _plain(value) if key == "ts" else excerpt(text(value), 60)
+        if key == "lp" and isinstance(value, list):
+            # Tokens are counted and never listed here, since in a row they can spell out what is masked elsewhere.
+            shown = raw = f"{len(value)} answer tokens with probabilities"
+        elif key == "ts" and isinstance(value, (int, float)):
+            shown, raw = when(value), _plain(value)
+        else:
+            shown = text(value, str(key))
+            raw = excerpt(shown, 60)
+            if value is None:
+                shown = "Not recorded"
         rows.append({"key": str(key), "label": LABELS.get(key, str(key)), "value": shown, "raw": raw,
                      "long": isinstance(value, str) and (len(value) > 80 or "\n" in value)})
     return rows
 
 
 def _table(row: dict | None, namer: Namer) -> list[tuple[str, str]]:
-    return [(str(key), namer.text(value)) for key, value in (row or {}).items() if value is not None]
+    return [(str(key), namer.text(value, str(key))) for key, value in (row or {}).items() if value is not None]
 
 
 def _token(text: str, namer: Namer) -> str:
@@ -442,17 +466,23 @@ def turn_view(outcome: Outcome, turn, record: dict, lifecycle: dict | None, has_
             "attempts": [_table(a, namer) for a in lifecycle.get("attempts", [])],
             "events": [_table(e, namer) for e in lifecycle.get("events", [])],
         }
-    bars = [{"chosen": _token(b["chosen"], namer),
-             "options": [{"token": _token(o["token"], namer), "percent": o["percent"], "shown": f"{o['percent']:.1f}%",
-                          "chosen": o["chosen"]} for o in b["options"]]}
-            for b in probability_bars(record.get("lp"))]
+    listed = probability_bars(record.get("lp"))
+    # Tokens are masked one at a time, which misses a secret or a host name cut across several of them.
+    # So the answer they spell is tried whole first, and if anything in it is masked the list is left out.
+    spelled = "".join(str(b["chosen"]) for b in listed)
+    hidden = namer.text(spelled) != spelled
+    bars = [] if hidden else [
+        {"chosen": _token(b["chosen"], namer),
+         "options": [{"token": _token(o["token"], namer), "percent": o["percent"], "shown": f"{o['percent']:.1f}%",
+                      "chosen": o["chosen"]} for o in b["options"]]}
+        for b in listed]
     return {
         "session": session.id, "title": title, "index": turn.index, "number": number(turn.index + 1),
-        "total": number(session.turns), "ok": turn.ok, "status": turn.status, "question": turn.question or "",
-        "test": turn.test or "", "prompt": namer.text(turn.prompt) if turn.prompt else "", "settings": settings,
+        "total": number(session.turns), "ok": turn.ok, "status": turn.status, "question": namer.text(turn.question or ""),
+        "test": namer.text(turn.test or ""), "prompt": namer.text(turn.prompt) if turn.prompt else "", "settings": settings,
         "answer": namer.text(turn.answer or "") if turn.ok else "", "error": namer.text(turn.error or "") if not turn.ok else "",
         "reasoning": namer.text(turn.reasoning) if turn.reasoning else "",
-        "bars": bars[:SHOWN_TOKENS], "more_bars": bars[SHOWN_TOKENS:], "tokens": number(len(bars)),
+        "bars": bars[:SHOWN_TOKENS], "more_bars": bars[SHOWN_TOKENS:], "bars_hidden": hidden, "tokens": number(len(listed)),
         "fields": fields(record, namer), "proxy": proxy, "has_proxy": has_proxy,
         "previous": turn.index - 1 if turn.index > 0 else None,
         "next": turn.index + 1 if turn.index + 1 < session.turns else None,
