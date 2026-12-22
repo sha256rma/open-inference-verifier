@@ -1,0 +1,39 @@
+# Rules decide which mechanism runs when. Each rule watches the answers that meet its
+# conditions and fires on every Nth of them.
+#
+# A rule has
+#   name         shown next to every reading it produces
+#   mechanism    "token-count", "first-token" or "text-audit"
+#   every        fire on every Nth matching answer (1 when left out)
+#   window       "all" (when left out), "this-prompt", or a number of latest answers
+#   [rule.when]  conditions an answer must meet, all optional
+#     tests = ["t1"]                         the prompt's test type
+#     prompt_tokens = { min = 0, max = 0 }   this prompt's length in tokens
+#     answer_tokens = { min = 0, max = 0 }   this answer's length in tokens
+#     session_turns = { min = 0, max = 0 }   how long the session has run, in prompts
+#     session_tokens = { min = 0, max = 0 }  how long the session has run, in tokens
+#     probabilities = true                   the host returned token probabilities
+
+[result]
+label_at = 3.0  # decibans a session needs before it is called a match or a difference
+cap = 20.0      # the most a single reading can count
+
+[[rule]]
+name = "Token count on every prompt"
+mechanism = "token-count"
+every = 1
+window = "all"
+
+[[rule]]
+name = "First-token probabilities every 10 prompts"
+mechanism = "first-token"
+every = 10
+window = "all"
+[rule.when]
+probabilities = true
+
+[[rule]]
+name = "Text audit every 200 prompts"
+mechanism = "text-audit"
+every = 200
+window = "all"

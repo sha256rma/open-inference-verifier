@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block main %}
+<header class="page-head">
+  <h1>{{ notice.title }}</h1>
+</header>
+<div class="notice"{% if notice.poll %} data-progress{% endif %}>
+  {% for line in notice.lines %}<p>{{ line }}</p>{% endfor %}
+  {% if notice.detail %}<pre class="file">{{ notice.detail }}</pre>{% endif %}
+  {% if notice.home %}<p><a href="/">All sessions</a></p>{% endif %}
+</div>
+{% endblock %}

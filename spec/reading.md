@@ -1,0 +1,175 @@
+# Readings
+
+A reading is one measurement of a session against a reference. A rule produces one each
+time it fires ([rules.md](rules.md)). Each reading is weighed in decibans, and a session's
+result comes from its weighed readings.
+
+## What a reading holds
+
+| Part | What it is |
+|---|---|
+| mechanism | `token-count`, `first-token` or `text-audit` |
+| outcome | `match`, `differs` or `not-enough` |
+| value | the measured number |
+| unit | what the value is counted in, `questions`, `nats` or `z` |
+| mark | the line the value is compared with |
+| answers | how many answers the reading drew on |
+| detail | the numbers behind the value, such as the distance per test |
+
+An outcome of `differs` means the value is over the mark, `match` means it is not, and
+`not-enough` means too little could be compared yet.
+
+## Token count
+
+A host reports how many tokens it counted in each prompt. The same model behind the same
+chat template counts the same number for the same prompt, so a different count on a known
+prompt shows that the prompt was tokenized or wrapped in another way.
+
+For each question, `token-count` takes the count the session reported most often and the
+count the reference reported most often. The value is the number of questions where the
+two differ, and the mark is 0, so one differing question makes the reading `differs`. A
+prompt whose host reported no count is passed over.
+
+## First-token probabilities
+
+For a fixed prompt the probabilities of the first answer token do not depend on sampling,
+so two requests to the same model report nearly the same numbers. Some hosts return these
+numbers with an answer, and a rule can ask for the answers that came with them.
+
+- For each question, the reference's values are the median log probability of every token
+  that at least half of its requests listed, kept when that median stands for a
+  probability over 1%.
+- A session's distance on a question is the mean gap in nats between its own median log
+  probability and the reference's, over those tokens. A token the session listed in fewer
+  than half of its requests takes the median of the lowest value each request listed.
+- A question takes part once the session has 2 requests for it. The value is the mean
+  distance over the questions that take part.
+- The mark is 3 times the largest distance that honest samples show. Those samples are 20
+  splits of the reference, where one half is measured against the other, and each honest
+  run cut to the session's number of requests per question. When no honest run is left,
+  20 samples of the same size drawn from the splits stand in for them.
+
+## Text audit
+
+Each question is asked many times, of the reference and of the session. `text-audit`
+measures how far the session's answers to a question are from the reference's answers to
+it, as two samples, and sets that against how far apart honest samples land.
+
+1. The reference's answers to each question are split in half 20 times, by a generator
+   started from the reference's seed.
+2. For each split, the session's answers to a question are compared with one half. A
+   question takes part when the session has 2 or more answers to it and the reference has
+   8 or more.
+3. The statistics the reference lists for the question's test say how answers are
+   compared ([reference.md](reference.md)). `one-word` and `first-word` compare the two
+   distributions of words with the Jensen-Shannon divergence in bits. `hamming-50` and
+   `hamming-full` compare the strings place by place, over the first 50 and the first
+   1000 characters after leading spaces are dropped, with the unbiased estimate of the
+   squared maximum mean discrepancy under a kernel that counts the places where two
+   strings hold the same character.
+4. The distances are averaged over the questions of a test, which gives one number per
+   statistic.
+5. Each number becomes a z-score, its distance from the mean of honest samples in units
+   of their spread. The honest samples are the reference's honest runs, each cut to the
+   session's number of answers per question, when 2 or more are left after the session's
+   own file is taken out. Otherwise they are 60 samples drawn from the halves of the
+   reference that the session is not compared with.
+6. The z-scores are added and divided by the square root of how many there are. The value
+   is the median of that sum over the 20 splits, and the smallest and the largest are
+   kept as its band.
+
+The mark is 2.772, and a reading is `differs` when its value is over it. Each reading also
+notes a value over a stricter mark of 3.937, which does not change its outcome.
+
+## From a reading to decibans
+
+A reading's weight says how much more often its outcome is seen on the reference's own
+service than elsewhere. Both rates are counted from the other sessions scored against the
+same reference.
+
+- The point of a reading is the number of answers its rule had taken in, rounded down to
+  a multiple of the rule's `every`.
+- Every other session that ran at least that far adds the reading the same rule had in
+  force for it at that point.
+- Every session of the same route as the session being weighed is left out, so a session
+  never helps set its own rates.
+- A session is on the reference's side when its provider is in the reference's
+  `same_service` list, and on the other side when it is not.
+- The rate on a side is the share of its sessions with the same outcome as the reading.
+
+Each rate is then taken at the cautious end of a one-sided 95% range, the end that moves
+the two rates toward each other. An outcome seen in none of n sessions gets the rate 3/n,
+and an outcome seen in all of n gets 1 - 3/n. Counts in between get the exact binomial
+bound, which is never tighter than the bound for none.
+
+The weight is `10 * log10(rate on the reference's side / rate on the other side)`. It is
+positive when the outcome is more common on the reference's side, and it is held within
+20 dB in either direction unless the rules file sets another `cap`.
+
+| A reading weighs 0 dB when | The note it carries |
+|---|---|
+| its outcome is `not-enough` | nothing comparable yet |
+| one side holds no sessions | too few sessions to compare with |
+| the outcome is as common on one side as on the other | this outcome is as common on both sides |
+| the two rates stop pointing the same way once each is taken at its cautious end | too few sessions to hold this reading up |
+
+Take 10 sessions on the reference's side that all matched and 40 on the other side that
+all differed, with two sessions to a route. A session on the reference's side is weighed
+against 8 and 40. Its match was seen in 8 of 8 and in 0 of 40, the rates are taken as
+1 - 3/8 and 3/40, and the reading weighs `10 * log10(0.625 / 0.075)`, about +9.2 dB. A
+session on the other side is weighed against 10 and 38. Its difference was seen in 0 of
+10 and in 38 of 38, the rates are taken as 3/10 and 1 - 3/38, and the reading weighs
+about -4.9 dB. The side with fewer sessions limits how much a reading can weigh.
+
+The rates are counted from the same sessions they are then used on. Leaving a route out of
+its own count reduces that problem and does not remove it.
+
+## From readings to a result
+
+A session's result is the strongest of the latest readings of its rules, the one whose
+weight is largest in either direction. The weights are not added, because every mechanism
+reads the same answers and adding would count the same evidence more than once. Readings
+that draw on separate evidence would add, and no rule produces such readings yet.
+
+The result gets a label once it reaches `label_at` decibans in either direction, which is
+3 dB unless the rules file sets another value.
+
+## How a result is worded
+
+| Shown | When |
+|---|---|
+| Matches, then the reference's label | the result is at or over `label_at` |
+| Differs from, then the reference's label | the result is at or under minus `label_at` |
+| Not enough answers yet | the result is in between, or no reading has a weight yet |
+| This session is the reference | the session's file is the reference's own answers |
+| No reference loaded for this model | no reference is listed for the session's model and reasoning mode |
+| Not replayed yet | the session has no replay in the cache yet |
+
+A difference is shown with its measured distance in the mechanism's own unit, next to the
+mark. No wording calls a host altered, dishonest or anything of the kind. A match is
+evidence that a host serves what the reference's source serves, and a difference is a
+measured distance from the reference.
+
+A session's page also lists four comparisons, so that a comparison nobody made is not
+taken for one that passed.
+
+| Comparison | What it reads |
+|---|---|
+| Same service as, then the label, for a `maker-api` reference | the result in dB, or No reading yet |
+| Same weights as, then the label, for an `own-gpu` reference | the result in dB, or No reading yet |
+| Against a 4-bit copy | Not measured |
+| Against an 8-bit copy | Not measured |
+| Against another model | Not measured |
+
+The last three read Not measured for every reference today, because no reference of a
+lower-precision copy or of another model has been measured.
+
+Each kind of reference also states what it can and cannot say.
+
+| Kind | Shown with the result |
+|---|---|
+| `maker-api` | This reference is a set of answers from the maker's own service. It shows how close a host's answers are to that service. |
+| `maker-api` | It cannot show which weights a host runs. A host can differ because of the software around the same weights. |
+| `maker-api` | It cannot test a host against a lower-precision copy of the model, because no such copy was measured. |
+| `own-gpu` | This reference is a set of answers from weights run on a machine its builder controls, named by their hash. |
+| `own-gpu` | It cannot speak for weights other than the ones named, or for prompts unlike the ones it holds. |

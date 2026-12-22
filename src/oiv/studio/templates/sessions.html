@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block main %}
+<header class="page-head">
+  <h1>Sessions</h1>
+  {% if view.rows %}
+  <p class="lede">{{ view.total }} past sessions with open models, newest first. {{ view.scored }} have a reference for their model and are replayed through the <a href="/rules">rules</a> as if they were live.</p>
+  {% endif %}
+</header>
+{% if shell.state.state == "replaying" %}
+<p class="banner" role="status" data-progress>Replaying sessions through the rules, <span data-progress-done>{{ shell.state.done }}</span> of {{ shell.state.total }} done.</p>
+{% endif %}
+{% if view.rows %}
+<ol class="rows">
+  {% for row in view.rows %}
+  <li>
+    <a class="row" href="/sessions/{{ row.id }}" data-kind="{{ row.verdict.kind }}" aria-label="{{ row.title }}{% if row.second %}, {{ row.second }}{% endif %}. {{ row.verdict.text }}{% if row.verdict.weight %}, {{ row.verdict.weight }}{% endif %}">
+      <span class="row-host">
+        <span class="row-title">{{ row.title }}</span>
+        {% if row.second %}<span class="row-second">{{ row.second }}</span>{% endif %}
+        <span class="row-model">{{ row.model }}</span>
+        <span class="row-facts">{{ row.facts }}</span>
+      </span>
+      <span class="row-samples" data-samples>
+        {% for sample in row.samples %}
+        <span class="sample{% if loop.first %} on{% endif %}">
+          <span class="sample-prompt">{{ sample.prompt }}</span>
+          <span class="sample-answer">{{ sample.answer }}</span>
+        </span>
+        {% else %}
+        <span class="sample on"><span class="sample-prompt">No answer was saved in this session.</span></span>
+        {% endfor %}
+      </span>
+      <span class="row-verdict">
+        <span class="verdict-text"><span class="verdict-mark" aria-hidden="true"></span>{{ row.verdict.text }}</span>
+        {% if row.verdict.weight %}<span class="verdict-weight">{{ row.verdict.weight }}</span>{% endif %}
+        {% if row.verdict.measured %}<span class="verdict-measured">{{ row.verdict.measured }}</span>{% endif %}
+      </span>
+      <span class="strip r8" role="img" aria-label="{{ row.strip.label }}">
+        {% for c in row.strip.columns %}<i class="col l{{ c.lit }}{% if c.failed %} failed{% endif %}{% if c.fired %} fired{% endif %}"></i>{% endfor %}
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ol>
+<p class="key">Each strip shows one session from its first prompt to its last. Lit holes are prompts, a notch on top is a failed prompt{% if view.slowest %}, and a pale bar is where the rule "{{ view.slowest }}" fired{% endif %}.</p>
+{% else %}
+<div class="notice">
+  <h2>No sessions found</h2>
+  <p>Point a source in <code>{{ view.config }}</code> at a folder of run files, then reload this page.</p>
+  <pre class="file">[[source]]
+name = "past"
+runs = "/path/to/runs"</pre>
+</div>
+{% endif %}
+{% endblock %}
