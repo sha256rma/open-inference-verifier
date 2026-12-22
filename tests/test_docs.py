@@ -1,15 +1,16 @@
 """The docs are held to the code. Examples in them have to load, and names in them have to exist."""
 import argparse
 import dataclasses
+import inspect
 import json
 import re
 import tomllib
 from pathlib import Path
 
 from helpers import make_reference
-from oiv import cli
-from oiv.config import DEFAULT_PORT, Source, load_config
-from oiv.mechanisms import first_token, text_audit
+from oiv import cli, fetch
+from oiv.config import DEFAULT_PORT, Config, Source, load_config
+from oiv.mechanisms import first_token, text_audit, token_count
 from oiv.references import folder
 from oiv.references.model import KINDS, STATISTIC_KEYS
 from oiv.rules.model import MECHANISMS, RESULT_KEYS, RULE_KEYS, WHEN_KEYS, load_rules, parse_rules
@@ -20,7 +21,8 @@ from oiv.sessions.probe_runs import discover, load_turns
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ["README.md", "spec/reference.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
 PATH_KEYS = {"runs", "questions", "routes", "proxy_db", "path", "reference_run", "honest_runs", "rules", "cache",
-             "text_audit", "text_audit_honest", "first_token"}
+             "text_audit", "text_audit_honest", "first_token", "token_file"}
+SERVICE = "References from a reference service"
 
 
 def doc(name: str) -> str:
@@ -36,6 +38,22 @@ def fenced(text: str, language: str = r"\w*") -> list[str]:
 
 def without_blocks(text: str) -> str:
     return re.sub(r"^```.*?^```", "", text, flags=re.S | re.M)
+
+
+def part(text: str, heading: str) -> str:
+    """One section of a doc, from its heading to the next heading of the same level or a higher one."""
+    kept, level, in_block = [], 0, False
+    for line in text.splitlines():
+        in_block = in_block != line.startswith("```")
+        mark = None if in_block else re.match(r"(#+) (.+)", line)
+        if mark and level and len(mark.group(1)) <= level:
+            break
+        if mark and not level and mark.group(2).strip() == heading:
+            level = len(mark.group(1))
+        if level:
+            kept.append(line)
+    assert kept, f"no section named {heading}"
+    return "\n".join(kept) + "\n"
 
 
 def named_files(text: str) -> dict[str, str]:
@@ -111,6 +129,16 @@ def test_the_example_config_loads_with_every_optional_setting_switched_on(tmp_pa
     assert any(s.proxy_db and s.routes and s.settings for s in config.sources)
 
 
+def test_the_example_config_names_a_made_up_service_as_an_optional_setting(tmp_path):
+    text = doc("config.example.toml")
+    assert load_config(ROOT / "config.example.toml").service_url is None
+    (tmp_path / "config.toml").write_text(switched_on(text), encoding="utf-8")
+    config = load_config(tmp_path / "config.toml")
+    secure, host, _, _ = fetch._address(config.service_url)
+    assert secure and host.endswith(".example") and config.service_token_file
+    assert made_up(tomllib.loads(switched_on(text))["service"]["token_file"])
+
+
 # the readme -------------------------------------------------------------------------------
 def commands() -> dict[str, set[str]]:
     parser = cli.build_parser()
@@ -143,6 +171,12 @@ def test_the_readme_shows_every_flag_the_command_has():
     for command, flags, _ in shown_commands(doc("README.md")):
         shown.setdefault(command, set()).update(flags)
     assert shown == commands()
+
+
+def test_the_readme_says_what_fetch_changes_about_privacy_and_about_what_is_built():
+    text = doc("README.md")
+    assert "`oiv fetch`" in part(text, "Privacy")
+    assert "Fetching references from a service." not in part(text, "What is not built yet")
 
 
 def test_the_rules_example_in_the_readme_parses():
@@ -259,6 +293,67 @@ def test_the_reference_spec_names_both_kinds_and_every_statistic():
     text = doc("spec/reference.md")
     for name in (*KINDS, *STATISTIC_KEYS, "probe-runs", "folder", "same_service", "seed", "seeds", "weights"):
         assert f"`{name}`" in text, name
+
+
+def test_the_seeds_paragraph_names_every_mechanism_that_reads_a_seed_of_its_own():
+    section = part(doc("spec/reference.md"), "Seeds")
+    seeded = [m.NAME for m in (text_audit, first_token, token_count) if "seed_for(NAME)" in inspect.getsource(m)]
+    assert seeded == [text_audit.NAME, first_token.NAME]
+    for name in seeded:
+        assert f"`{name}`" in section, name
+    assert "always splits" not in section
+
+
+def service_list() -> dict:
+    (example,) = [block for block in fenced(part(doc("spec/reference.md"), SERVICE), "json") if '"references"' in block]
+    return json.loads(example)
+
+
+def test_the_service_list_in_the_reference_spec_is_one_the_fetch_command_takes():
+    section, listing = part(doc("spec/reference.md"), SERVICE), service_list()
+    (entry,) = fetch._entries(listing)
+    (row,) = listing["references"]
+    assert listing["format"] == fetch.SERVICE_FORMAT and f"`{fetch.SERVICE_FORMAT}`" in section
+    assert entry.id == row["id"] and {file.name for file in entry.files} >= set(fetch.REQUIRED)
+    assert any(file.path.endswith(".gz") for file in entry.files) and any(file.name.startswith("honest/") for file in entry.files)
+    assert set(row) == {"id", "label", "kind", "model", "reasoning", "same_service", "weights", "files"} and row["kind"] in KINDS
+    for key in (*listing, *row, "path", "bytes", "sha256"):
+        assert f"`{key}`" in section, key
+
+
+def test_the_reference_spec_states_what_the_fetch_command_refuses_as_the_code_has_it():
+    section = part(doc("spec/reference.md"), SERVICE)
+    for cap in (fetch.MAX_LIST, fetch.MAX_FILE, fetch.MAX_UNPACKED):
+        assert cap % 10**6 == 0 and f"{cap // 10**6} MB" in section, cap
+    assert fetch._plain("x" * 100) and not fetch._plain("x" * 101) and "100 characters" in section
+    for words in ("401", "404", "503", "`Authorization`", "`Bearer`", "`https://`", "`http://`", "`honest/`", "redirect", "proxy",
+                  "`SSL_CERT_FILE`",
+                  *(f"`{host}`" for host in fetch.LOCAL), *(f"`{name}`" for name in fetch.REQUIRED)):
+        assert words in section, words
+    assert str(Config().cache).endswith("/.cache/oiv") and "`~/.cache/oiv/references`" in section
+    for flag in ("--url", "--token-file", "--into", "--only"):
+        assert flag in commands()["fetch"] and f"`{flag}`" in section, flag
+
+
+def test_the_entry_the_reference_spec_shows_is_the_one_the_fetch_command_prints(tmp_path):
+    (row,) = service_list()["references"]
+    (shown,) = [block for block in fenced(part(doc("spec/reference.md"), SERVICE), "toml") if "[[reference]]" in block]
+    (entry,) = tomllib.loads(shown)["reference"]
+    fetched = fetch.Fetched(id=row["id"], path=Path(entry["path"]), label=row["label"], kind=row["kind"], model=row["model"],
+                            same_service=row["same_service"], weights=row["weights"], files=(), bytes=0)
+    assert fetch.entry(fetched) == shown
+    assert made_up(entry["path"]) and entry["path"].endswith("/references/" + row["id"])
+    (tmp_path / "config.toml").write_text(shown, encoding="utf-8")
+    assert [(r.id, r.adapter) for r in load_config(tmp_path / "config.toml").references] == [(row["id"], "folder")]
+
+
+def test_the_service_settings_the_reference_spec_shows_load(tmp_path):
+    (shown,) = [block for block in fenced(part(doc("spec/reference.md"), SERVICE), "toml") if "[service]" in block]
+    (tmp_path / "config.toml").write_text(shown, encoding="utf-8")
+    config = load_config(tmp_path / "config.toml")
+    secure, host, _, _ = fetch._address(config.service_url)
+    assert secure and host.endswith(".example") and made_up(tomllib.loads(shown)["service"]["token_file"])
+    assert set(tomllib.loads(shown)["service"]) == {"url", "token_file"}
 
 
 # readings ---------------------------------------------------------------------------------

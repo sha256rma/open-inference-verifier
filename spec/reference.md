@@ -11,8 +11,10 @@ only what its reference can support.
 | `maker-api` | Answers from the maker's own service. | How close a host's answers are to that service. It cannot show which weights a host runs, because a host can differ through the software around the same weights. |
 | `own-gpu` | Answers from weights run on a machine the reference's builder controls, named by their hash. | How close a host's answers are to what those weights answer. It cannot speak for other weights, or for prompts unlike the ones it holds. |
 
-A reference folder of kind `own-gpu` has to name the hash of the weights it ran, as
-`weights`, and is refused without one. A folder of any other kind than these two is refused.
+A reference of kind `own-gpu` has to name the hash of the weights it ran, as `weights`,
+and is refused without one. A reference of any other kind than these two is refused. Both
+hold for a reference folder and for a `[[reference]]` entry in the config, whichever
+adapter reads it.
 
 ## Honest runs
 
@@ -39,10 +41,10 @@ reference is on the other side. Readings weigh 0 dB until both sides hold sessio
 
 ## Seeds
 
-`seed` fixes how the text audit splits the reference's answers in halves, so the same
-session gets the same reading on every run. `seeds` gives a mechanism a seed of its own
-under the mechanism's name. Today the `first-token` mechanism reads its entry and falls
-back on `seed`, and the text audit always splits with `seed`.
+`seed` fixes how a mechanism splits the reference's answers in halves, so the same session
+gets the same reading on every run. `seeds` gives a mechanism a seed of its own under the
+mechanism's name. The `text-audit` and `first-token` mechanisms each read their own entry
+and fall back on `seed`. The `token-count` mechanism splits nothing and reads no seed.
 
 ## A reference as a folder
 
@@ -140,14 +142,14 @@ without `.jsonl` names the run.
 |---|---|---|
 | `id` | The reference's name. | required |
 | `label` | The words that finish a result. | the id |
-| `kind` | `maker-api` or `own-gpu`. | `maker-api` |
+| `kind` | `maker-api` or `own-gpu`. Any other kind is refused. | `maker-api` |
 | `model` | The model. A session is paired with the first reference listed for its model and reasoning mode. | required |
 | `adapter` | `folder` or `probe-runs`. | `folder` |
 | `path` | The folder, for the `folder` adapter. | |
 | `reference_run`, `honest_runs`, `questions` | The files, for the `probe-runs` adapter. | |
 | `same_service` | The service list. | empty |
 | `seed`, `seeds` | The seeds, for the `probe-runs` adapter. | 0 and none |
-| `weights` | The hash of the weights, shown with the reference. | none |
+| `weights` | The hash of the weights, shown with the reference. | none, and refused for `own-gpu` |
 
 For a folder reference the config repeats part of `reference.json`. Pairing, wording and
 rates take `id`, `label`, `kind`, `model` and `same_service` from the config. The
@@ -169,3 +171,129 @@ question file.
 - The reference counts as a reasoning reference when more than half of its answers report
   reasoning tokens.
 - The session whose file is `reference_run` is shown as the reference and is not scored.
+
+## References from a reference service
+
+A reference service hands out reference folders over https to whoever holds its token.
+`oiv fetch` downloads them and writes each one as a folder in the
+[folder format](#a-reference-as-a-folder), ready for the `folder` adapter. No service is
+part of this repository. Fetching is the one thing the program does over a network. It
+happens only when that command is run, and it contacts only the address you give it.
+
+### What a service answers
+
+A service has one address, the address of its list of references. Every request is a `GET`
+that carries the token in an `Authorization` header, as the word `Bearer`, a space and the
+token.
+
+| Request | Answer |
+|---|---|
+| the address | The list of references, as JSON. |
+| the address, then `/`, an id, `/` and a file's path | The bytes of that file. |
+
+```json
+{
+  "format": "oiv-reference-service/1",
+  "references": [
+    {
+      "id": "model-name.maker-api",
+      "label": "the maker's service",
+      "kind": "maker-api",
+      "model": "model-name",
+      "reasoning": false,
+      "same_service": ["generic:api.example.com"],
+      "weights": null,
+      "files": [
+        {"path": "reference.json", "bytes": 640, "sha256": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f"},
+        {"path": "answers.jsonl.gz", "bytes": 52480, "sha256": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e"},
+        {"path": "honest/run-1.jsonl.gz", "bytes": 9120, "sha256": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d"}
+      ]
+    }
+  ]
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `format` | `oiv-reference-service/1`. A list in another format is refused. |
+| `references` | One entry for each reference the token may fetch. |
+| `id` | The reference's name. Its folder on this machine takes the same name. |
+| `label`, `kind`, `model`, `reasoning`, `same_service`, `weights` | What the reference's `reference.json` says, repeated so that a list can be read without a download. The program takes them from `reference.json` itself. |
+| `files` | Every file of the reference. Each has its `path`, its size in `bytes` and the `sha256` of its bytes as 64 hex digits. Size and hash describe the bytes as served. |
+
+A path that ends in `.gz` is a gzip file. It is kept unpacked under the path without that
+ending, so `answers.jsonl.gz` arrives as `answers.jsonl`. Unpacked, the files are the
+folder format, with `reference.json`, `answers.jsonl` and the honest runs in `honest/`.
+
+| Status | What it means |
+|---|---|
+| 200 | The list, or the file. |
+| 401 | The token is missing or wrong. |
+| 404 | No reference has that id, or the reference has no file at that path. |
+| 503 | The service has no token set, so it hands out nothing. |
+
+### What the command refuses
+
+Each refusal is one line that says what to do, and a fetch that is refused changes nothing
+on this machine.
+
+- An address that does not start with `https://`, or one with a user name, a query or a
+  fragment in it. Plain `http://` is taken for `127.0.0.1` and `localhost` only, for a
+  service on the same machine.
+- A redirect. Requests go straight to the host in the address and never through a proxy,
+  so the token reaches that host and no other.
+- A certificate this machine does not trust. The trusted certificates are the ones Python
+  finds on the machine, and the `SSL_CERT_FILE` variable names another set.
+- A token file that is missing, empty or holds anything but one line without spaces. The
+  token is read from a file so that it is never typed on a command line, and the program
+  never prints it.
+- An id that is not a plain name, and a path that is not a plain name or a plain name
+  inside `honest/`. A plain name is letters, digits, dots, dashes and underscores, starts
+  with a letter or a digit and is at most 100 characters long, so nothing can land
+  outside the reference's own folder.
+- A list larger than 1 MB, a file larger than 50 MB as served, and a file larger than
+  250 MB once unpacked.
+- A file whose size or hash is not what the list states.
+- A list that names an id or a file twice, or that leaves out `reference.json` or
+  `answers.jsonl` for a reference.
+- A folder that does not load as a reference, that names itself differently from its
+  entry in the list, or whose names are not text a screen can show.
+- A fetch into a place where something other than a reference folder already has the
+  reference's name. What is there is left alone.
+
+### Where the folders land
+
+Each reference becomes a folder named by its id inside `~/.cache/oiv/references`, or inside
+`references` in the cache folder the config names. `--into` names another place, and
+`--only` fetches the ids it lists where the default is every reference the service lists.
+Nothing is moved into place until every file of every reference asked for has its stated
+size and hash and every folder loads. A fetch that succeeds replaces an earlier copy of a
+reference as a whole.
+
+### The settings and the entry
+
+The address and the token file come from `--url` and `--token-file`, or from the config.
+
+```toml
+[service]
+url = "https://service.example/references"
+token_file = "~/.config/oiv/service-token"
+```
+
+The command prints a `[[reference]]` entry for each folder it wrote, and you paste it into
+the config yourself, in place of an earlier entry with the same id. The program never
+edits the config.
+
+```toml
+[[reference]]
+id = "model-name.maker-api"
+label = "the maker's service"
+kind = "maker-api"
+model = "model-name"
+adapter = "folder"
+path = "/path/to/references/model-name.maker-api"
+same_service = ["generic:api.example.com"]
+```
+
+The entry is written from the folder's own `reference.json`, so the config and the folder
+agree. An `own-gpu` reference gets a `weights` line too.

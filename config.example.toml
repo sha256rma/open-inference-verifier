@@ -15,6 +15,13 @@ presenting = false
 # Where replays are kept so they are worked out once.
 #cache = "~/.cache/oiv"
 
+# A reference service hands out reference folders (spec/reference.md). The fetch command
+# downloads them and prints the entry to paste into this file for each one. The token is
+# read from a file, so it is never typed on a command line.
+#[service]
+#url = "https://service.example/references"
+#token_file = "~/.config/oiv/service-token"
+
 # Names shown on screen. A response reports its provider as "router:Name", as "generic:host"
 # or as a bare name. These tables give each part the name a person reads.
 [display.routers]

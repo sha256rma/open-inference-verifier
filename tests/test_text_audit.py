@@ -27,6 +27,25 @@ def test_halves_follow_the_seeded_permutation_per_question(reference, audit):
             assert audit.half(rep, q) == [answers[i] for i in order[:len(answers) // 2]]
 
 
+def test_a_seed_of_its_own_splits_the_reference_in_place_of_the_reference_seed():
+    seeded = make_reference()
+    seeded.seeds = {"text-audit": 5}
+    audit, rng = TextAudit(seeded), np.random.default_rng(5)
+    assert seeded.seed != 5
+    for rep in range(20):
+        for q, answers in seeded.run.texts().items():
+            order = rng.permutation(len(answers))
+            assert audit.half(rep, q) == [answers[i] for i in order[:len(answers) // 2]]
+
+
+def test_the_seed_of_another_mechanism_leaves_the_text_audit_as_it_was(audit):
+    other = make_reference()
+    other.seeds = {"first-token": 5}
+    cand = texts(Maker(tilt=0.1).answers(8, seed=907))
+    for baseline in ("halves", "honest"):
+        assert TextAudit(other).score(cand, baseline=baseline).as_dict() == audit.score(cand, baseline=baseline).as_dict()
+
+
 def test_statistics_per_half_equal_the_plain_formulas(reference, audit):
     cand = texts(Maker(tilt=0.2).answers(6, seed=5))
     found = audit.statistics(cand)

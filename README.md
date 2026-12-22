@@ -144,6 +144,8 @@ under `[[validation]]`. With no such section it says so and exits with status 1.
 | `uv run oiv studio --presenting` | starts with host names hidden |
 | `uv run oiv studio --no-browser` | serves without opening a browser window |
 | `uv run oiv validate --all` | lists every session, where the default lists only those that differ |
+| `uv run oiv fetch --only model-name.maker-api` | fetches the references with the ids you name, where the default is every reference the service lists |
+| `uv run oiv fetch --into /path/to/references` | writes the folders there, where the default is `references` in the cache folder |
 
 Every command reads `~/.config/oiv/config.toml`, or the file the `OIV_CONFIG` variable
 names, or the file you pass.
@@ -152,7 +154,24 @@ names, or the file you pass.
 uv run oiv replay --config /path/to/config.toml
 uv run oiv studio --config /path/to/config.toml
 uv run oiv validate --config /path/to/config.toml
+uv run oiv fetch --config /path/to/config.toml
 ```
+
+## Fetching references
+
+A reference service hands out reference folders to whoever holds its token. No service is
+part of this repository. `oiv fetch` downloads from one that speaks the format in
+[spec/reference.md](spec/reference.md).
+
+```sh
+uv run oiv fetch --url https://service.example/references --token-file ~/.config/oiv/service-token
+```
+
+The token is read from a file, so it is never typed on a command line. The command holds
+every file to the size and hash the service states, follows no redirect, and writes each
+reference as a folder under `~/.cache/oiv/references`. It then prints a `[[reference]]`
+entry for each folder, which you paste into the config. The address and the token file
+can also be set in the config, under `[service]`, and then `uv run oiv fetch` is enough.
 
 ## Rules
 
@@ -183,7 +202,10 @@ Name the file under `[studio]` in the config as `rules`. Changing it replays eve
 ## Privacy
 
 - Session files, question files and reference answers are read where they are. Nothing is
-  copied into this repository, and the program makes no network requests.
+  copied into this repository.
+- The program makes no network requests, with one exception. `oiv fetch` contacts the one
+  service address you give it, and it sends that service its token and nothing about
+  your sessions.
 - The program writes one thing, a local cache (`~/.cache/oiv` unless the config says
   otherwise). The cache holds each session's summary with six sample prompts and answers,
   its readings, a few facts about each reference, and the last validation table. Secrets
@@ -209,7 +231,7 @@ Name the file under `[studio]` in the config as `rules`. Changing it replays eve
 - Collecting a reference from weights on your own GPU. The folder format and its loader are
   in place and tested on made-up data, and no real session has been scored against such a
   reference yet.
-- Fetching references from a service.
+- A reference service. `oiv fetch` reads from one, and none is part of this repository.
 - Live sessions, where rules fire while a session runs.
 - Agents that choose which mechanism to run.
 - Signed readings.

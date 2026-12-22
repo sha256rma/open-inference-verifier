@@ -8,7 +8,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from oiv.config import default_path, load_config
+from oiv.config import ConfigError, default_path, load_config
 
 HOST = "127.0.0.1"
 
@@ -18,8 +18,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("studio", "Open the local studio in a browser."),
                        ("replay", "Replay every past session through the rules and print the results."),
-                       ("validate", "Hold the mechanisms against stored scores from an earlier scoring run.")):
-        command = commands.add_parser(name, help=text, description=text)
+                       ("validate", "Hold the mechanisms against stored scores from an earlier scoring run."),
+                       ("fetch", "Fetch references from a reference service into folders on this machine.")):
+        # fetch takes no shortened flags, so that --token is never read as --token-file
+        command = commands.add_parser(name, help=text, description=text, allow_abbrev=name != "fetch")
         command.add_argument("--config", type=Path, default=None, help="config file (default ~/.config/oiv/config.toml)")
         if name == "studio":
             command.add_argument("--port", type=int, default=None, help="port on this machine (default from the config, 8740)")
@@ -30,6 +32,11 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--json", action="store_true", help="print results as JSON")
         if name == "validate":
             command.add_argument("--all", action="store_true", help="list every session, not only those that differ")
+        if name == "fetch":
+            command.add_argument("--url", default=None, help="address of the service's list of references (default from [service] in the config)")
+            command.add_argument("--token-file", type=Path, default=None, help="file that holds the service's token (default from [service] in the config)")
+            command.add_argument("--into", type=Path, default=None, help="folder to write the references under (default references in the cache folder)")
+            command.add_argument("--only", nargs="+", default=None, metavar="ID", help="fetch only the references with these ids")
     return parser
 
 
@@ -87,13 +94,48 @@ def _studio(args, path: Path) -> int:
     return 0
 
 
+def _fetch(args, path: Path) -> int:
+    from oiv.fetch import FetchError, entry, fetch
+
+    config = load_config(path)
+    url, token_file = args.url or config.service_url, args.token_file or config.service_token_file
+    for value, what, flag, key in ((url, "The service's address", "--url", "url"),
+                                   (token_file, "The file with the service's token", "--token-file", "token_file")):
+        if not value:
+            print(f"{what} is not set. Pass {flag}, or set {key} under [service] in {path}.", file=sys.stderr)
+            return 2
+    try:
+        fetched = fetch(url, token_file, args.into or config.cache / "references", only=args.only)
+    except FetchError as error:
+        print(error, file=sys.stderr)
+        return 1
+    for f in fetched:
+        size = f"{f.bytes / 1e6:.1f} MB" if f.bytes >= 1e6 else f"{f.bytes / 1e3:.1f} kB"
+        print(f"Fetched {f.id}, {len(f.files)} files and {size}, into {f.path}")
+    known = {(r.id, r.path.resolve()) for r in config.references if r.adapter == "folder" and r.path}
+    new = [f for f in fetched if (f.id, f.path.resolve()) not in known]
+    if not new:
+        print(f"\n{path} already points there, so it needs no change.")
+        return 0
+    one = len(new) == 1
+    print(f"\nTo use {'it' if one else 'them'}, put {'this entry' if one else 'these entries'} in {path}, in place of any entry "
+          "with the same id. A session is paired with the first reference listed for its model and reasoning mode.\n")
+    print("\n".join(entry(f) for f in new), end="")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    path = args.config or default_path()
-    if not Path(path).exists():
+    path = Path(args.config or default_path())
+    # fetch can run before a config exists, from its flags alone. A config that was named still has to be there.
+    if not path.exists() and (args.command != "fetch" or args.config):
         print(f"No config file at {path}. Copy config.example.toml there and point it at your sessions.", file=sys.stderr)
         return 2
-    return {"studio": _studio, "replay": _replay, "validate": _validate}[args.command](args, Path(path))
+    try:
+        return {"studio": _studio, "replay": _replay, "validate": _validate, "fetch": _fetch}[args.command](args, path)
+    except ConfigError as error:
+        print(f"In {path}, {error}.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

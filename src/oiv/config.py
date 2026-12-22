@@ -7,8 +7,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from oiv.naming import Display
+from oiv.references.model import KINDS
 
 DEFAULT_PORT = 8740
+
+
+class ConfigError(ValueError):
+    """A config file the program refuses, in words for the person who wrote it."""
 
 
 def _path(value: str | None) -> Path | None:
@@ -67,18 +72,33 @@ class Config:
     cache: Path = field(default_factory=lambda: Path(os.path.expanduser("~/.cache/oiv")))
     port: int = DEFAULT_PORT
     presenting: bool = False
+    service_url: str | None = None
+    service_token_file: Path | None = None
 
 
 def default_path() -> Path:
     return Path(os.environ.get("OIV_CONFIG") or os.path.expanduser("~/.config/oiv/config.toml"))
 
 
+def _held_to_its_kind(reference: ReferenceConfig) -> ReferenceConfig:
+    """Refuses what the folder loader refuses, in its words, whichever adapter reads the reference."""
+    if reference.kind not in KINDS:
+        raise ConfigError(f"reference {reference.id!r}: reference kind must be one of {', '.join(KINDS)}, found {reference.kind!r}")
+    if reference.kind == "own-gpu" and not reference.weights:
+        raise ConfigError(f"reference {reference.id!r}: an own-gpu reference needs the hash of the weights it ran, as weights")
+    return reference
+
+
 def load_config(path: Path | None = None) -> Config:
     path = Path(path) if path else default_path()
     if not path.exists():
         return Config()
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise ConfigError(f"the file is not valid TOML ({error})") from None
     studio = data.get("studio", {})
+    service = data.get("service", {})
     shown = data.get("display", {})
     sources = [
         Source(
@@ -88,12 +108,12 @@ def load_config(path: Path | None = None) -> Config:
         for s in data.get("source", [])
     ]
     references = [
-        ReferenceConfig(
+        _held_to_its_kind(ReferenceConfig(
             id=r["id"], label=r.get("label", r["id"]), kind=r.get("kind", "maker-api"), model=r["model"],
             adapter=r.get("adapter", "folder"), path=_path(r.get("path")), reference_run=_path(r.get("reference_run")),
             honest_runs=[_path(p) for p in r.get("honest_runs", [])], questions=_path(r.get("questions")),
             same_service=list(r.get("same_service", [])), seed=int(r.get("seed", 0)), weights=r.get("weights"), seeds=dict(r.get("seeds", {})),
-        )
+        ))
         for r in data.get("reference", [])
     ]
     validations = [
@@ -110,4 +130,5 @@ def load_config(path: Path | None = None) -> Config:
                         providers=dict(shown.get("providers", {}))),
         rules=_path(studio.get("rules")), cache=_path(studio.get("cache")) or Path(os.path.expanduser("~/.cache/oiv")),
         port=int(studio.get("port", DEFAULT_PORT)), presenting=bool(studio.get("presenting", False)),
+        service_url=service.get("url"), service_token_file=_path(service.get("token_file")),
     )

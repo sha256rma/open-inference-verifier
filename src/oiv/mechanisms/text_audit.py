@@ -134,7 +134,7 @@ class TextAudit:
         self._keys = [key for key, _, _ in self._statistics]
         self._questions = [_Question(q, answers) for q, answers in reference.run.texts().items()]
         self._index = {q.name: q for q in self._questions}
-        rng = np.random.default_rng(reference.seed)
+        rng = np.random.default_rng(reference.seed_for(NAME))
         for _ in range(REPS):
             for q in self._questions:
                 order = rng.permutation(len(q.answers))
