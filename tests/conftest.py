@@ -72,10 +72,10 @@ def world(tmp_path):
         "version": "test", "model": "model-x",
         "tests": {
             "t1": {"temperature": 1.0, "max_tokens": 16, "questions": [
-                {"id": "t1-animal", "text": "Name one animal. One word."},
-                {"id": "t1-city", "text": "Name one city. One word."}]},
+                {"id": "t1-fruit", "text": "Name one fruit. One word."},
+                {"id": "t1-tool", "text": "Name one tool. One word."}]},
             "t3": {"temperature": 1.0, "max_tokens": 20, "questions": [
-                {"id": "t3-en-0", "text": "Continue this paragraph about rivers."}]},
+                {"id": "t3-rivers", "text": "Continue this paragraph about rivers."}]},
         },
     }
     (root).mkdir()
@@ -88,17 +88,17 @@ def world(tmp_path):
     }
     (root / "routes.json").write_text(json.dumps(routes), encoding="utf-8")
     write_jsonl(root / "runs" / "audit1" / "wl_node-a_alpha.jsonl", [
-        line("t1-animal", "Otter", ts=1000.0, first={"Ot": -0.1, "Cat": -2.5}, id="resp-1"),
-        line("t1-city", "Paris.", ts=1001.0, first={"Paris": -0.3, "Rome": -1.4}, id="resp-2"),
-        line("t3-en-0", "", status=429, ts=1002.0),
-        line("t3-en-0", " Rivers carry silt to the sea", ts=1003.0, id="resp-3"),
+        line("t1-fruit", "Pear", ts=1000.0, first={"Pe": -0.1, "Apple": -2.5}, id="resp-1"),
+        line("t1-tool", "Rake.", ts=1001.0, first={"Rake": -0.3, "Saw": -1.4}, id="resp-2"),
+        line("t3-rivers", "", status=429, ts=1002.0),
+        line("t3-rivers", " Rivers carry silt to the sea", ts=1003.0, id="resp-3"),
     ])
     write_jsonl(root / "runs" / "audit1" / "fp8_beta-fp8.jsonl", [
-        line("t1-animal", "Cat", ts=2000.0, provider="hub:Beta", pt=13, id="resp-4", rt=7, r="thinking about cats"),
+        line("t1-fruit", "Apple", ts=2000.0, provider="hub:Beta", pt=13, id="resp-4", rt=7, r="thinking about apples"),
     ])
     write_jsonl(root / "flat" / "gamma.jsonl", [
-        {"ts": 3000.0, "t": "t1", "q": "t1-animal", "status": 200, "s": 0.9, "a": "Dog", "fin": "stop", "pt": 12,
-         "ct": 2, "rt": 0, "cost": 0.00002, "model": "vendor/model-y", "prov": "Gamma", "fp": "fp_1", "lp": [["Dog", -0.05, [["Dog", -0.05]]]]},
+        {"ts": 3000.0, "t": "t1", "q": "t1-fruit", "status": 200, "s": 0.9, "a": "Cherry", "fin": "stop", "pt": 12,
+         "ct": 2, "rt": 0, "cost": 0.00002, "model": "vendor/model-y", "prov": "Gamma", "fp": "fp_1", "lp": [["Cherry", -0.05, [["Cherry", -0.05]]]]},
     ])
     state = root / "state"
     state.mkdir()
@@ -139,9 +139,9 @@ def build_audit_world(root: Path) -> Path:
     question = lambda q, text: {"id": q, "text": text}
     questions = {"version": "test", "model": "model-x", "tests": {
         "t1": {"temperature": 1.0, "max_tokens": 16, "questions": [
-            question("t1-animal", "Name one animal. One word."), question("t1-city", "Name one city. One word.")]},
+            question("t1-fruit", "Name one fruit. One word."), question("t1-tool", "Name one tool. One word.")]},
         "t3": {"temperature": 1.0, "max_tokens": 20, "questions": [
-            question("t3-en-0", "Continue this paragraph about rivers."), question("t3-en-1", "Continue this paragraph about winter.")]},
+            question("t3-rivers", "Continue this paragraph about rivers."), question("t3-winter", "Continue this paragraph about winter.")]},
         "t4": {"temperature": 1.0, "max_tokens": 88, "questions": [question("t4-digits", "Write a string of random digits.")]},
     }}
     (root / "questions.json").write_text(json.dumps(questions), encoding="utf-8")
@@ -173,16 +173,16 @@ def build_audit_world(root: Path) -> Path:
                 **({"model": "hosted/other3/model-x"} if r == 3 else {}))
     flaky = root / "runs" / "audit1" / "wl_node_same0.jsonl"
     with flaky.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line("t1-animal", "", status=429, ts=start + 86400 + 90.0,
+        handle.write(json.dumps(line("t1-fruit", "", status=429, ts=start + 86400 + 90.0,
                                      err=f"upstream said no. Authorization: Bearer abc.def-123 and {DECOY_SECRETS[1]}")) + "\n")
-        leaky = line("t1-city", f"Paris {DECOY_SECRETS[2]}", ts=start + 86400 + 92.0, provider="hub:Maker", id="leaky")
+        leaky = line("t1-tool", f"Rake {DECOY_SECRETS[2]}", ts=start + 86400 + 92.0, provider="hub:Maker", id="leaky")
         leaky["req"] = {"headers": {"x-api-key": PLAIN_SECRETS[2]}, "note": "kept"}
         handle.write(json.dumps(leaky) + "\n")
     run("audit_thinking", "wl:node:same0", Maker(), 2, 400, "hub:Maker", start + 3 * 86400, rt=9, r="thinking it over")
     write_jsonl(root / "direct" / "gamma.jsonl", [
-        {"ts": start + 4 * 86400 + i, "t": "t1", "q": "t1-animal", "status": 200, "s": 0.9, "a": "Dog", "fin": "stop", "pt": 12,
+        {"ts": start + 4 * 86400 + i, "t": "t1", "q": "t1-fruit", "status": 200, "s": 0.9, "a": "Cherry", "fin": "stop", "pt": 12,
          "ct": 2, "rt": 0, "cost": 0.00002, "model": "vendor/model-y", "prov": "Gamma", "fp": "fp_1",
-         "lp": [["Dog", -0.05, [["Dog", -0.05]]]]} for i in range(3)])
+         "lp": [["Cherry", -0.05, [["Cherry", -0.05]]]]} for i in range(3)])
     routes["wl:node:same0"]["api_key"] = PLAIN_SECRETS[1]
     (root / "routes.json").write_text(json.dumps(routes), encoding="utf-8")
     state = root / "state"

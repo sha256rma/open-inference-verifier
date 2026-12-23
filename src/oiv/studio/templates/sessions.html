@@ -34,6 +34,7 @@
         <span class="verdict-text"><span class="verdict-mark" aria-hidden="true"></span>{{ row.verdict.text }}</span>
         {% if row.verdict.weight %}<span class="verdict-weight">{{ row.verdict.weight }}</span>{% endif %}
         {% if row.verdict.measured %}<span class="verdict-measured">{{ row.verdict.measured }}</span>{% endif %}
+        {% if row.error %}<span class="verdict-measured">{{ row.error }}</span>{% endif %}
       </span>
       <span class="strip r8" role="img" aria-label="{{ row.strip.label }}">
         {% for c in row.strip.columns %}<i class="col l{{ c.lit }}{% if c.failed %} failed{% endif %}{% if c.fired %} fired{% endif %}"></i>{% endfor %}

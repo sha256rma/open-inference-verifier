@@ -63,6 +63,8 @@
     {% if t.proxy.attempts %}<h4>Attempts</h4>{% for attempt in t.proxy.attempts %}{{ pairs(attempt) }}{% endfor %}{% endif %}
     {% if t.proxy.events %}<h4>Events</h4>{% for event in t.proxy.events %}{{ pairs(event) }}{% endfor %}{% endif %}
     {% if t.proxy.usage %}<h4>Usage</h4>{{ pairs(t.proxy.usage) }}{% endif %}
+    {% elif t.proxy_trouble %}
+    <p class="quiet">The proxy's database could not be read just now ({{ t.proxy_trouble }}), so no proxy record is shown for this response.</p>
     {% elif t.has_proxy %}
     <p class="quiet">The proxy's database holds no record for this response.</p>
     {% else %}

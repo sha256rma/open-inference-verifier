@@ -75,6 +75,8 @@ seed = 1
 #seeds = { first-token = 1 }
 
 # A reference kept as a folder, here one built from weights run on your own machine.
+# The folder says what its answers are, so kind, weights and model have to agree with it
+# when they are given. label and same_service are yours to set.
 #[[reference]]
 #id = "other-model.own-gpu"
 #label = "the published weights"

@@ -1,12 +1,32 @@
 """What a reference is: answers from a trusted source, plus honest runs of the same source."""
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
+from typing import Iterable
 
 KINDS = ("maker-api", "own-gpu")
 STATISTIC_KEYS = {"one-word": "{test}", "hamming-full": "{test}", "hamming-50": "{test}.p50", "first-word": "{test}.fw"}
+
+
+def whole(text):
+    """Text with any half of a two-part character replaced by the replacement character.
+
+    A half on its own can be neither written to a file nor measured, and a host that cuts
+    an answer short can leave one. Sessions are read the same way, so a run and a copy of
+    it always hold the same text.
+    """
+    if not isinstance(text, str):
+        return text
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text
 
 
 @dataclass(frozen=True)
@@ -16,6 +36,22 @@ class Answer:
     prompt_tokens: int | None = None
     first_token: dict[str, float] | None = None
 
+    def __post_init__(self):
+        object.__setattr__(self, "question", whole(self.question))
+        object.__setattr__(self, "text", whole(self.text))
+
+
+def answers_digest(pairs: Iterable[tuple]) -> str:
+    """A fingerprint of a run, taken over its questions and answers in the order they arrived.
+
+    Two files with the same digest hold the same run, wherever they sit and whatever else
+    each line carries.
+    """
+    digest = hashlib.sha256()
+    for question, text in pairs:
+        digest.update(json.dumps([question, text]).encode("ascii") + b"\n")
+    return digest.hexdigest()
+
 
 @dataclass
 class Run:
@@ -23,6 +59,11 @@ class Run:
     name: str
     answers: list[Answer]
     path: Path | None = None
+
+    @cached_property
+    def digest(self) -> str:
+        """The run's fingerprint. A session with the same one is this run."""
+        return answers_digest((answer.question, answer.text) for answer in self.answers)
 
     def texts(self, limit: int | None = None) -> dict[str, list[str]]:
         """Answer texts by question, questions in first-seen order, from the first `limit` answers."""

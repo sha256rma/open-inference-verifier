@@ -12,6 +12,7 @@ from functools import lru_cache
 from typing import Iterable
 
 CAP = 20.0
+LABEL_AT = 3.0
 ALPHA = 0.05
 FEW = "too few sessions to hold this reading up"
 NOBODY = "too few sessions to compare with"
@@ -101,14 +102,28 @@ def from_counts(same: tuple[int, int], other: tuple[int, int], cap: float = CAP)
     return Weighed(decibans(p_same, p_other, cap), same, other, p_same, p_other)
 
 
-def combine(readings: Iterable[tuple[str, float]]) -> float:
+def leading(readings: Iterable, label_at: float = LABEL_AT, weight=float):
+    """The one reading that stands for several drawn from the same answers, or None when there is none.
+
+    It is the strongest of them, with one exception. A reading that points to a difference
+    by `label_at` or more outranks every reading that points to a match, however strong,
+    because each mechanism looks at another property of a host, and matching on one does
+    not undo differing on another. `weight` gives the decibans of whatever is passed in.
+    """
+    readings = list(readings)
+    against = [reading for reading in readings if weight(reading) < 0 and weight(reading) <= -label_at]
+    if against:
+        return min(against, key=weight)
+    return max(readings, key=lambda reading: (abs(weight(reading)), weight(reading) < 0), default=None)
+
+
+def combine(readings: Iterable[tuple[str, float]], label_at: float = LABEL_AT) -> float:
     """Adds readings without counting the same evidence twice.
 
     Each reading names the evidence it drew on. Readings that share evidence count once,
-    as the strongest of them. Readings on separate evidence add.
+    as the leading one of them. Readings on separate evidence add.
     """
-    strongest: dict[str, float] = {}
+    shared: dict[str, list[float]] = {}
     for evidence, db in readings:
-        if evidence not in strongest or abs(db) > abs(strongest[evidence]):
-            strongest[evidence] = db
-    return float(sum(strongest.values()))
+        shared.setdefault(evidence, []).append(db)
+    return float(sum(leading(group, label_at) for group in shared.values()))

@@ -69,9 +69,9 @@ def test_statistics_handle_answers_longer_than_any_reference_answer(audit):
 
 
 def test_questions_with_one_answer_are_left_out(audit):
-    cand = {"t1-animal": ["Otter", "Cat", "Otter"], "t1-city": ["Paris"]}
+    cand = {"t1-fruit": ["Pear", "Apple", "Pear"], "t1-tool": ["Rake"]}
     found = audit.statistics(cand)
-    only = jsd_bits([one_word(x) for x in audit.half(0, "t1-animal")], [one_word(x) for x in cand["t1-animal"]])
+    only = jsd_bits([one_word(x) for x in audit.half(0, "t1-fruit")], [one_word(x) for x in cand["t1-fruit"]])
     assert found["t1"][0] == pytest.approx(only, abs=1e-9)
     assert math.isnan(found["t4"][0])
 
@@ -107,7 +107,7 @@ def test_the_halves_baseline_repeats_exactly(audit):
 def test_the_honest_baseline_leaves_out_the_session_itself(reference, audit):
     own = reference.honest[0]
     with_all = audit.score(own.texts(), baseline="honest")
-    without = audit.score(own.texts(), baseline="honest", exclude=own.path)
+    without = audit.score(own.texts(), baseline="honest", exclude=own.digest)
     assert (with_all.detail["baseline_runs"], without.detail["baseline_runs"]) == (3, 2)
     assert with_all.value != without.value
 
@@ -116,11 +116,11 @@ def test_auto_falls_back_to_halves_when_fewer_than_two_honest_runs_remain():
     lonely = TextAudit(make_reference(honest=2))
     cand = texts(Maker().answers(8, seed=906))
     assert lonely.score(cand).detail["baseline"] == "honest"
-    assert lonely.score(cand, exclude=lonely.reference.honest[0].path).detail["baseline"] == "halves"
+    assert lonely.score(cand, exclude=lonely.reference.honest[0].digest).detail["baseline"] == "halves"
 
 
 def test_the_honest_baseline_is_drawn_at_the_sessions_answers_per_question(reference, audit):
-    cand = {"t1-animal": ["Otter", "Cat", "Fox"], "t1-city": ["Paris", "Rome"]}
+    cand = {"t1-fruit": ["Pear", "Apple", "Fig"], "t1-tool": ["Rake", "Saw"]}
     rows = []
     for run in reference.honest:
         mine = run.texts()
@@ -172,7 +172,7 @@ def test_the_halves_baseline_follows_the_seeded_procedure_step_by_step(reference
 
 
 def test_nothing_comparable_reads_as_not_enough(audit):
-    result = audit.score({"t1-animal": ["Otter"]})
+    result = audit.score({"t1-fruit": ["Pear"]})
     assert result.outcome == "not-enough" and result.value is None
 
 

@@ -9,6 +9,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+WAIT = 5.0  # Seconds to wait for the daemon when it is in the middle of a write.
+
 _WANTED = {
     "requests": ["request_id", "method", "path", "requested_model_id", "stream", "mode", "started_at", "ended_at",
                  "duration_ms", "outcome", "http_status", "final_base_url", "attempt_count", "retry_count",
@@ -30,11 +32,16 @@ class ProxyDb:
         self._columns: dict[str, list[str]] = {}
         if path is None or not Path(path).exists():
             return
-        self._connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+        self._connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False, timeout=WAIT)
         self._connection.row_factory = sqlite3.Row
-        for table, wanted in _WANTED.items():
-            present = {row["name"] for row in self._connection.execute(f"PRAGMA table_info({table})")}
-            self._columns[table] = [c for c in wanted if c in present]
+        try:
+            for table, wanted in _WANTED.items():
+                present = {row["name"] for row in self._connection.execute(f"PRAGMA table_info({table})")}
+                self._columns[table] = [c for c in wanted if c in present]
+        except sqlite3.Error:  # not a database, or held by its daemon: the caller says so, and nothing is left open
+            self._connection.close()
+            self._connection = None
+            raise
 
     def _select(self, table: str, column: str, values: list[str], order: str = "") -> list[dict]:
         columns = self._columns.get(table)

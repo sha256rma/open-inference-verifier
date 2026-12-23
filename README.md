@@ -55,16 +55,17 @@ reported for the same prompt.
 
 ## What a result means
 
-A session's result comes from its strongest reading, and it names the reference by the
-label the config gives it. The 3 dB line is a setting in the rules file.
+A session's result comes from the latest readings of its rules, and it names the reference
+by the label the config gives it. The 3 dB line is a setting in the rules file.
 
 | Result | What it means |
 |---|---|
-| Matches, then the label | the strongest reading favors the reference's own service by 3 dB or more |
-| Differs from, then the label | the strongest reading points the other way by 3 dB or more, and it is shown with the measured distance |
+| Matches, then the label | no reading points to a difference by 3 dB or more, and the strongest reading favors the reference's own service by 3 dB or more |
+| Differs from, then the label | a reading points to a difference by 3 dB or more, and it is shown with the measured distance |
 | Not enough answers yet | no reading reaches 3 dB in either direction |
-| This session is the reference | the session's file is the reference's own answers, so it is not scored |
+| This session is the reference | the session holds the reference's own answers in the same order, so it is not scored |
 | No reference loaded for this model | the config lists no reference for the session's model and reasoning mode |
+| This file could not be read | the session's file could not be opened, or a line of it holds something the format does not allow, so the session is shown and is not scored |
 
 <p align="center">
   <img src="docs/figures/decibans.svg" width="100%" alt="A scale from minus 20 dB to plus 20 dB. At minus 3 dB or lower a session differs from the reference. At plus 3 dB or higher it matches. In between there are not enough answers yet. One reading counts for 20 dB at most.">
@@ -73,6 +74,11 @@ label the config gives it. The 3 dB line is a setting in the rules file.
 A reading in decibans (dB) is ten times the base-10 logarithm of how much more often that
 reading is seen on the reference's own service than elsewhere. 10 dB is a factor of 10,
 20 dB is a factor of 100, and no single reading counts for more than 20 dB.
+
+Readings are not added, because every mechanism reads the same answers. A reading that
+points to a difference by 3 dB or more outranks every reading that points to a match,
+because each mechanism looks at another property of a host, and matching on one does not
+undo differing on another.
 
 A result has limits, and a session's page shows them with its result.
 
@@ -92,7 +98,8 @@ A result has limits, and a session's page shows them with its result.
 
 ## Quick start
 
-You need Python 3.12 or newer and uv. Clone this repository and run these from its folder.
+You need Python 3.12 or newer and uv. The program has been run on macOS only so far.
+Clone this repository and run these from its folder.
 
 ```sh
 uv sync
@@ -148,7 +155,8 @@ under `[[validation]]`. With no such section it says so and exits with status 1.
 | `uv run oiv fetch --into /path/to/references` | writes the folders there, where the default is `references` in the cache folder |
 
 Every command reads `~/.config/oiv/config.toml`, or the file the `OIV_CONFIG` variable
-names, or the file you pass.
+names, or the file you pass. A config with a section or a setting the program does not
+know, or with a value of the wrong kind, is refused with a sentence that names it.
 
 ```sh
 uv run oiv replay --config /path/to/config.toml
@@ -156,6 +164,31 @@ uv run oiv studio --config /path/to/config.toml
 uv run oiv validate --config /path/to/config.toml
 uv run oiv fetch --config /path/to/config.toml
 ```
+
+## When something is wrong
+
+A command that cannot go on says why in one line and ends with a status other than 0.
+
+| Status | When |
+|---|---|
+| `0` | the command did its work |
+| `1` | `validate` found a difference or no stored scores, a fetch failed, the cache could not be used, or a worker process stopped |
+| `2` | there is no config, a flag was wrong or a needed setting was missing, or the config, the rules file, a file a source names or a reference could not be read |
+| `130` | you pressed Ctrl-C |
+
+Replays that were done before a stop are kept, and the next run carries on from there. A
+cache file that is damaged is started over, since everything in it can be worked out again.
+The one thing that changes is the letter each host is dealt for the presenting switch.
+
+A session file with a line the format does not allow is still listed and shown with every
+line. Its result reads "This file could not be read", with the line and what was found
+there, and it is not scored until the file is mended. A reference with such a line is
+refused, since every session is held against it.
+
+The studio reads its files again when the config, the rules file, a routes or question
+file, a reference or a run file it could not read changes on disk. When they cannot be
+read, the pages keep showing the last read that worked, under a line that says what could
+not be read again.
 
 ## Fetching references
 
@@ -172,6 +205,10 @@ every file to the size and hash the service states, follows no redirect, and wri
 reference as a folder under `~/.cache/oiv/references`. It then prints a `[[reference]]`
 entry for each folder, which you paste into the config. The address and the token file
 can also be set in the config, under `[service]`, and then `uv run oiv fetch` is enough.
+
+A fetch that fails or is stopped from the keyboard leaves the folder as it was. The
+folders the command makes are for this account alone, and the command says so in one line
+when other accounts can read the token file.
 
 ## Rules
 
@@ -206,25 +243,47 @@ Name the file under `[studio]` in the config as `rules`. Changing it replays eve
 - The program makes no network requests, with one exception. `oiv fetch` contacts the one
   service address you give it, and it sends that service its token and nothing about
   your sessions.
-- The program writes one thing, a local cache (`~/.cache/oiv` unless the config says
-  otherwise). The cache holds each session's summary with six sample prompts and answers,
-  its readings, a few facts about each reference, and the last validation table. Secrets
-  in the samples are masked before they are saved, and the cache's database file can be
-  read by its owner alone. What it kept for a session file is erased the next time the
-  program runs after that file is removed. Delete the folder to remove everything.
+- The program writes in one place, the cache folder (`~/.cache/oiv` unless the config
+  says otherwise). Its database holds each session's summary with six sample prompts and
+  answers, its readings, a few facts about each reference and the letter each host was
+  dealt for the presenting switch. `oiv validate` saves its last table beside the database
+  as `validation.txt`. Secrets in the samples are masked before they are saved, and the
+  database and the table can be read by their owner alone.
+  What it kept for a session file is erased the next time the program runs after that
+  file is removed. A host's letter stays with the host's name, so that a host keeps its
+  letter, until the cache folder is deleted.
+- `oiv fetch` writes each reference it downloads as a folder under
+  `~/.cache/oiv/references`, or under the folder you name with `--into`. A reference
+  holds the answers the service collected, each with its question's id, and nothing of
+  yours.
+- Deleting the cache folder removes the cache and the references fetched into it. A
+  folder you named with `--into` is yours to delete.
 - The studio listens on 127.0.0.1 only, refuses requests addressed to another host name,
   and its pages load nothing from other origins. Fonts, styles and scripts come from the
   studio itself.
-- Secrets are masked before anything is shown. That covers ecash tokens (`cashuA...`),
-  private keys (`nsec1...`), API keys (`sk-...`), `Bearer` values, and any value kept under
-  a name such as `token`, `api_key`, `authorization`, `mnemonic` or `password`, at any
-  depth and in text that holds JSON. An answer's token probabilities are left out when
-  its tokens spell out masked text.
+- Secrets are masked before anything is shown. Some are known by their shape, namely
+  ecash tokens (`cashuA...`), private keys (`nsec1...`), API keys (`sk-...`), the
+  credentials after `Bearer` or `Basic`, the credentials after an `Authorization` header,
+  and the user and password inside an address. Others are known by the name they are kept
+  under, such as `token`, `api_key`, `authorization`, `mnemonic` or `password`. The name
+  counts at any depth of a structure, in text that holds JSON, and in a `name=value` pair.
+  A secret under a longer name such as `service_token`, or after such a name in a header
+  line of plain text, is masked only when the value has one of those shapes. An answer's
+  token probabilities are left out when its tokens spell out masked text.
 - A proxy database, when the config names one, is opened read-only, and four tables of it
   are read by name.
-- A presenting switch replaces host names with Host A, Host B and so on, and hides them
-  inside stored text in any case, for when others can see the screen. That includes the
-  model name a host reported. A model named in your config is shown whole.
+- A presenting switch replaces host names with Host A, Host B and so on, for when others
+  can see the screen. Letters are dealt at random, and a host keeps its letter from one
+  run to the next.
+  - It hides known host names inside stored text, in any case. That includes the model
+    name a host reported, while a model named in your config is shown whole.
+  - It hides every address from its host to its end, since a path can name a service as
+    surely as a host name does.
+  - It hides the columns of a proxy record that name a host.
+  - It hides the folders above every file a page names, since those name the machine and
+    the person who uses it. That goes for a session's file, the rules file, the config and
+    any file named in a line about what could not be read. A path your config does not
+    name is found by its shape, so one with a space in it is hidden only up to the space.
 
 ## What is not built yet
 
@@ -245,7 +304,8 @@ uv run pytest
 
 The tests run on made-up data. They cover the readers with decoy secrets next to the data,
 redaction, each mechanism, the rules engine, the arithmetic of readings, the studio's
-pages, these docs, and rules the repository keeps for itself.
+pages, odd and broken files, the fetch command against made-up services on this machine,
+these docs, and rules the repository keeps for itself.
 
 ## License
 

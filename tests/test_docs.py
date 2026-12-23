@@ -325,6 +325,8 @@ def test_the_reference_spec_states_what_the_fetch_command_refuses_as_the_code_ha
     section = part(doc("spec/reference.md"), SERVICE)
     for cap in (fetch.MAX_LIST, fetch.MAX_FILE, fetch.MAX_UNPACKED):
         assert cap % 10**6 == 0 and f"{cap // 10**6} MB" in section, cap
+    assert fetch.MAX_FETCH % 10**9 == 0 and f"{fetch.MAX_FETCH // 10**9} GB" in section
+    assert f"{fetch.MAX_HONEST} honest runs" in section and "free" in section
     assert fetch._plain("x" * 100) and not fetch._plain("x" * 101) and "100 characters" in section
     for words in ("401", "404", "503", "`Authorization`", "`Bearer`", "`https://`", "`http://`", "`honest/`", "redirect", "proxy",
                   "`SSL_CERT_FILE`",
@@ -333,6 +335,18 @@ def test_the_reference_spec_states_what_the_fetch_command_refuses_as_the_code_ha
     assert str(Config().cache).endswith("/.cache/oiv") and "`~/.cache/oiv/references`" in section
     for flag in ("--url", "--token-file", "--into", "--only"):
         assert flag in commands()["fetch"] and f"`{flag}`" in section, flag
+
+
+def test_the_reference_spec_states_the_waits_and_the_other_numbers_of_a_fetch_as_the_code_has_them():
+    section = part(doc("spec/reference.md"), SERVICE)
+    for seconds in (fetch.TIMEOUT, fetch.REQUEST_LIMIT, fetch.FETCH_LIMIT):
+        assert f"{seconds} s" in section, seconds
+    assert f"{fetch.MAX_TOKEN:,} characters" in section and f"`{fetch.HIDDEN}`" in section
+    for words in ("403", "`User-Agent`", "`oiv`", "`.fetching-`", "mode 0700", "`chmod 600`", "`.jsonl`", "`.gz`", "visible ASCII",
+                  "try again later", "the case of their letters", "from the keyboard", "free some space", "`\\u00e9`"):
+        assert words in section, words
+    for setting in (*fetch.DECIDED, *fetch.KEPT):      # what the folder decides and what the config may keep, as the command words it
+        assert f"`{setting}`" in section, setting
 
 
 def test_the_entry_the_reference_spec_shows_is_the_one_the_fetch_command_prints(tmp_path):
@@ -379,3 +393,128 @@ def test_the_reading_spec_words_results_as_the_code_does():
     shown.append(wording.ledgers(reference, None)[0][1])
     for words in shown:
         assert words in text, words
+
+
+def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_config_may_set():
+    import inspect
+
+    from oiv import pipeline
+    section = " ".join(part(doc("spec/reference.md"), "A reference in the config").split())
+    assert "`kind`, `weights` and `model` come from the folder's `reference.json`" in section
+    assert "is refused" in section and "`label` and `same_service` are yours to set" in section
+    code = inspect.getsource(pipeline._held_to_its_folder)
+    assert 'for setting in ("kind", "weights", "model")' in code
+    assert '"label" in config.stated' in code and '"same_service" in config.stated' in code
+    assert "Keep the two in agreement" not in section
+
+
+def test_the_docs_say_a_run_is_known_by_its_answers_and_not_by_its_file():
+    section = " ".join(part(doc("spec/reference.md"), "Honest runs").split())
+    assert "the same questions and answers in the same order" in section
+    for name in ("README.md", "spec/reference.md", "spec/reading.md"):
+        text = " ".join(doc(name).split())
+        assert "session's own file" not in text and "session's file is" not in text, name
+        assert "session whose file is" not in text, name
+
+
+def test_the_readme_privacy_lines_name_everything_the_program_writes():
+    privacy = " ".join(part(doc("README.md"), "Privacy").split())
+    assert "The program writes one thing" not in privacy
+    assert "`oiv fetch` writes each reference it downloads as a folder" in privacy
+    assert "`~/.cache/oiv/references`" in privacy and "`--into`" in privacy
+    assert "removes the cache and the references fetched into it" in privacy
+
+
+def test_the_docs_name_every_setting_the_config_takes_and_say_that_others_are_refused():
+    from oiv import config as settings
+    source = part(doc("spec/probe-runs.md"), "A source in the config")
+    assert all(f"`{name}`" in source for name in settings._EACH["source"][0])
+    reference = part(doc("spec/reference.md"), "A reference in the config")
+    assert all(f"`{name}`" in reference for name in settings._EACH["reference"][0])
+    example = doc("config.example.toml")
+    for section in ("studio", "service"):
+        assert f"[{section}]" in example
+        assert all(re.search(rf"^#?{name} = ", example, re.M) for name in settings._ONCE[section]), section
+    assert all(f"[display.{name}]" in example for name in settings._ONCE["display"])
+    assert all(re.search(rf"^#?{name} = ", example, re.M) for name in settings._EACH["validation"][0])
+    readme = " ".join(doc("README.md").split())
+    assert "a section or a setting the program does not know" in readme and "is refused" in readme
+    said = " ".join(reference.split())
+    assert "required for `folder`" in said and "required for `probe-runs`" in said
+
+
+def test_the_docs_say_what_is_masked_and_what_the_presenting_switch_hides():
+    from oiv import naming, redact
+    privacy = " ".join(part(doc("README.md"), "Privacy").split())
+    # every shape the code knows is named by its word, and so are the rules for text
+    assert all(f"`{word.strip()}" in privacy for word, _ in redact._SHAPES)
+    for said in ("`Basic`", "`Authorization` header", "the user and password inside an address", "`name=value` pair",
+                 "only when the value has one of those shapes"):
+        assert said in privacy, said
+    for said in ("dealt at random", "keeps its letter", "It hides every address from its host to its end", "It hides the folders above every file a page names"):
+        assert said in privacy, said
+    assert "the letter each host was dealt" in privacy
+    proxy = " ".join(part(doc("spec/probe-runs.md"), "The proxy database").split())
+    assert "While presenting" in proxy and all(f"`{column}`" in proxy.split("While presenting")[1] for column in naming.HOST_COLUMNS)
+    assert "every address hidden from its host to its end" in proxy.split("While presenting")[1]
+    routes = " ".join(part(doc("spec/probe-runs.md"), "The routes file").split())
+    assert "the host name inside `node` and `upstream`" in routes
+
+
+# what the docs say about files that cannot be read and commands that stop ------------------
+UNREADABLE = "This file could not be read"
+
+
+def test_the_docs_list_the_result_of_a_file_that_could_not_be_read():
+    from oiv import pipeline
+    assert f'"{UNREADABLE}"' in inspect.getsource(pipeline)  # the result as the code words it
+    assert f"| {UNREADABLE} |" in part(doc("README.md"), "What a result means")
+    assert f"| {UNREADABLE} |" in part(doc("spec/reading.md"), "How a result is worded")
+
+
+def test_the_probe_run_spec_says_what_follows_when_a_field_holds_another_type():
+    from oiv.sessions import probe_runs
+    line = " ".join(part(doc("spec/probe-runs.md"), "A line").split())
+    for said in (UNREADABLE, "is shown with every line and is not scored until the file is mended", "the first such line",
+                 "a time in milliseconds is not", "A reference with such a line is refused",
+                 "passed over, as a token the host did not list"):
+        assert said in line, said
+    # the example of what a page says is what the code says about such a line
+    assert f"`{probe_runs._problem({'status': 200, 'pt': '12'})}`" in line
+    # every field the code holds to its type is named in that paragraph
+    held = set(re.findall(r'"([a-z]+)"', inspect.getsource(probe_runs._problem))) - {"status", "ts"}
+    paragraph = line[line.index("A field that holds another type"):]
+    assert held and all(f"`{name}`" in paragraph for name in held | {"status", "ts"}), held
+
+
+def test_the_readme_gives_every_status_a_command_ends_with():
+    section = part(doc("README.md"), "When something is wrong")
+    shown = {int(n) for n in re.findall(r"^\| `(\d+)` \|", section, re.MULTILINE)}
+    ended = {int(n) for n in re.findall(r"\b(?:return|else) (\d+)\b", inspect.getsource(cli))}
+    assert shown == ended | {2} == {0, 1, 2, 130}  # 2 is also what a wrong flag ends with
+    said = " ".join(section.split())
+    for words in ("says why in one line", "Ctrl-C", "kept, and the next run carries on from there", "started over",
+                  UNREADABLE, "the last read that worked", "what could not be read again"):
+        assert words in said, words
+    for watched in ("the config", "the rules file", "a routes or question file", "a reference", "a run file it could not read"):
+        assert watched in said[said.index("The studio reads its files again"):], watched
+
+
+def test_the_reference_spec_says_a_file_an_entry_names_has_to_exist():
+    from oiv.references import probe_runs as read_in_place
+    section = " ".join(part(doc("spec/reference.md"), "A reference read from probe-run files").split())
+    assert "A file that one of these three settings names has to exist" in section
+    assert "would change what a session is held against" in section
+    # one refusal in the code for each of the three settings
+    assert inspect.getsource(read_in_place._load).count("does not exist") == 3
+
+
+def test_the_readme_says_where_the_validation_table_is_kept_and_what_a_failed_fetch_leaves():
+    privacy = " ".join(part(doc("README.md"), "Privacy").split())
+    assert '"validation.txt"' in inspect.getsource(cli._validate)       # a file beside the database, as the code has it
+    assert "`validation.txt`" in privacy and "the last validation table, and the letter" not in privacy
+    assert "by their owner alone" in privacy
+    fetching = " ".join(part(doc("README.md"), "Fetching references").split())
+    assert "A fetch that fails or is stopped from the keyboard leaves the folder as it was" in fetching
+    assert "for this account alone" in fetching
+

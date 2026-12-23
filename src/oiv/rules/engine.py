@@ -41,8 +41,8 @@ def replay(turns, rules: RuleSet, mechanisms: dict, exclude=None) -> Replay:
     """Runs every rule over a session's turns.
 
     `mechanisms` maps a mechanism's name to the object that scores against this session's
-    reference. `exclude` names the session's own file, for sessions that are themselves one
-    of the reference's honest runs.
+    reference. `exclude` is the digest of the session's own answers, so that a session which
+    is itself one of the reference's honest runs is left out of its own baseline.
     """
     out = Replay()
     active = []

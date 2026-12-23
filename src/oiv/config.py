@@ -49,6 +49,7 @@ class ReferenceConfig:
     seed: int = 0
     weights: str | None = None
     seeds: dict = field(default_factory=dict)
+    stated: frozenset = frozenset()  # the settings the config file itself gives for this reference
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,104 @@ def _held_to_its_kind(reference: ReferenceConfig) -> ReferenceConfig:
     return reference
 
 
+_TEXT, _WHOLE, _YES, _TEXTS, _TABLE = "text", "a whole number", "true or false", "a list of text", "a table"
+_WHOLES, _NAMES = "a table of whole numbers", "a table of text"
+ADAPTERS = ("folder", "probe-runs")
+# The sections written once, as [name], and the settings each may hold.
+_ONCE = {
+    "studio": {"port": _WHOLE, "presenting": _YES, "rules": _TEXT, "cache": _TEXT},
+    "service": {"url": _TEXT, "token_file": _TEXT},
+    "display": {"routers": _NAMES, "hosts": _NAMES, "providers": _NAMES},
+}
+# The sections written once for each entry, as [[name]]: their settings, the ones an entry needs, and the one that names it.
+_EACH = {
+    "source": ({"name": _TEXT, "runs": _TEXT, "questions": _TEXT, "routes": _TEXT, "proxy_db": _TEXT, "model": _TEXT,
+                "via": _TEXT, "settings": _TABLE}, ("name", "runs"), "name"),
+    "reference": ({"id": _TEXT, "label": _TEXT, "kind": _TEXT, "model": _TEXT, "adapter": _TEXT, "path": _TEXT,
+                   "reference_run": _TEXT, "honest_runs": _TEXTS, "questions": _TEXT, "same_service": _TEXTS,
+                   "seed": _WHOLE, "weights": _TEXT, "seeds": _WHOLES}, ("id", "model"), "id"),
+    "validation": ({"reference": _TEXT, "source": _TEXT, "text_audit": _TEXT, "text_audit_honest": _TEXT,
+                    "first_token": _TEXT, "answers": _WHOLES}, ("reference", "source"), "reference"),
+}
+
+
+def _listed(names) -> str:
+    names = list(names)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _nth(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _is(kind: str, value) -> bool:
+    whole = lambda v: isinstance(v, int) and not isinstance(v, bool)
+    if kind == _TEXT:
+        return isinstance(value, str)
+    if kind == _WHOLE:
+        return whole(value)
+    if kind == _YES:
+        return isinstance(value, bool)
+    if kind == _TEXTS:
+        return isinstance(value, list) and all(isinstance(v, str) for v in value)
+    if kind == _WHOLES:
+        return isinstance(value, dict) and all(whole(v) for v in value.values())
+    if kind == _NAMES:
+        return isinstance(value, dict) and all(isinstance(v, str) for v in value.values())
+    return isinstance(value, dict)
+
+
+def _held_to_its_settings(where: str, table: dict, settings: dict) -> None:
+    """Refuses a name the section does not have and a value of the wrong kind. No value is ever repeated."""
+    for name, value in table.items():
+        if name not in settings:
+            if where == "[service]" and "token" in name.lower():
+                raise ConfigError("[service]: the token is never written in the config. Keep it in a file of its own "
+                                  "and name that file as token_file")
+            raise ConfigError(f"{where}: {name!r} is not a setting. Settings are {_listed(settings)}")
+        if not _is(settings[name], value):
+            raise ConfigError(f"{where}: {name} must be {settings[name]}")
+
+
+def _held_to_its_shape(data: dict) -> None:
+    """Refuses a config whose sections, settings or values are not what the program reads.
+
+    A slip such as a misspelled section would otherwise be passed over in silence and show
+    up later as sessions without a reference or as a traceback.
+    """
+    sections = [*_ONCE, *_EACH]
+    for name, value in data.items():
+        if name in sections:
+            continue
+        kind = "section" if isinstance(value, (dict, list)) else "setting outside any section"
+        raise ConfigError(f"the config has a {kind} named {name!r}. Sections are {_listed(sections)}")
+    for name, settings in _ONCE.items():
+        table = data.get(name, {})
+        if not isinstance(table, dict):
+            raise ConfigError(f"[{name}] is one table, written [{name}]")
+        _held_to_its_settings(f"[{name}]", table, settings)
+    port = data.get("studio", {}).get("port", DEFAULT_PORT)
+    if not 1 <= port <= 65535:
+        raise ConfigError("[studio]: port must be a whole number from 1 to 65535")
+    for name, (settings, needed, title) in _EACH.items():
+        entries = data.get(name, [])
+        if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+            raise ConfigError(f"{name} is a list of tables, each written [[{name}]]")
+        for place, entry in enumerate(entries, start=1):
+            named = entry.get(title)
+            where = f"{name} {named!r}" if isinstance(named, str) and named else f"the {_nth(place)} {name}"
+            _held_to_its_settings(where, entry, settings)
+            needs = list(needed)
+            if name == "reference":
+                adapter = entry.get("adapter", "folder")
+                if adapter not in ADAPTERS:
+                    raise ConfigError(f"{where}: unknown adapter {adapter!r}. Adapters are {_listed(ADAPTERS)}")
+                needs.append("path" if adapter == "folder" else "reference_run")
+            for setting in needs:
+                if not entry.get(setting):  # left out, or left as empty text
+                    raise ConfigError(f"{where} needs {setting}")
+
+
 def load_config(path: Path | None = None) -> Config:
     path = Path(path) if path else default_path()
     if not path.exists():
@@ -97,6 +196,7 @@ def load_config(path: Path | None = None) -> Config:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise ConfigError(f"the file is not valid TOML ({error})") from None
+    _held_to_its_shape(data)
     studio = data.get("studio", {})
     service = data.get("service", {})
     shown = data.get("display", {})
@@ -113,6 +213,7 @@ def load_config(path: Path | None = None) -> Config:
             adapter=r.get("adapter", "folder"), path=_path(r.get("path")), reference_run=_path(r.get("reference_run")),
             honest_runs=[_path(p) for p in r.get("honest_runs", [])], questions=_path(r.get("questions")),
             same_service=list(r.get("same_service", [])), seed=int(r.get("seed", 0)), weights=r.get("weights"), seeds=dict(r.get("seeds", {})),
+            stated=frozenset(r),
         ))
         for r in data.get("reference", [])
     ]

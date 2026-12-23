@@ -13,35 +13,45 @@ class Verdict:
     text: str
 
 
+def label(db: float | None, label_at: float) -> str:
+    """The kind of result a weight earns: a match, a difference, or neither yet."""
+    if db is not None and db >= label_at:
+        return "match"
+    if db is not None and db <= -label_at:
+        return "differs"
+    return "not-enough"
+
+
 def verdict(reference, db: float | None, label_at: float, is_reference: bool = False) -> Verdict:
     if reference is None:
         return Verdict("no-reference", "No reference loaded for this model")
     if is_reference:
         return Verdict("reference", "This session is the reference")
-    if db is not None and db >= label_at:
-        return Verdict("match", f"Matches {reference.label}")
-    if db is not None and db <= -label_at:
-        return Verdict("differs", f"Differs from {reference.label}")
-    return Verdict("not-enough", NOT_ENOUGH)
+    kind = label(db, label_at)
+    if kind == "match":
+        return Verdict(kind, f"Matches {reference.label}")
+    if kind == "differs":
+        return Verdict(kind, f"Differs from {reference.label}")
+    return Verdict(kind, NOT_ENOUGH)
 
 
 def limits(reference) -> list[str]:
-    """What this kind of reference can and cannot say."""
-    if reference.kind == "maker-api":
+    """What this kind of reference can and cannot say. Only an own-gpu reference gets the words about weights."""
+    if reference.kind == "own-gpu":
         return [
-            "This reference is a set of answers from the maker's own service. It shows how close a host's answers are to that service.",
-            "It cannot show which weights a host runs. A host can differ because of the software around the same weights.",
-            "It cannot test a host against a lower-precision copy of the model, because no such copy was measured.",
+            "This reference is a set of answers from weights run on a machine its builder controls, named by their hash.",
+            "It cannot speak for weights other than the ones named, or for prompts unlike the ones it holds.",
         ]
     return [
-        "This reference is a set of answers from weights run on a machine its builder controls, named by their hash.",
-        "It cannot speak for weights other than the ones named, or for prompts unlike the ones it holds.",
+        "This reference is a set of answers from the maker's own service. It shows how close a host's answers are to that service.",
+        "It cannot show which weights a host runs. A host can differ because of the software around the same weights.",
+        "It cannot test a host against a lower-precision copy of the model, because no such copy was measured.",
     ]
 
 
 def ledgers(reference, db: float | None) -> list[tuple[str, str]]:
     """One row per question a session could be asked. Only the first has a reading."""
-    question = "Same service as" if reference.kind == "maker-api" else "Same weights as"
+    question = "Same weights as" if reference.kind == "own-gpu" else "Same service as"
     reading = "No reading yet" if db is None else f"{db:+.1f} dB"
     return [
         (f"{question} {reference.label}", reading),

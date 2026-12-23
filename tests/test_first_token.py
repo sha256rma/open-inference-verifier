@@ -88,7 +88,7 @@ def test_a_token_the_host_rarely_lists_takes_its_lowest_listed_value():
 
 def test_score_averages_questions_that_have_two_or_more_requests(reference, mechanism):
     cand = requests(Maker(tilt=0.1).answers(5, seed=31))
-    cand["t1-city"] = cand["t1-city"][:1]
+    cand["t1-tool"] = cand["t1-tool"][:1]
     result = mechanism.score(cand)
     assert result.value == pytest.approx(plain_score(requests(reference.run.answers), cand), abs=1e-12)
     assert set(result.detail["tests"]) == {"t1", "t3", "t4"} and result.detail["questions"] == 4
@@ -130,15 +130,15 @@ def test_the_same_source_matches_and_another_source_differs(mechanism):
 
 
 def test_honest_runs_are_cut_to_the_sessions_requests_per_question(reference, mechanism):
-    cand = {"t1-animal": requests(Maker().answers(8, seed=35))["t1-animal"][:2]}
+    cand = {"t1-fruit": requests(Maker().answers(8, seed=35))["t1-fruit"][:2]}
     ref = requests(reference.run.answers)
-    cut = [plain_score(ref, {"t1-animal": requests(run.answers)["t1-animal"][:2]}) for run in reference.honest]
+    cut = [plain_score(ref, {"t1-fruit": requests(run.answers)["t1-fruit"][:2]}) for run in reference.honest]
     assert mechanism.score(cand).detail["honest"] == pytest.approx(cut, abs=1e-12)
 
 
 def test_a_session_that_is_an_honest_run_is_left_out_of_its_own_baseline(reference, mechanism):
     own = reference.honest[1]
-    result = mechanism.score(requests(own.answers), exclude=own.path)
+    result = mechanism.score(requests(own.answers), exclude=own.digest)
     assert len(result.detail["honest"]) == 2
     assert len(mechanism.score(requests(own.answers)).detail["honest"]) == 3
 
@@ -186,7 +186,7 @@ def test_a_window_scores_only_the_latest_requests(mechanism):
 def test_no_probabilities_reads_as_not_enough(mechanism):
     result = mechanism.score({})
     assert result.outcome == "not-enough" and result.value is None
-    assert mechanism.score({"t1-animal": [{"Ot": -0.1}]}).outcome == "not-enough"
+    assert mechanism.score({"t1-fruit": [{"Pe": -0.1}]}).outcome == "not-enough"
 
 
 def test_a_reference_without_probabilities_is_not_usable():

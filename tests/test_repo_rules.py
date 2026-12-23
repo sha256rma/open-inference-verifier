@@ -38,6 +38,16 @@ def test_network_import_is_reported(tmp_path):
     ]
 
 
+def test_the_http_clients_the_test_tools_bring_along_count_as_network_modules(tmp_path):
+    module = tmp_path / "m.py"
+    module.write_text("import httpx2\nfrom httpcore2 import ConnectionPool\nimport httpcore\n", encoding="utf-8")
+    assert repo_rules.network_imports(module) == [
+        f"{module}:1: imports httpx2",
+        f"{module}:2: imports httpcore2",
+        f"{module}:3: imports httpcore",
+    ]
+
+
 def test_repository_keeps_its_rules():
     assert repo_rules.violations(ROOT) == []
 

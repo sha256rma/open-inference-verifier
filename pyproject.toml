@@ -1,7 +1,7 @@
 [project]
 name = "open-inference-verifier"
 version = "0.1.0"
-description = "Weighs evidence that an open-model session was served by the model its host claimed."
+description = "Weighs the evidence that a session with an open model was served the way a trusted reference is served."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -16,7 +16,7 @@ dependencies = [
 oiv = "oiv.cli:main"
 
 [dependency-groups]
-dev = ["httpx>=0.27", "pytest>=8"]
+dev = ["httpx2>=2", "pytest>=8"]
 
 [build-system]
 requires = ["hatchling"]

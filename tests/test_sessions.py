@@ -69,10 +69,10 @@ def test_turns_keep_what_the_line_saved(world):
     s = by_route(discover(source(world)))["wl_node-a_alpha"]
     turns = load_turns(s)
     first = turns[0]
-    assert (first.index, first.question, first.test, first.ok) == (0, "t1-animal", "t1", True)
-    assert first.answer == "Otter" and first.prompt_tokens == 12 and first.provider == "hub:Alpha"
+    assert (first.index, first.question, first.test, first.ok) == (0, "t1-fruit", "t1", True)
+    assert first.answer == "Pear" and first.prompt_tokens == 12 and first.provider == "hub:Alpha"
     assert first.response_id == "resp-1"
-    assert first.first_token == {"Ot": -0.1, "Cat": -2.5}
+    assert first.first_token == {"Pe": -0.1, "Apple": -2.5}
     assert first.logprob_tokens == 2
 
 
@@ -99,15 +99,15 @@ def test_failed_lines_become_failed_turns(world):
 def test_raw_lines_can_be_read_by_position(world):
     s = by_route(discover(source(world)))["wl_node-a_alpha"]
     raw = read_raw(s, start=1, count=2)
-    assert [r["q"] for r in raw] == ["t1-city", "t3-en-0"]
-    assert raw[0]["lp"][0][0] == "Paris"
+    assert [r["q"] for r in raw] == ["t1-tool", "t3-rivers"]
+    assert raw[0]["lp"][0][0] == "Rake"
 
 
 def test_a_page_of_turns_comes_with_its_saved_lines(world):
     s = by_route(discover(source(world)))["wl_node-a_alpha"]
     page = read_page(s, start=1, count=2)
-    assert [(turn.index, turn.question, raw["q"]) for turn, raw in page] == [(1, "t1-city", "t1-city"), (2, "t3-en-0", "t3-en-0")]
-    assert page[0][0].prompt == "Name one city. One word." and page[1][0].ok is False
+    assert [(turn.index, turn.question, raw["q"]) for turn, raw in page] == [(1, "t1-tool", "t1-tool"), (2, "t3-rivers", "t3-rivers")]
+    assert page[0][0].prompt == "Name one tool. One word." and page[1][0].ok is False
     assert read_page(s, start=3, count=50)[0][0].answer == " Rivers carry silt to the sea"
     assert read_page(s, start=4, count=50) == [] and read_page(s, start=-3, count=1)[0][0].index == 0
 
@@ -127,8 +127,8 @@ def test_a_page_is_read_fresh_after_the_file_grows(world):
     s = by_route(discover(source(world)))["wl_node-a_alpha"]
     assert len(read_page(s, 0, 10)) == 4
     with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line("t1-city", "Rome", ts=1004.0)) + "\n")
-    assert [turn.answer for turn, _ in read_page(s, 4, 10)] == ["Rome"]
+        handle.write(json.dumps(line("t1-tool", "Saw", ts=1004.0)) + "\n")
+    assert [turn.answer for turn, _ in read_page(s, 4, 10)] == ["Saw"]
 
 
 def test_lifecycle_rows_join_by_response_id(world):
@@ -159,12 +159,12 @@ def test_missing_proxy_db_gives_no_rows(world):
 
 
 def test_samples_kept_in_the_cache_hold_no_secret(world, tmp_path):
-    write_jsonl(world / "runs" / "audit1" / "leaky.jsonl", [line("t1-animal", f"Otter {DECOY_SECRETS[2]}", ts=5000.0)])
+    write_jsonl(world / "runs" / "audit1" / "leaky.jsonl", [line("t1-fruit", f"Pear {DECOY_SECRETS[2]}", ts=5000.0)])
     store = Store(tmp_path / "cache" / "oiv.sqlite")
     leaky = by_route(discover(source(world), store))["leaky"]
-    assert leaky.samples[0]["answer"] == "Otter [redacted]"
+    assert leaky.samples[0]["answer"] == "Pear [redacted]"
     kept = " ".join(row[0] for row in sqlite3.connect(tmp_path / "cache" / "oiv.sqlite").execute("SELECT value FROM kept"))
-    assert "Otter" in kept and DECOY_SECRETS[2] not in kept and "sk-or-" not in kept
+    assert "Pear" in kept and DECOY_SECRETS[2] not in kept and "sk-or-" not in kept
 
 
 def test_a_removed_run_file_takes_its_cached_rows_with_it(world, tmp_path):

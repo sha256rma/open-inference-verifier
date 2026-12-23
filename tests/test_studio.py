@@ -293,9 +293,9 @@ def test_presenting_hides_a_host_name_inside_the_model_a_host_reported(studio):
 
 
 def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
-    answer = f"Paris {DECOY_SECRETS[2]}"
+    answer = f"Rake {DECOY_SECRETS[2]}"
     cut = [[answer[i:i + 5], -0.1, [[answer[i:i + 5], -0.1]]] for i in range(0, len(answer), 5)]
-    record = {"ts": 1000.0, "t": "t1", "q": "t1-city", "status": 200, "s": 1.0, "a": answer, "fin": "stop", "pt": 12, "ct": 9,
+    record = {"ts": 1000.0, "t": "t1", "q": "t1-tool", "status": 200, "s": 1.0, "a": answer, "fin": "stop", "pt": 12, "ct": 9,
               "model": "vendor/model-y", "prov": "Gamma", "lp": cut}
     write_jsonl(tmp_path / "runs" / "gamma.jsonl", [record])
     (tmp_path / "config.toml").write_text(
@@ -305,3 +305,14 @@ def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
     text = page(client, f"/sessions/{session.id}/turns/0")
     assert "Token probabilities" in text and "are not shown" in text and "tok-chosen" not in text
     assert "[redacted]" in text and "decoy" not in text
+
+
+def test_the_stylesheet_and_the_script_are_asked_for_again_each_time_so_a_newer_copy_shows_at_once(studio):
+    """Without this a browser may go on using the files of an older version for hours after an upgrade."""
+    client, _ = studio
+    for path in ("/static/studio.css", "/static/studio.js"):
+        first = client.get(path)
+        assert first.status_code == 200 and first.headers.get("cache-control") == "no-cache", path
+        again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
+        assert again.status_code == 304 and again.headers.get("cache-control") == "no-cache", path
+

@@ -65,7 +65,7 @@ def test_a_session_counts_its_strongest_reading_once(workspace):
     outcome = find(workspace, "audit1", "wl_node_same2")
     latest = {f.rule: f for f in outcome.firings}
     assert len(latest) == 3 and all(f.db > 3 for f in latest.values())
-    assert outcome.db == max(f.db for f in latest.values()) == outcome.strongest.db
+    assert outcome.db == max(f.db for f in latest.values()) == outcome.lead.db
     assert outcome.db < sum(f.db for f in latest.values())
 
 

@@ -53,3 +53,16 @@ def test_distance_is_worded_per_mechanism():
     assert distance("first-token", 0.3127, 0.1548, {}) == "0.313 nats against a mark of 0.155"
     assert distance("token-count", 170, 0, {"compared": 170}) == "170 of 170 questions"
     assert distance("text-audit", None, 2.772, {}) == ""
+
+
+def test_a_reference_of_a_kind_the_program_does_not_know_gets_the_weaker_claim(reference):
+    known_limits, known_question = limits(reference), ledgers(reference, 10.8)[0][0]
+    reference.kind = "maker_api"     # a slip for maker-api
+    assert limits(reference) == known_limits
+    assert ledgers(reference, 10.8)[0][0] == known_question == "Same service as Maker's service"
+
+
+def test_only_a_reference_built_on_named_weights_speaks_about_weights(reference):
+    reference.kind, reference.weights = "own-gpu", "sha256:" + "ab" * 32
+    assert ledgers(reference, 10.8)[0][0] == "Same weights as Maker's service"
+    assert "named by their hash" in limits(reference)[0]

@@ -63,6 +63,7 @@
   </nav>
   <div class="scrim" data-side-close hidden></div>
   <main id="main" tabindex="-1">
+{% if shell.stale %}<p class="banner" role="status">The files changed and could not be read again, so these pages show what was read before. {{ shell.stale }}</p>{% endif %}
 {% block main %}{% endblock %}
   </main>
 </div>

@@ -71,8 +71,8 @@ it, as two samples, and sets that against how far apart honest samples land.
    statistic.
 5. Each number becomes a z-score, its distance from the mean of honest samples in units
    of their spread. The honest samples are the reference's honest runs, each cut to the
-   session's number of answers per question, when 2 or more are left after the session's
-   own file is taken out. Otherwise they are 60 samples drawn from the halves of the
+   session's number of answers per question, when 2 or more are left after the session
+   itself is taken out. Otherwise they are 60 samples drawn from the halves of the
    reference that the session is not compared with.
 6. The z-scores are added and divided by the square root of how many there are. The value
    is the median of that sum over the 20 splits, and the smallest and the largest are
@@ -87,15 +87,25 @@ A reading's weight says how much more often its outcome is seen on the reference
 service than elsewhere. Both rates are counted from the other sessions scored against the
 same reference.
 
-- The point of a reading is the number of answers its rule had taken in, rounded down to
-  a multiple of the rule's `every`.
-- Every other session that ran at least that far adds the reading the same rule had in
-  force for it at that point.
+- A point is a number of answers a rule had taken in, rounded down to a multiple of the
+  rule's `every`.
+- At a point, every other session adds the reading the same rule had in force for it
+  there. A session that ended before the point adds its last reading, and a session whose
+  rule had not fired by then adds nothing.
 - Every session of the same route as the session being weighed is left out, so a session
   never helps set its own rates.
 - A session is on the reference's side when its provider is in the reference's
   `same_service` list, and on the other side when it is not.
 - The rate on a side is the share of its sessions with the same outcome as the reading.
+
+A rule that gives the same reading several times in a row keeps it as one reading held
+over a stretch of the session. Such a reading is weighed at the point it was first taken
+at, and again at each later point of its stretch where any session took a reading. The
+weight listed for it is the last of these. The running result on a session's page takes
+each weight from the prompt it first held at, so the result shown for a prompt never draws
+on what other sessions did after the same number of answers. When some prompts of a
+stretch gave the rule no answer, that prompt is the latest one possible, and the page
+says by that prompt in place of at that prompt.
 
 Each rate is then taken at the cautious end of a one-sided 95% range, the end that moves
 the two rates toward each other. An outcome seen in none of n sessions gets the rate 3/n,
@@ -126,10 +136,22 @@ its own count reduces that problem and does not remove it.
 
 ## From readings to a result
 
-A session's result is the strongest of the latest readings of its rules, the one whose
-weight is largest in either direction. The weights are not added, because every mechanism
-reads the same answers and adding would count the same evidence more than once. Readings
-that draw on separate evidence would add, and no rule produces such readings yet.
+A session's result is one of the latest readings of its rules. The weights are not added,
+because every mechanism reads the same answers and adding would count the same evidence
+more than once. Readings that draw on separate evidence would add, and no rule produces
+such readings yet.
+
+- When a latest reading points to a difference by `label_at` decibans or more, the result
+  is the strongest such reading. It outranks every reading that points to a match, however
+  strong, because each mechanism looks at another property of a host, and matching on one
+  does not undo differing on another.
+- Otherwise the result is the strongest of the latest readings, the one whose weight is
+  largest in either direction.
+
+Without the first rule a match would outweigh every difference in most data. A difference
+can weigh no more than the number of sessions on the reference's own service allows, a
+match no more than the number of sessions elsewhere allows, and there are usually far
+fewer of the first.
 
 The result gets a label once it reaches `label_at` decibans in either direction, which is
 3 dB unless the rules file sets another value.
@@ -141,9 +163,10 @@ The result gets a label once it reaches `label_at` decibans in either direction,
 | Matches, then the reference's label | the result is at or over `label_at` |
 | Differs from, then the reference's label | the result is at or under minus `label_at` |
 | Not enough answers yet | the result is in between, or no reading has a weight yet |
-| This session is the reference | the session's file is the reference's own answers |
+| This session is the reference | the session holds the reference's own answers, in the same order |
 | No reference loaded for this model | no reference is listed for the session's model and reasoning mode |
 | Not replayed yet | the session has no replay in the cache yet |
+| This file could not be read | the session's file could not be opened, or a line of it holds something the format does not allow |
 
 A difference is shown with its measured distance in the mechanism's own unit, next to the
 mark. No wording calls a host altered, dishonest or anything of the kind. A match is

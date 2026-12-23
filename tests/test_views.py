@@ -26,6 +26,11 @@ def test_a_strip_marks_failures_and_where_a_rule_fired():
     assert "fired 3 times" in strip["label"] and "1 with failed prompts" in strip["label"]
 
 
+def test_a_strip_with_one_mark_says_a_rule_fired_once():
+    strip = views.strip(fake_session([4] * 96, [0] * 96), [1479.9], columns=48, rows=5)
+    assert strip["label"].endswith("A rule fired once.")
+
+
 def test_money_is_shown_in_the_unit_it_was_paid_in():
     assert views.money(84800.0, "msat") == "84.8 sats"
     assert views.money(0.001234, "usd") == "$0.0012"
@@ -53,16 +58,16 @@ def test_the_counts_behind_a_weight_are_spelled_out():
 
 
 def test_token_probabilities_become_percent_bars():
-    lp = [["Ot", math.log(0.9), [["Ot", math.log(0.9)], ["Cat", math.log(0.08)]]], ["ter", math.log(0.5), []]]
+    lp = [["Pe", math.log(0.9), [["Pe", math.log(0.9)], ["Apple", math.log(0.08)]]], ["ar", math.log(0.5), []]]
     first, second = views.probability_bars(lp)
-    assert first["chosen"] == "Ot" and [(o["token"], round(o["percent"], 1), o["chosen"]) for o in first["options"]] == [
-        ("Ot", 90.0, True), ("Cat", 8.0, False)]
-    assert [(o["token"], round(o["percent"])) for o in second["options"]] == [("ter", 50)]
+    assert first["chosen"] == "Pe" and [(o["token"], round(o["percent"], 1), o["chosen"]) for o in first["options"]] == [
+        ("Pe", 90.0, True), ("Apple", 8.0, False)]
+    assert [(o["token"], round(o["percent"])) for o in second["options"]] == [("ar", 50)]
     assert views.probability_bars(None) == []
 
 
 def test_every_saved_field_is_listed_with_its_stored_name():
-    record = {"ts": 1800000000.0, "t": "t1", "q": "t1-animal", "status": 200, "a": "Otter", "fin": "stop", "pt": 12,
+    record = {"ts": 1800000000.0, "t": "t1", "q": "t1-fruit", "status": 200, "a": "Pear", "fin": "stop", "pt": 12,
               "zz_new": {"x": 1}, "prov": "hub:Alpha"}
     rows = views.fields(record)
     assert [r["key"] for r in rows] == list(record)
@@ -111,15 +116,15 @@ def shown_turn(answer, presenting=False):
     workspace = SimpleNamespace(titles={"s1": ("Alpha via Hub", "")},
                                 masker=lambda: Masker(["Alpha via Hub"], {"s1": ["node-a.example"]}))
     session = SimpleNamespace(id="s1", turns=1)
-    turn = SimpleNamespace(index=0, settings={}, ok=True, status=200, question="t1-animal", test="t1", prompt="Name one animal.",
+    turn = SimpleNamespace(index=0, settings={}, ok=True, status=200, question="t1-fruit", test="t1", prompt="Name one fruit.",
                            answer=answer, error=None, reasoning=None)
-    record = {"q": "t1-animal", "a": answer, "lp": pieces(answer)}
+    record = {"q": "t1-fruit", "a": answer, "lp": pieces(answer)}
     return views.turn_view(SimpleNamespace(session=session), turn, record, None, False, views.Namer(workspace, presenting))
 
 
 def test_token_probabilities_are_shown_when_nothing_in_them_is_masked():
-    view = shown_turn("Otters swim")
-    assert [b["chosen"] for b in view["bars"]] == ["Otter", "s\u2423swi", "m"] and view["bars_hidden"] is False
+    view = shown_turn("Apples fall")
+    assert [b["chosen"] for b in view["bars"]] == ["Apple", "s\u2423fal", "l"] and view["bars_hidden"] is False
 
 
 def test_token_probabilities_are_hidden_when_the_tokens_spell_a_secret():

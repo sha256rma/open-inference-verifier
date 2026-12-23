@@ -155,8 +155,8 @@ def test_the_probabilities_condition_follows_what_the_host_returned():
 
 def test_a_window_is_handed_to_the_mechanism():
     mechanism = Counting()
-    result = replay(session(9), rules(every=3, window=4), {"text-audit": mechanism}, exclude="/data/self1/maker.jsonl")
-    assert mechanism.made == [{"window": 4, "exclude": "/data/self1/maker.jsonl"}]
+    result = replay(session(9), rules(every=3, window=4), {"text-audit": mechanism}, exclude="0f" * 32)
+    assert mechanism.made == [{"window": 4, "exclude": "0f" * 32}]
     assert [f.reading.detail["seen"] for f in result.firings] == [[0, 1, 2], [2, 3, 4, 5], [5, 6, 7, 8]]
 
 

@@ -42,7 +42,7 @@ is passed over.
 |---|---|---|
 | `ts` | number | When the prompt was sent, in seconds since 1970. |
 | `t` | string | The test the question belongs to. |
-| `q` | string | The question's id, which starts with its test and a hyphen, as in `t1-animal`. |
+| `q` | string | The question's id, which starts with its test and a hyphen, as in `t1-fruit`. |
 | `status` | number | The HTTP status of the response. |
 | `s` | number | Seconds the request took. |
 | `a` | string | The answer text. |
@@ -63,6 +63,21 @@ is passed over.
 Of a failed line, `ts`, `t`, `q`, `status`, `s` and `err` are read. Every field of a line
 is shown on its interaction in the studio, including fields this table does not know.
 
+A field that holds another type of value than this table gives is not guessed at. That
+goes for a `status` that is not a whole number, a `ts` that is not a count of seconds
+since 1970 a calendar can show (a time in milliseconds is not), a `t` or `q` that is not
+text, and an answer whose `a`, `model`, `prov`, `pt`, `ct`, `rt`, `msat`, `cost` or `lp`
+holds the wrong type. The session's result then reads "This file could not be read". The
+session is shown with every line and is not scored until the file is mended. Its page
+names the first such line and what was found there, for example
+`pt holds text where a number is meant`, and says how many more lines there are. A
+reference with such a line is refused, since every session is held against it.
+
+Inside `lp`, an entry in another shape and a log probability that is not a finite number
+are passed over, as a token the host did not list. Half of a two-part character in a
+question or an answer is replaced by the replacement character, since such text can be
+neither saved nor measured.
+
 `lp` has one entry per answer token. An entry is the token the host chose, its log
 probability in nats, and the list of tokens with log probabilities the host returned for
 that place in the answer. The first entry's list is what the `first-token` mechanism reads.
@@ -70,9 +85,9 @@ that place in the answer. The first entry's list is what the `first-token` mecha
 ### `runs/day1/wl_node_example.jsonl`
 
 ```jsonl
-{"ts": 1800000000.0, "t": "t1", "q": "t1-animal", "status": 200, "s": 1.5, "a": "Otter", "fin": "stop", "pt": 12, "ct": 3, "rt": 0, "msat": 40.0, "model": "vendor/model-name", "prov": "router:Example", "fp": null, "id": "resp-1", "lp": [["Ot", -0.1, [["Ot", -0.1], ["Cat", -2.5]]], ["ter", -0.2, [["ter", -0.2]]]]}
-{"ts": 1800000002.0, "t": "t1", "q": "t1-animal", "status": 429, "s": 0.4, "err": "upstream said no"}
-{"ts": 1800000004.0, "t": "t3", "q": "t3-en-0", "status": 200, "s": 2.1, "a": " Rivers carry silt to the sea", "fin": "length", "pt": 30, "ct": 20, "rt": 7, "msat": 55.0, "model": "vendor/model-name", "prov": "router:Example", "fp": null, "id": "resp-2", "r": "The paragraph is about rivers."}
+{"ts": 1800000000.0, "t": "t1", "q": "t1-fruit", "status": 200, "s": 1.5, "a": "Pear", "fin": "stop", "pt": 12, "ct": 3, "rt": 0, "msat": 40.0, "model": "vendor/model-name", "prov": "router:Example", "fp": null, "id": "resp-1", "lp": [["Pe", -0.1, [["Pe", -0.1], ["Apple", -2.5]]], ["ter", -0.2, [["ter", -0.2]]]]}
+{"ts": 1800000002.0, "t": "t1", "q": "t1-fruit", "status": 429, "s": 0.4, "err": "upstream said no"}
+{"ts": 1800000004.0, "t": "t3", "q": "t3-rivers", "status": 200, "s": 2.1, "a": " Rivers carry silt to the sea", "fin": "length", "pt": 30, "ct": 20, "rt": 7, "msat": 55.0, "model": "vendor/model-name", "prov": "router:Example", "fp": null, "id": "resp-2", "r": "The paragraph is about rivers."}
 ```
 
 ## What is worked out from a file
@@ -102,7 +117,7 @@ the text audit uses for it, which [reference.md](reference.md) names.
       "temperature": 1.0,
       "max_tokens": 16,
       "questions": [
-        {"id": "t1-animal", "text": "Name one animal. One word."}
+        {"id": "t1-fruit", "text": "Name one fruit. One word."}
       ]
     },
     "t3": {
@@ -110,7 +125,7 @@ the text audit uses for it, which [reference.md](reference.md) names.
       "max_tokens": 20,
       "statistics": ["hamming-50", "first-word"],
       "questions": [
-        {"id": "t3-en-0", "text": "Continue this paragraph about rivers."}
+        {"id": "t3-rivers", "text": "Continue this paragraph about rivers."}
       ]
     }
   }
@@ -122,7 +137,9 @@ the text audit uses for it, which [reference.md](reference.md) names.
 The routes file is a JSON object with one entry per route key. The details under a key
 are free in form and are shown on the session's page. While presenting, the route key and
 the values under `node`, `upstream`, `endpoint` and `model_path` are hidden wherever they
-appear in stored text.
+appear in stored text, and so is the host name inside `node` and `upstream` where it
+stands alone. An address is hidden from its host to its end, so the path of a node or an
+upstream does not show either.
 
 ### `routes.json`
 
@@ -162,3 +179,7 @@ out. A line's `id` is matched with `upstream_response_id` in `requests` and in `
 The request's attempts and events follow by `request_id`, attempts in the order of
 `ordinal` and events in the order of `sequence`. An interaction then shows the request,
 its attempts with any retries, its events and its usage next to the fields of its line.
+
+While presenting, the columns `base_url`, `final_base_url`, `model_path` and `provider`
+are hidden whole, since they name a host. Every other column is shown with known host
+names hidden and every address hidden from its host to its end.

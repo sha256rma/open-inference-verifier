@@ -21,7 +21,7 @@
 </section>
 <section class="label-rule" aria-labelledby="label-h">
   <h2 id="label-h">How a session gets its label</h2>
-  <p>A session is called a match or a difference once its reading reaches {{ view.label_at }} dB in either direction. One reading counts for at most {{ view.cap }} dB. Readings drawn from the same answers are not added together, and the strongest one stands for all of them.</p>
+  <p>A session is called a match or a difference once its reading reaches {{ view.label_at }} dB in either direction. One reading counts for at most {{ view.cap }} dB. Readings drawn from the same answers are not added together. The strongest one stands for all of them, except that a reading of {{ view.label_at }} dB or more toward a difference outranks every reading toward a match.</p>
 </section>
 <section class="rules-file" aria-labelledby="file-h">
   <h2 id="file-h">The rules file</h2>

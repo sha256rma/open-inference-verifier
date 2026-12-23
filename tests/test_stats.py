@@ -6,9 +6,9 @@ from oiv.mechanisms.stats import first_word, hamming_mmd, jsd_bits, one_word
 
 
 @pytest.mark.parametrize("text, word", [
-    ("  Otter.", "otter"),
-    ("**Paris**\n", "paris"),
-    ("OTTER", "otter"),
+    ("  Pear.", "pear"),
+    ("**Rake**\n", "rake"),
+    ("PEAR", "pear"),
     ("The answer is 7", "the"),
     ("\u0642\u0637", "\u0642\u0637"),
     ("\"Seven\"", "seven"),

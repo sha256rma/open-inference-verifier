@@ -13,7 +13,6 @@ import copy
 import math
 import warnings
 from collections import OrderedDict
-from pathlib import Path
 from typing import Sequence
 
 import numpy as np
@@ -121,10 +120,6 @@ class _Question:
         return self._tables[statistic]
 
 
-def _same_file(a: Path | None, b: Path | None) -> bool:
-    return a is not None and b is not None and Path(a).resolve() == Path(b).resolve()
-
-
 class TextAudit:
     name = NAME
 
@@ -165,13 +160,13 @@ class TextAudit:
         return out
 
     # baselines ----------------------------------------------------------------------------
-    def honest_left(self, exclude: Path | None = None) -> int:
-        return sum(1 for run in self.reference.honest if not _same_file(run.path, exclude))
+    def honest_left(self, exclude: str | None = None) -> int:
+        return sum(1 for run in self.reference.honest if run.digest != exclude)
 
-    def _honest_rows(self, profile: dict[str, int], exclude: Path | None) -> tuple[dict[str, np.ndarray], int]:
+    def _honest_rows(self, profile: dict[str, int], exclude: str | None) -> tuple[dict[str, np.ndarray], int]:
         """Each honest run, cut to the same answers per question, against every half."""
         rows: dict[str, list] = {key: [] for key in self._keys}
-        runs = [run for run in self.reference.honest if not _same_file(run.path, exclude)]
+        runs = [run for run in self.reference.honest if run.digest != exclude]
         for run in runs:
             mine = self._honest_texts[id(run)]
             cut = {q: mine[q][:k] for q, k in profile.items() if q in mine}
@@ -197,9 +192,9 @@ class TextAudit:
                 rows[key].append(values[0])
         return {key: np.array(v) for key, v in rows.items()}, PSEUDO_AUDITS
 
-    def moments(self, kind: str, profile: dict[str, int], exclude: Path | None = None):
+    def moments(self, kind: str, profile: dict[str, int], exclude: str | None = None):
         """Mean and spread of each statistic over honest samples with the given answers per question."""
-        token = (kind, str(exclude) if kind == "honest" else None, tuple(profile.get(q.name, 0) for q in self._questions))
+        token = (kind, exclude if kind == "honest" else None, tuple(profile.get(q.name, 0) for q in self._questions))
         if token in self._moments:
             self._moments.move_to_end(token)
             return self._moments[token]
@@ -217,14 +212,14 @@ class TextAudit:
         return self._moments[token]
 
     # scoring ------------------------------------------------------------------------------
-    def score(self, cand: dict[str, list[str]], baseline: str | None = None, exclude: Path | None = None,
+    def score(self, cand: dict[str, list[str]], baseline: str | None = None, exclude: str | None = None,
               answers: int | None = None, profile: dict[str, int] | None = None) -> Reading:
         """Scores answers grouped by question.
 
         baseline "honest" uses the reference's honest runs, "halves" uses pseudo-audits drawn
         from the reference itself, and None picks honest when two or more honest runs remain.
-        `exclude` names the file of a session that is itself an honest run, so it is not
-        part of its own baseline. `profile` fixes the answers per question the baseline
+        `exclude` is the digest of a session's own answers. An honest run with that digest
+        is the session itself, so it is left out of the baseline. `profile` fixes the answers per question the baseline
         draws, and defaults to what the session has.
         """
         cand = {q: list(v) for q, v in cand.items() if q in self._index}
@@ -254,14 +249,14 @@ class TextAudit:
         })
         return Reading(NAME, DIFFERS if value > MARK else MATCH, value, "z", MARK, total, detail)
 
-    def new_state(self, exclude: Path | None = None, baseline: str | None = None, window: int | None = None) -> "TextAuditState":
+    def new_state(self, exclude: str | None = None, baseline: str | None = None, window: int | None = None) -> "TextAuditState":
         return TextAuditState(self, exclude, baseline, window)
 
 
 class TextAuditState:
     """Collects a session's answers as they arrive and scores them on demand."""
 
-    def __init__(self, audit: TextAudit, exclude: Path | None = None, baseline: str | None = None, window: int | None = None):
+    def __init__(self, audit: TextAudit, exclude: str | None = None, baseline: str | None = None, window: int | None = None):
         self._audit, self._exclude, self._baseline, self._window = audit, exclude, baseline, window
         self._answers: list[tuple[str, str]] = []
 

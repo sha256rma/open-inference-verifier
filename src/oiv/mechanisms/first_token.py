@@ -10,7 +10,6 @@ a host is called different when its score exceeds three times the largest honest
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from statistics import median
 
 import numpy as np
@@ -27,6 +26,16 @@ FACTOR = 3
 Requests = list[dict[str, float]]
 
 
+def _listed(first_token: dict) -> dict[str, float]:
+    """One request's list, with only the tokens whose log-probability is a finite number.
+
+    Any other value reads as a token the request did not list. That covers the -Infinity or
+    the null some hosts write for a probability of zero.
+    """
+    return {token: value for token, value in first_token.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)}
+
+
 def _values(requests: Requests) -> dict[str, float]:
     """Median log-probability per token, for tokens listed in at least half the requests with over 1%."""
     listed: dict[str, list[float]] = {}
@@ -37,7 +46,7 @@ def _values(requests: Requests) -> dict[str, float]:
     for token, values in listed.items():
         if len(values) >= len(requests) / 2:
             middle = median(values)
-            if math.exp(middle) > MIN_PROBABILITY:
+            if math.exp(min(middle, 0.0)) > MIN_PROBABILITY:  # above 0 counts as 0 here, since exp of a huge number is an error
                 out[token] = middle
     return out
 
@@ -65,15 +74,11 @@ def _mean(values) -> float:
     return sum(kept) / len(kept) if kept else math.nan
 
 
-def _same_file(a: Path | None, b: Path | None) -> bool:
-    return a is not None and b is not None and Path(a).resolve() == Path(b).resolve()
-
-
 def _by_question(answers) -> dict[str, Requests]:
     out: dict[str, Requests] = {}
     for a in answers:
         if a.first_token is not None:
-            out.setdefault(a.question, []).append(a.first_token)
+            out.setdefault(a.question, []).append(_listed(a.first_token))
     return out
 
 
@@ -97,7 +102,7 @@ class FirstToken:
             self._splits.append(split)
             self.half_baseline.append(_mean(
                 _distance(values, rest) for values, rest in split.values() if len(rest) >= MIN_REQUESTS))
-        self._honest = [(run.path, _by_question(run.answers)) for run in reference.honest]
+        self._honest = [(run.digest, _by_question(run.answers)) for run in reference.honest]
         self._cache: dict[tuple, float] = {}
 
     def reference_values(self, question: str) -> dict[str, float]:
@@ -123,7 +128,7 @@ class FirstToken:
             self._cache[token] = _distance(values, cut) if len(cut) >= MIN_REQUESTS else math.nan
         return self._cache[token]
 
-    def reading(self, distances: dict[str, float], profile: dict[str, int], exclude: Path | None, total: int) -> Reading:
+    def reading(self, distances: dict[str, float], profile: dict[str, int], exclude: str | None, total: int) -> Reading:
         found = {q: d for q, d in distances.items() if not math.isnan(d)}
         if not found:
             return Reading(NAME, NOT_ENOUGH, None, "nats", None, total, {"questions": 0})
@@ -132,11 +137,11 @@ class FirstToken:
         for q, d in found.items():
             tests.setdefault(q.split("-")[0], []).append(d)
         asked = [(q, k) for q, k in profile.items() if k >= MIN_REQUESTS and q in self._expected]
-        runs = [i for i, (path, _) in enumerate(self._honest) if not _same_file(path, exclude)]
+        runs = [i for i, (digest, _) in enumerate(self._honest) if digest != exclude]
         honest = [_mean(self._honest_distance(i, q, k) for q, k in asked) for i in runs]
         honest = [h for h in honest if not math.isnan(h)]
         drawn = []
-        if not runs:
+        if not honest:  # no honest run can be compared at this size, because none is left or none holds these questions
             drawn = [_mean(self._drawn_distance(i, q, k) for q, k in asked) for i in range(SPLITS)]
             drawn = [d for d in drawn if not math.isnan(d)]
         largest = max([b for b in self.half_baseline if not math.isnan(b)] + honest + drawn, default=math.nan)
@@ -145,24 +150,25 @@ class FirstToken:
         mark = FACTOR * largest
         detail = {
             "questions": len(found), "tests": {t: _mean(v) for t, v in sorted(tests.items())},
-            "baseline": "honest" if runs else "halves", "honest": honest, "drawn": drawn,
+            "baseline": "honest" if honest else "halves", "honest": honest, "drawn": drawn,
             "largest_baseline": largest, "times_baseline": value / largest if largest > 0 else None,
         }
         return Reading(NAME, DIFFERS if value > mark else MATCH, value, "nats", mark, total, detail)
 
-    def score(self, cand: dict[str, Requests], exclude: Path | None = None) -> Reading:
+    def score(self, cand: dict[str, Requests], exclude: str | None = None) -> Reading:
         """Scores a host's first-token lists, grouped by question."""
+        cand = {q: [_listed(d) for d in requests] for q, requests in cand.items()}
         distances = {q: self.distance(q, requests) for q, requests in cand.items()}
         return self.reading(distances, {q: len(v) for q, v in cand.items()}, exclude, sum(len(v) for v in cand.values()))
 
-    def new_state(self, exclude: Path | None = None, window: int | None = None, **_) -> "FirstTokenState":
+    def new_state(self, exclude: str | None = None, window: int | None = None, **_) -> "FirstTokenState":
         return FirstTokenState(self, exclude, window)
 
 
 class FirstTokenState:
     """Collects first-token lists as answers arrive. Only questions that changed are rescored."""
 
-    def __init__(self, mechanism: FirstToken, exclude: Path | None = None, window: int | None = None):
+    def __init__(self, mechanism: FirstToken, exclude: str | None = None, window: int | None = None):
         self._mechanism, self._exclude, self._window = mechanism, exclude, window
         self._seen: list[tuple[str, dict[str, float]]] = []
         self._requests: dict[str, Requests] = {}
@@ -172,8 +178,9 @@ class FirstTokenState:
     def add(self, turn) -> None:
         if not (turn.ok and turn.question and turn.first_token is not None):
             return
-        self._seen.append((turn.question, turn.first_token))
-        self._requests.setdefault(turn.question, []).append(turn.first_token)
+        listed = _listed(turn.first_token)
+        self._seen.append((turn.question, listed))
+        self._requests.setdefault(turn.question, []).append(listed)
         self._changed.add(turn.question)
 
     def result(self) -> Reading:

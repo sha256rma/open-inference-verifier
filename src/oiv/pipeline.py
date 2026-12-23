@@ -13,8 +13,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from oiv.config import Config, ReferenceConfig, default_path, load_config
-from oiv.mechanisms.base import NOT_ENOUGH
+from oiv.config import Config, ConfigError, ReferenceConfig, default_path, load_config
 from oiv.mechanisms.first_token import FirstToken
 from oiv.mechanisms.text_audit import TextAudit
 from oiv.mechanisms.token_count import TokenCount
@@ -23,14 +22,13 @@ from oiv.references import folder, probe_runs as reference_runs
 from oiv.references.model import Reference
 from oiv.rules.engine import replay
 from oiv.rules.model import RuleSet, load_rules, parse_rules
-from oiv.score.calibrate import Seen, weigh
-from oiv.score.decibans import combine
+from oiv.score.calibrate import Track, weigh_rule
+from oiv.score.result import running
 from oiv.score.wording import Verdict, verdict
 from oiv.sessions.probe_runs import Session, discover, load_turns
 from oiv.store import Store
 
-ENGINE = "2"
-EVIDENCE = "the session's answers"
+ENGINE = "3"
 BUILDERS = {"token-count": TokenCount, "first-token": FirstToken, "text-audit": TextAudit}
 
 
@@ -55,8 +53,8 @@ class ReferenceInfo:
     model: str
     reasoning: bool
     same_service: tuple[str, ...]
-    run_path: str | None
-    honest_paths: tuple[str, ...]
+    run_digest: str
+    honest_digests: tuple[str, ...]
     facts: dict
     tests: dict
     weights: str | None
@@ -64,10 +62,30 @@ class ReferenceInfo:
 
 
 def load_reference(config: ReferenceConfig) -> Reference:
-    if config.adapter == "probe-runs":
-        return reference_runs.load(config)
-    if config.adapter == "folder":
-        return folder.load(config.path)
+    """The reference a config entry describes.
+
+    Whatever keeps it from being loaded is refused in one line that names the reference and
+    the place its files were expected, and says what to do next where that is known. Every
+    command and every worker process loads a reference through here, so they all say the same.
+    """
+    from oiv.sessions.probe_runs import reason
+
+    try:
+        if config.adapter == "probe-runs":
+            return reference_runs.load(config)
+        if config.adapter == "folder":
+            if config.path is None or not Path(config.path).is_dir():
+                raise reference_runs.Unloadable(f"reference {config.id!r}: the folder {config.path} does not exist. "
+                                                "Fetch it again with oiv fetch, or fix the path in the config")
+            return folder.load(config.path)
+    except ConfigError:
+        raise  # it already says which reference it is and what is wrong with it
+    except Exception as error:
+        where = config.path if config.adapter == "folder" else config.reference_run
+        words = " ".join(str(error).split())
+        if type(error) is ValueError and words:  # a loader's own refusal, which is worded for a reader and names the file inside the folder
+            raise reference_runs.Unloadable(f"reference {config.id!r}, kept in {where}: {words}") from None
+        raise reference_runs.Unloadable(f"reference {config.id!r} could not be loaded from {where} ({reason(error)})") from None
     raise ValueError(f"reference {config.id!r}: unknown adapter {config.adapter!r}. Adapters are folder and probe-runs")
 
 
@@ -79,22 +97,47 @@ def reference_fingerprint(config: ReferenceConfig) -> str:
                        config.seeds, config.same_service, [[str(f), _stamp(f)] for f in files if f]], sort_keys=True)
 
 
+def _held_to_its_folder(config: ReferenceConfig, folder_says: dict) -> tuple:
+    """What a reference kept as a folder is, with the config entry held to the folder's own file.
+
+    The folder says what the answers are: their kind, the weights they ran on and their
+    model. A config entry that says otherwise is refused, because the words a result may
+    use follow from the kind. The label and the list of provider names are the user's to
+    set, and come from the folder when the entry leaves them out.
+    """
+    said = {"kind": config.kind, "weights": config.weights, "model": config.model}
+    for setting in ("kind", "weights", "model"):
+        ours, theirs = said[setting], folder_says[setting]
+        same = _model(ours) == _model(theirs) if setting == "model" else ours == theirs
+        if setting in config.stated and not same:
+            raise ConfigError(
+                f"reference {config.id!r}: the config gives {setting} as {ours!r} and the reference in "
+                f"{config.path} gives it as {theirs!r}. The folder says what its answers are, so take "
+                f"{setting} out of the config entry or make it match")
+    label = config.label if "label" in config.stated else folder_says["label"]
+    same_service = config.same_service if "same_service" in config.stated else folder_says["same_service"]
+    return label, folder_says["kind"], folder_says["weights"], tuple(same_service)
+
+
 def _info(config: ReferenceConfig, store: Store) -> ReferenceInfo:
     fingerprint = reference_fingerprint(config)
     kept = store.get("reference", config.id, fingerprint)
-    if kept is None:
+    if kept is None or "run_digest" not in kept:
         reference = load_reference(config)
         kept = {
             "reasoning": reference.reasoning, "facts": reference.source, "tests": reference.tests,
-            "run_path": str(reference.run.path) if reference.run.path else None,
-            "honest_paths": [str(run.path) for run in reference.honest if run.path],
+            "run_digest": reference.run.digest, "honest_digests": [run.digest for run in reference.honest],
             "honest_answers": [len(run.answers) for run in reference.honest],
+            "label": reference.label, "kind": reference.kind, "model": reference.model,
+            "weights": reference.weights, "same_service": list(reference.same_service),
         }
         store.put("reference", config.id, fingerprint, kept)
     facts = dict(kept["facts"], honest_answers=kept.get("honest_answers", []))
-    return ReferenceInfo(config.id, config.label, config.kind, config.model, bool(kept["reasoning"]),
-                         tuple(config.same_service), kept["run_path"], tuple(kept["honest_paths"]), facts,
-                         kept["tests"], config.weights, fingerprint)
+    label, kind, weights, same_service = config.label, config.kind, config.weights, tuple(config.same_service)
+    if config.adapter == "folder":
+        label, kind, weights, same_service = _held_to_its_folder(config, kept)
+    return ReferenceInfo(config.id, label, kind, config.model, bool(kept["reasoning"]), same_service,
+                         kept["run_digest"], tuple(kept["honest_digests"]), facts, kept["tests"], weights, fingerprint)
 
 
 # replaying one session, in this process or a worker -------------------------------------
@@ -116,7 +159,7 @@ def replay_session(config_path: str, session: Session, reference_id: str, finger
     started = time.perf_counter()
     rules = parse_rules(rules_text)
     mechanisms = {name: _mechanism(config_path, reference_id, fingerprint, name) for name in {r.mechanism for r in rules.rules}}
-    result = replay(load_turns(session), rules, mechanisms, exclude=session.path)
+    result = replay(load_turns(session), rules, mechanisms, exclude=session.digest or None)
     firings = [
         {"rule": f.rule, "mechanism": f.mechanism, "turn_first": f.turn_first, "turn_last": f.turn_last,
          "count_first": f.count_first, "count_last": f.count_last, "ts_first": f.ts_first, "ts": f.ts, "times": f.times,
@@ -155,6 +198,7 @@ class Scored:
     p_same: float | None = None
     p_other: float | None = None
     note: str = ""
+    steps: list = field(default_factory=list)
 
 
 @dataclass
@@ -169,7 +213,7 @@ class Outcome:
     skipped: dict[str, str] = field(default_factory=dict)
     seconds: float | None = None
     db: float | None = None
-    strongest: Scored | None = None
+    lead: Scored | None = None
     verdict: Verdict = Verdict("pending", "Not replayed yet")
     trail: list[dict] = field(default_factory=list)
 
@@ -186,7 +230,8 @@ class Workspace:
         self.outcomes: dict[str, Outcome] = {}
         self.progress = {"state": "idle", "done": 0, "total": 0, "seconds": None}
         for session in self.sessions:
-            self.outcomes[session.id] = self._pair(session)
+            # A file that could not be read is paired with nothing, so it is never replayed and weighs on no other session.
+            self.outcomes[session.id] = Outcome(session, None, "unreadable") if session.error else self._pair(session)
         self.weigh()
 
     @classmethod
@@ -200,7 +245,7 @@ class Workspace:
                           if _model(r.model) == _model(session.claimed_model) and r.reasoning == session.reasoning), None)
         if reference is None:
             return Outcome(session, None, "no-reference")
-        if reference.run_path and Path(reference.run_path).resolve() == session.path.resolve():
+        if session.ok and session.digest == reference.run_digest:  # the same answers in the same order, wherever the file sits
             return Outcome(session, reference, "reference")
         outcome = Outcome(session, reference, "scored", same_service=session.provider in reference.same_service)
         outcome.fingerprint = f"{ENGINE}:{_stamp(session.path)}:{self.rules.digest}:{reference.fingerprint}"
@@ -220,30 +265,77 @@ class Workspace:
 
     # replaying --------------------------------------------------------------------------
     def run(self, workers: int | None = None, progress=None) -> float:
-        """Replays every session that has no cached replay. Returns the seconds it took."""
+        """Replays every session that has no cached replay. Returns the seconds it took.
+
+        A session whose replay fails is marked as a file that could not be read, with what
+        went wrong, and the others finish. A failure that is not about one session ends the
+        run: a reference that no longer loads, the cache, or worker processes that are gone.
+        When the run ends early, by Ctrl-C or by such a failure, the workers are ended at once
+        and every replay that was done by then stays in the cache.
+        """
+        import signal
+        from concurrent.futures.process import BrokenProcessPool
+
+        from oiv.redact import redact
+        from oiv.sessions.probe_runs import reason
+
         todo = sorted(self.pending, key=lambda i: -self.outcomes[i].session.turns)
         started = time.perf_counter()
         self.progress = {"state": "replaying", "done": 0, "total": len(todo), "seconds": None}
         jobs = {i: (str(self.config_path), self.outcomes[i].session, self.outcomes[i].reference.id,
                     self.outcomes[i].reference.fingerprint, self.rules.text) for i in todo}
 
-        def finished(session_id: str, kept: dict) -> None:
-            outcome = self.outcomes[session_id]
-            self.store.put("replay", session_id, outcome.fingerprint, kept)
-            self._take(outcome, kept)
+        def counted() -> None:
             self.progress["done"] += 1
             if progress:
                 progress(self.progress["done"], len(todo))
 
+        def finished(session_id: str, kept: dict) -> None:
+            outcome = self.outcomes[session_id]
+            self.store.put("replay", session_id, outcome.fingerprint, kept)
+            self._take(outcome, kept)
+            counted()
+
+        def failed(session_id: str, error: Exception) -> None:
+            if isinstance(error, (ConfigError, BrokenProcessPool)):
+                raise error  # not about this session
+            outcome = self.outcomes[session_id]
+            session = outcome.session
+            where = f"{session.tag}/{session.path.name}" if session.tag else session.path.name
+            # Nothing is kept for it, so the next start tries it again.
+            session.error = redact(f"{where}: the replay stopped ({reason(error)})")
+            outcome.role, outcome.reference = "unreadable", None
+            counted()
+
         if workers == 0 or len(todo) <= 1:
             for session_id, job in jobs.items():
-                finished(session_id, replay_session(*job))
+                try:
+                    kept = replay_session(*job)
+                except Exception as error:
+                    failed(session_id, error)
+                else:
+                    finished(session_id, kept)
         else:
             count = workers or max(1, min(len(todo), (os.cpu_count() or 2) - 2, 10))
-            with ProcessPoolExecutor(max_workers=count) as pool:
+            # A terminal sends Ctrl-C to every process of the command. A worker takes it the plain way and ends without a word.
+            pool = ProcessPoolExecutor(max_workers=count, initializer=signal.signal, initargs=(signal.SIGINT, signal.SIG_DFL))
+            try:
                 futures = {pool.submit(replay_session, *job): session_id for session_id, job in jobs.items()}
                 for future in as_completed(futures):
-                    finished(futures[future], future.result())
+                    try:
+                        kept = future.result()
+                    except Exception as error:
+                        failed(futures[future], error)
+                    else:
+                        finished(futures[future], kept)
+            except BaseException:
+                # The run ends early. Nothing waits for the sessions still queued, and no worker is left behind.
+                left = list((getattr(pool, "_processes", None) or {}).values())
+                pool.shutdown(wait=False, cancel_futures=True)
+                for process in left:
+                    process.terminate()
+                raise
+            pool.shutdown()
         self.weigh()
         seconds = time.perf_counter() - started
         self.progress = {"state": "done", "done": len(todo), "total": len(todo), "seconds": seconds}
@@ -253,73 +345,49 @@ class Workspace:
     def weigh(self) -> None:
         """Gives every reading its decibans, then every session its result."""
         every = {rule.name: rule.every for rule in self.rules.rules}
-        groups: dict[str, list[Outcome]] = {}
+        tracks: dict[tuple[str, str], list[Track]] = {}
         for outcome in self.outcomes.values():
             if outcome.role == "scored" and outcome.replayed:
-                groups.setdefault(outcome.reference.id, []).append(outcome)
-        for outcomes in groups.values():
-            rows = {}
-            for outcome in outcomes:
+                fired: dict[str, list[Scored]] = {}
                 for f in outcome.firings:
-                    f.bucket = (f.count_last // every.get(f.rule, 1)) * every.get(f.rule, 1)
-                    rows.setdefault(f.rule, {}).setdefault(outcome.session.id, []).append(f)
-            by_id = {o.session.id: o for o in outcomes}
-            pools: dict[tuple[str, int], list[Seen]] = {}
-
-            def pool(rule: str, bucket: int) -> list[Seen]:
-                if (rule, bucket) not in pools:
-                    step, seen = every.get(rule, 1), []
-                    for session_id, fired in rows[rule].items():
-                        if fired[-1].bucket < bucket:
-                            continue
-                        in_force = [f for f in fired if (f.count_first // step) * step <= bucket]
-                        if in_force:
-                            o = by_id[session_id]
-                            seen.append(Seen(session_id, o.session.route, o.same_service, in_force[-1].outcome))
-                    pools[(rule, bucket)] = seen
-                return pools[(rule, bucket)]
-
-            for outcome in outcomes:
-                for f in outcome.firings:
-                    if f.outcome == NOT_ENOUGH:
-                        f.db, f.same, f.other, f.p_same, f.p_other, f.note = 0.0, (0, 0), (0, 0), None, None, "nothing comparable yet"
-                        continue
-                    w = weigh(f.outcome, outcome.session.route, pool(f.rule, f.bucket), self.rules.cap)
-                    f.db, f.same, f.other, f.p_same, f.p_other, f.note = w.db, w.same, w.other, w.p_same, w.p_other, w.note
+                    fired.setdefault(f.rule, []).append(f)
+                for rule, readings in fired.items():
+                    tracks.setdefault((outcome.reference.id, rule), []).append(
+                        Track(outcome.session.id, outcome.session.route, outcome.same_service, readings))
+        for (_, rule), sessions in tracks.items():
+            weigh_rule(sessions, every.get(rule, 1), self.rules.cap)
         for outcome in self.outcomes.values():
             self._conclude(outcome)
 
     def _conclude(self, outcome: Outcome) -> None:
+        if outcome.role == "unreadable":
+            outcome.verdict, outcome.db, outcome.lead, outcome.trail = Verdict("unreadable", "This file could not be read"), None, None, []
+            return
         if outcome.role != "scored":
             outcome.verdict = verdict(outcome.reference, None, self.rules.label_at, is_reference=outcome.role == "reference")
             return
         if not outcome.replayed:
-            outcome.verdict, outcome.db, outcome.strongest, outcome.trail = Verdict("pending", "Not replayed yet"), None, None, []
+            outcome.verdict, outcome.db, outcome.lead, outcome.trail = Verdict("pending", "Not replayed yet"), None, None, []
             return
-        latest: dict[str, Scored] = {}
-        trail: list[dict] = []
-        for f in sorted(outcome.firings, key=lambda f: f.turn_first):
-            latest[f.rule] = f
-            lead = max(latest.values(), key=lambda g: abs(g.db))
-            step = {"turn": f.turn_first, "ts": f.ts_first, "db": lead.db, "rule": lead.rule,
-                    "kind": verdict(outcome.reference, lead.db, self.rules.label_at).kind}
-            if not trail or (trail[-1]["db"], trail[-1]["kind"]) != (step["db"], step["kind"]):
-                trail.append(step)
-        outcome.trail = trail
-        if latest:
-            outcome.db = combine((EVIDENCE, f.db) for f in latest.values())
-            outcome.strongest = max(latest.values(), key=lambda g: abs(g.db))
-        else:
-            outcome.db, outcome.strongest = None, None
+        # The result is the leading one of the rules' latest readings, see spec/reading.md.
+        outcome.trail, outcome.lead = running(sorted(outcome.firings, key=lambda f: f.turn_first), self.rules.label_at)
+        outcome.db = outcome.lead.db if outcome.lead else None
         outcome.verdict = verdict(outcome.reference, outcome.db, self.rules.label_at)
 
     # naming -----------------------------------------------------------------------------
+    _masker: Masker | None = None  # Built on first use and then kept, since the sessions stay as they were read.
+
     def masker(self) -> Masker:
-        identifiers: dict[str, list[str]] = {}
-        for s in self.sessions:
-            known = [s.route, s.path.stem, *s.providers]
-            known += [p.split(":", 1)[1] for p in s.providers if ":" in p]
-            info = s.route_info or {}
-            known += [str(info[k]) for k in ("key", "node", "upstream", "endpoint", "model_path") if info.get(k)]
-            identifiers[s.id] = [k for k in known if k and len(k) > 2]
-        return Masker([title for title, _ in self.titles.values()], identifiers)
+        """What hides host names while presenting. A host keeps its letter from one run to the next, since the store keeps the letters."""
+        if self._masker is None:
+            identifiers: dict[str, list[str]] = {}
+            for s in self.sessions:
+                known = [s.route, s.path.stem, *s.providers]
+                known += [p.split(":", 1)[1] for p in s.providers if ":" in p]
+                info = s.route_info or {}
+                known += [str(info[k]) for k in ("key", "node", "upstream", "endpoint", "model_path") if info.get(k)]
+                # An error often names a host without the rest of its address, so the bare host is known as well.
+                known += [Masker.host(info.get(k)) for k in ("node", "upstream")]
+                identifiers[s.id] = [k for k in known if k and len(k) > 2]
+            self._masker = Masker.kept(self.store, [title for title, _ in self.titles.values()], identifiers)
+        return self._masker

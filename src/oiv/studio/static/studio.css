@@ -60,7 +60,7 @@ button { font: inherit; }
 /* What each kind of result looks like. Color is never the only cue: each has its own mark. */
 [data-kind="match"], [data-outcome="match"] { --kind: var(--ok); }
 [data-kind="differs"], [data-outcome="differs"] { --kind: var(--violet); }
-[data-kind="not-enough"], [data-outcome="not-enough"], [data-kind="pending"], [data-kind="no-reference"] { --kind: var(--soft); }
+[data-kind="not-enough"], [data-outcome="not-enough"], [data-kind="pending"], [data-kind="no-reference"], [data-kind="unreadable"] { --kind: var(--soft); }
 [data-kind="reference"] { --kind: var(--ink); }
 
 .verdict-mark, .dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%;
@@ -72,6 +72,7 @@ button { font: inherit; }
 [data-kind="pending"] .verdict-mark, [data-kind="pending"] > .dot { background: transparent; border: 2px dotted var(--kind); }
 [data-kind="reference"] .verdict-mark, [data-kind="reference"] > .dot { border-radius: 1px; }
 [data-kind="no-reference"] .verdict-mark, [data-kind="no-reference"] > .dot { height: 2px; border-radius: 0; }
+[data-kind="unreadable"] .verdict-mark, [data-kind="unreadable"] > .dot { background: transparent; border: 2px solid var(--kind); border-radius: 0; }
 
 /* Shell */
 .shell { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100vh; }

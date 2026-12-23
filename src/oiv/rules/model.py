@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import tomllib
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
+from oiv.config import ConfigError
+
 MECHANISMS = ("token-count", "first-token", "text-audit")
+TOP = ("result", "rule")
 RULE_KEYS = {"name", "mechanism", "every", "window", "when"}
 SPANS = ("prompt_tokens", "answer_tokens", "session_turns", "session_tokens")
 WHEN_KEYS = {"tests", "probabilities", *SPANS}
@@ -65,8 +69,13 @@ class RuleSet:
     digest: str = field(default="")
 
 
+def _number(value) -> bool:
+    """A number as the file wrote it out, which leaves out true, false, nan and inf."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _span(rule: str, key: str, raw) -> Span:
-    if not isinstance(raw, dict) or set(raw) - {"min", "max"}:
+    if not isinstance(raw, dict) or set(raw) - {"min", "max"} or not all(_number(end) for end in raw.values()):
         raise ValueError(f"rule {rule!r}: {key} takes min and max, as in {key} = {{ min = 1, max = 9 }}")
     return Span(raw.get("min"), raw.get("max"))
 
@@ -75,8 +84,13 @@ def _when(rule: str, raw: dict) -> When:
     for key in raw:
         if key not in WHEN_KEYS:
             raise ValueError(f"rule {rule!r}: unknown condition {key!r}. Conditions are {', '.join(sorted(WHEN_KEYS))}")
+    tests, probabilities = raw.get("tests", []), raw.get("probabilities")
+    if not isinstance(tests, list) or not all(isinstance(test, str) for test in tests):
+        raise ValueError(f'rule {rule!r}: tests must be a list of test names, as in tests = ["t1"], found {tests!r}')
+    if probabilities is not None and not isinstance(probabilities, bool):
+        raise ValueError(f"rule {rule!r}: probabilities must be true or false, found {probabilities!r}")
     return When(
-        tests=tuple(raw.get("tests", ())), probabilities=raw.get("probabilities"),
+        tests=tuple(tests), probabilities=probabilities,
         **{key: _span(rule, key, raw[key]) for key in SPANS if key in raw},
     )
 
@@ -91,12 +105,27 @@ def _window(rule: str, raw) -> int | None:
     raise ValueError(f'rule {rule!r}: window must be "all", "this-prompt" or a number of answers, found {raw!r}')
 
 
+class RulesError(ConfigError):
+    """A rules file that cannot be read, does not parse or is refused. The message names the file."""
+
+
 def parse_rules(text: str, path: Path | None = None) -> RuleSet:
     data = tomllib.loads(text)
+    unknown = sorted(set(data) - set(TOP))
+    if unknown:
+        # A misspelled table would otherwise be passed over and the file would run with no rules, or with settings left at their defaults.
+        raise ValueError(f"unknown name {unknown[0]!r} at the top of the file. The names there are {' and '.join(TOP)}, "
+                         "written [result] and [[rule]]")
     result = data.get("result", {})
+    if not isinstance(result, dict):
+        raise ValueError(f"result must be one table of settings, written [result], found {result!r}")
+    if not isinstance(data.get("rule", []), list) or not all(isinstance(raw, dict) for raw in data.get("rule", [])):
+        raise ValueError("every rule must be a table of its own, written [[rule]] with two pairs of brackets")
     for key in result:
         if key not in RESULT_KEYS:
             raise ValueError(f"[result]: unknown setting {key!r}")
+        if not _number(result[key]) or result[key] <= 0:
+            raise ValueError(f"[result]: {key} must be a number above 0, found {result[key]!r}")
     rules, names = [], set()
     for raw in data.get("rule", []):
         name = raw.get("name")
@@ -122,7 +151,22 @@ def parse_rules(text: str, path: Path | None = None) -> RuleSet:
 
 
 def load_rules(path: Path | None = None) -> RuleSet:
-    """Reads a rules file, or the rules that ship with the package when none is named."""
+    """Reads a rules file, or the rules that ship with the package when none is named.
+
+    A file that cannot be read, is not TOML or is refused raises a RulesError, a kind of
+    ConfigError, with one line that names the file and the problem.
+    """
     if path is None:
         return parse_rules(resources.files("oiv.rules").joinpath("default.toml").read_text(encoding="utf-8"))
-    return parse_rules(Path(path).read_text(encoding="utf-8"), Path(path))
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as error:
+        raise RulesError(f"the rules file {path} could not be read ({error.strerror or error})") from None
+    except UnicodeDecodeError:
+        raise RulesError(f"the rules file {path} could not be read (it is not text in UTF-8)") from None
+    try:
+        return parse_rules(text, Path(path))
+    except tomllib.TOMLDecodeError as error:
+        raise RulesError(f"the rules file {path} is not valid TOML ({error})") from None
+    except ValueError as error:
+        raise RulesError(f"the rules file {path} was refused. {error}") from None

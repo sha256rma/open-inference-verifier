@@ -2,23 +2,44 @@
 
 The line format is described in spec/probe-runs.md. Files are read where they are and
 never copied.
+
+Each file is read on its own. A line the parser cannot read is passed over like any line
+that is not a JSON object, which covers the half-written last line of a session still
+being saved. A field that holds the wrong kind of value reads as absent, so every line can
+be shown, and its file is marked with what was found and where. A marked file is not
+scored until it is mended.
 """
 from __future__ import annotations
 
 import dataclasses
 import hashlib
 import json
+import math
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
 
-from oiv.config import Source
+from oiv.config import ConfigError, Source
 from oiv.redact import redact
+from oiv.references.model import answers_digest, whole
 
 BUCKETS = 96
 SAMPLES = 6
+
+
+class SourceError(ConfigError):
+    """A routes file or a question file that a source names and that cannot be read."""
+
+
+def reason(error: BaseException) -> str:
+    """What went wrong, on one line. For a file the system would not hand over, its own
+    words for it, which leave the path out."""
+    if isinstance(error, OSError) and error.strerror:
+        return error.strerror
+    return " ".join(f"{type(error).__name__}: {error}".split())
 
 
 @dataclass(frozen=True)
@@ -80,6 +101,8 @@ class Session:
     activity: list[int] = field(default_factory=list)
     failures: list[int] = field(default_factory=list)
     samples: list[dict] = field(default_factory=list)
+    digest: str = ""  # of its questions and answers in file order, as references.model.answers_digest takes it
+    error: str | None = None  # what kept the file from being read or replayed, in words that are safe to keep
 
     @property
     def provider(self) -> str | None:
@@ -87,9 +110,13 @@ class Session:
         return max(self.providers, key=self.providers.get) if self.providers else None
 
 
-@lru_cache(maxsize=16)
 def _questions(path: Path | None) -> dict[str, tuple[str, dict]]:
-    """Question id to (text, request settings), from a question file."""
+    """Question id to (text, request settings), from a question file. A file that changed is read again."""
+    return _read_questions(path, _stamp(path))
+
+
+@lru_cache(maxsize=16)
+def _read_questions(path: Path | None, stamp: str) -> dict[str, tuple[str, dict]]:
     if path is None or not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -101,61 +128,180 @@ def _questions(path: Path | None) -> dict[str, tuple[str, dict]]:
     return out
 
 
-@lru_cache(maxsize=16)
 def _routes(path: Path | None) -> dict[str, dict]:
-    """File stem to route details. A stem is the route key with ':' as '_' and '/' as '-'."""
+    """File stem to route details. A stem is the route key with ':' as '_' and '/' as '-'.
+    A file that changed is read again."""
+    return _read_routes(path, _stamp(path))
+
+
+@lru_cache(maxsize=16)
+def _read_routes(path: Path | None, stamp: str) -> dict[str, dict]:
     if path is None or not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
     return {key.replace(":", "_").replace("/", "-"): {"key": key, **value} for key, value in data.items()}
 
 
-def _records(path: Path) -> Iterator[dict]:
-    with path.open(encoding="utf-8") as handle:
-        for raw in handle:
-            try:
-                record = json.loads(raw)
-            except ValueError:
-                continue
-            if isinstance(record, dict):
-                yield record
+def _record(raw: bytes) -> dict | None:
+    """A line as a record, or None for a line that holds none: it is not JSON, it is not an
+    object, or it is more than the parser can read."""
+    try:
+        record = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _lines(path: Path) -> Iterator[tuple[int, dict]]:
+    """Every record of a file with the number of its line, counted from 1."""
+    with path.open("rb") as handle:
+        for number, raw in enumerate(handle, 1):
+            record = _record(raw)
+            if record is not None:
+                yield number, record
+
+
+# what a field may hold --------------------------------------------------------------------
+def _real(value) -> bool:
+    """True for a finite number. JSON's true and false are not numbers here."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _moment(value) -> bool:
+    """True for seconds since 1970 that a calendar can show. Milliseconds are not."""
+    if not _real(value):
+        return False
+    try:
+        datetime.fromtimestamp(value)
+    except (OverflowError, OSError, ValueError):
+        return False
+    return True
+
+
+def _text(value) -> str | None:
+    """Text as it is, with half of a two-part character replaced the way references.model.whole does it."""
+    return whole(value) if isinstance(value, str) else None
+
+
+def _shown(value) -> str | None:
+    """A field that is only ever shown, as text. One that holds a list or a group of fields is written out."""
+    return _text(value) if value is None or isinstance(value, str) else whole(json.dumps(value))
+
+
+def _number(value):
+    return value if _real(value) else None
+
+
+def _kind(value) -> str:
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN or an infinity"
+    kinds = ((bool, "true or false"), (str, "text"), ((int, float), "a number"), (list, "a list"), (dict, "a group of fields"))
+    return next((words for kind, words in kinds if isinstance(value, kind)), "an unknown kind of value")
+
+
+def _problem(record: dict) -> str | None:
+    """What a line holds that the format does not allow, or None. The words quote nothing that
+    was stored, so they are safe to keep and to show."""
+    status, ts = record.get("status"), record.get("ts")
+    if status is not None and not (_real(status) and status == int(status)):
+        return f"status holds {_kind(status)} where a whole number is meant"
+    if ts is not None and not _moment(ts):
+        return f"ts holds {'a number no date goes with' if _real(ts) else _kind(ts)} where seconds since 1970 are meant"
+    answered = status == 200
+    for key in ("t", "q", "a", "model", "prov") if answered else ("t", "q"):
+        if record.get(key) is not None and not isinstance(record[key], str):
+            return f"{key} holds {_kind(record[key])} where text is meant"
+    for key in ("pt", "ct", "rt", "msat", "cost") if answered else ():
+        if record.get(key) is not None and not _real(record[key]):
+            return f"{key} holds {_kind(record[key])} where a number is meant"
+    if answered and record.get("lp") is not None and not isinstance(record["lp"], list):
+        return f"lp holds {_kind(record['lp'])} where a list is meant"
+    return None
+
+
+def _pairs(listed: list) -> dict[str, float]:
+    """The tokens one place in an answer lists, each with its log-probability. An entry that
+    is not a token and a finite number is passed over, as a token that was not listed."""
+    return {pair[0]: pair[1] for pair in listed
+            if isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str) and _real(pair[1])}
+
+
+def places(lp) -> list[tuple[str, float | None, dict[str, float]]]:
+    """The places in an answer that `lp` describes: the token the host chose, its
+    log-probability when it is a number, and what the host listed there. An entry in any
+    other shape is passed over."""
+    out = []
+    for entry in lp if isinstance(lp, list) else []:
+        if isinstance(entry, list) and entry and isinstance(entry[0], str):
+            listed = _pairs(entry[2]) if len(entry) > 2 and isinstance(entry[2], list) else {}
+            out.append((entry[0], _number(entry[1]) if len(entry) > 1 else None, listed))
+    return out
+
+
+def _first_token(lp) -> dict[str, float] | None:
+    """What the host listed for the first answer token, or None when it returned no list there."""
+    first = lp[0] if isinstance(lp, list) and lp else None
+    if not isinstance(first, list) or len(first) < 3 or not isinstance(first[2], list):
+        return None
+    return _pairs(first[2])
+
+
+def each_line(path: Path) -> Iterator[tuple[int, dict, Turn, str | None]]:
+    """Every record of a run file: the number of its line, the record, the turn it reads as,
+    and what the line holds that the format does not allow, when it holds such a thing.
+    No question file is consulted, so the turns carry no prompt text and no settings."""
+    for index, (number, record) in enumerate(_lines(path)):
+        yield number, record, _turn(index, record, {}, {}), _problem(record)
+
+
+def _masked(counts: Counter) -> dict[str, int]:
+    """Counts by name, with any secret in a name masked before the summary is kept. Names
+    that read the same once masked are counted together."""
+    out: dict[str, int] = {}
+    for name, count in counts.items():
+        if name:
+            out[redact(name)] = out.get(redact(name), 0) + count
+    return out
 
 
 def _summarise(session: Session) -> None:
     lookup = _questions(session.questions)
     stamps: list[tuple[float, bool]] = []
     providers, models, tests, statuses = Counter(), Counter(), Counter(), Counter()
-    reasoning = 0
+    reasoning, odd = 0, 0
     answered: list[tuple[str, str]] = []
-    for record in _records(session.path):
+    pairs: list[tuple[str | None, str]] = []
+    for number, record, turn, problem in each_line(session.path):
         session.turns += 1
-        ok = record.get("status") == 200
-        statuses[str(record.get("status"))] += 1
-        if record.get("ts") is not None:
-            stamps.append((float(record["ts"]), ok))
-        if not ok:
+        if problem:
+            odd += 1
+            session.error = session.error or f"line {number}: {problem}"
+        statuses[str(turn.status)] += 1
+        if turn.ts is not None:
+            stamps.append((float(turn.ts), turn.ok))
+        if not turn.ok:
             session.failed += 1
             continue
         session.ok += 1
-        providers[record.get("prov")] += 1
-        models[record.get("model")] += 1
-        tests[record.get("t")] += 1
-        session.prompt_tokens += record.get("pt") or 0
-        session.completion_tokens += record.get("ct") or 0
-        reasoning += 1 if (record.get("rt") or 0) > 0 else 0
-        if record.get("lp"):
+        providers[turn.provider] += 1
+        models[turn.model] += 1
+        tests[turn.test] += 1
+        session.prompt_tokens += turn.prompt_tokens or 0
+        session.completion_tokens += turn.completion_tokens or 0
+        reasoning += 1 if (turn.reasoning_tokens or 0) > 0 else 0
+        if turn.logprob_tokens:
             session.with_probabilities += 1
         if "msat" in record:
-            session.cost += record.get("msat") or 0.0
+            session.cost += turn.cost or 0.0
             session.cost_unit = "msat"
         elif "cost" in record:
-            session.cost += record.get("cost") or 0.0
+            session.cost += turn.cost or 0.0
             session.cost_unit = session.cost_unit or "usd"
-        if (record.get("a") or "").strip():
-            answered.append((record.get("q"), record["a"]))
-    session.providers = {k: v for k, v in providers.items() if k}
-    session.models = {k: v for k, v in models.items() if k}
-    session.tests = {k: v for k, v in tests.items() if k}
+        pairs.append((turn.question, turn.answer))
+        if turn.answer.strip():
+            answered.append((turn.question, turn.answer))
+    # A summary is kept in the cache, so names a host reported are masked here and no secret is written there.
+    session.providers, session.models, session.tests = _masked(providers), _masked(models), _masked(tests)
     session.statuses = dict(statuses)
     session.reasoning = session.ok > 0 and reasoning > session.ok / 2
     if not session.claimed_model and session.models:
@@ -169,11 +315,15 @@ def _summarise(session: Session) -> None:
             (session.activity if ok else session.failures)[bucket] += 1
     step = max(1, len(answered) // SAMPLES)
     for q, answer in answered[::step][:SAMPLES]:
-        # A summary is kept in the cache, so its samples are masked here and no secret is written there.
+        # The samples are masked for the same reason.
         session.samples.append(redact({"question": q, "prompt": lookup.get(q, (None, {}))[0], "answer": answer}))
+    if session.error is None:
+        session.digest = answers_digest(pairs)
+    elif odd > 1:
+        session.error += f" ({odd - 1} more line{'s' if odd > 2 else ''} with something unexpected)"
 
 
-SUMMARY = "2"
+SUMMARY = "3"
 
 
 def _stamp(path: Path | None) -> str:
@@ -210,6 +360,14 @@ def _forget(source: Source, store, found: set[str]) -> None:
             store.drop("replay", _id(source, path.relative_to(source.runs)))
 
 
+def _aside(source: Source, what: str, path: Path | None, read):
+    """Reads one of a source's side files, and refuses the source in words that name the file when it cannot be read."""
+    try:
+        return read(path)
+    except Exception as error:
+        raise SourceError(f"source {source.name!r}: the {what} file {path} could not be read ({reason(error)})") from None
+
+
 def discover(source: Source, store=None) -> list[Session]:
     """Every run file under the source's folder, nested one level by tag or flat.
 
@@ -217,13 +375,18 @@ def discover(source: Source, store=None) -> list[Session]:
     summaries until the file or the source's settings change. What the store kept for a
     file that has since been removed is dropped. A folder that is away as a whole, such as
     an unplugged disk, drops nothing.
+
+    A run file that cannot be read stays in the list, with what went wrong as its `error`,
+    and its summary is not remembered. A routes file or a question file that cannot be
+    read stops the whole source, with an error that names the file.
     """
-    routes = _routes(source.routes)
+    routes = _aside(source, "routes", source.routes, _routes)
+    _aside(source, "question", source.questions, _questions)
     sessions = []
     if not source.runs.is_dir():
         return sessions
-    setup = json.dumps([SUMMARY, str(source.questions), _stamp(source.questions), _stamp(source.routes), source.model,
-                        source.via, source.settings], sort_keys=True)
+    setup = json.dumps([SUMMARY, source.name, str(source.runs), str(source.questions), _stamp(source.questions),
+                        str(source.routes), _stamp(source.routes), source.model, source.via, source.settings], sort_keys=True)
     paths = sorted(list(source.runs.glob("*/*.jsonl")) + list(source.runs.glob("*.jsonl")))
     if store:
         _forget(source, store, {str(path) for path in paths})
@@ -235,42 +398,58 @@ def discover(source: Source, store=None) -> list[Session]:
             sessions.append(_unpack(kept))
             continue
         tag = relative.parts[0] if len(relative.parts) > 1 else None
-        session = Session(
-            id=_id(source, relative),
-            source=source.name, path=path, tag=tag, route=path.stem, route_info=routes.get(path.stem),
-            claimed_model=source.model, via=source.via, questions=source.questions, settings=dict(source.settings),
-        )
-        _summarise(session)
+
+        def blank() -> Session:
+            # Route details are free in form and are kept in the cache, so a value under a secret's name is masked here.
+            return Session(
+                id=_id(source, relative),
+                source=source.name, path=path, tag=tag, route=path.stem, route_info=redact(routes.get(path.stem)),
+                claimed_model=source.model, via=source.via, questions=source.questions, settings=dict(source.settings),
+            )
+
+        session = blank()
+        try:
+            _summarise(session)
+            if session.error:
+                session.error = redact(f"{relative.as_posix()}, {session.error}")
+        except Exception as error:  # one file that cannot be read must not take the other sessions with it
+            session = blank()
+            session.activity, session.failures = [0] * BUCKETS, [0] * BUCKETS
+            session.error = redact(f"{relative.as_posix()}: {reason(error)}")
         sessions.append(session)
-        if store:
+        if store and not session.error:
             store.put("summary", str(path), fingerprint, _pack(session))
     return sessions
 
 
 def _turn(index: int, record: dict, lookup: dict, overrides: dict) -> Turn:
-    q, test = record.get("q"), record.get("t")
+    """One line as a turn. A field that holds the wrong kind of value reads as absent, so
+    this never fails and any line can be shown. `_problem` says what was wrong with it."""
+    q, test = _text(record.get("q")), _text(record.get("t"))
     text, settings = lookup.get(q, (None, {}))
     settings = dict(overrides.get(test) or settings)
-    status = record.get("status") or 0
+    status, ts = record.get("status"), record.get("ts")
+    status = int(status) if _real(status) and status == int(status) else 0
+    ts = ts if _moment(ts) else None
     if status != 200:
-        return Turn(index=index, ts=record.get("ts"), test=test, question=q, prompt=text, settings=settings,
-                    status=status, ok=False, seconds=record.get("s"), error=record.get("err"))
-    lp = record.get("lp") or []
-    first = {token: value for token, value in lp[0][2]} if lp and len(lp[0]) > 2 else None
+        return Turn(index=index, ts=ts, test=test, question=q, prompt=text, settings=settings,
+                    status=status, ok=False, seconds=_number(record.get("s")), error=_shown(record.get("err")))
+    lp = record.get("lp")
     return Turn(
-        index=index, ts=record.get("ts"), test=test, question=q, prompt=text, settings=settings, status=200, ok=True,
-        answer=record.get("a") or "", reasoning=record.get("r"), finish=record.get("fin"),
-        prompt_tokens=record.get("pt"), completion_tokens=record.get("ct"), reasoning_tokens=record.get("rt"),
-        cost=record.get("msat", record.get("cost")), seconds=record.get("s"), model=record.get("model"),
-        provider=record.get("prov"), fingerprint=record.get("fp"), response_id=record.get("id"),
-        first_token=first, logprob_tokens=len(lp),
+        index=index, ts=ts, test=test, question=q, prompt=text, settings=settings, status=200, ok=True,
+        answer=_text(record.get("a")) or "", reasoning=_shown(record.get("r")), finish=_shown(record.get("fin")),
+        prompt_tokens=_number(record.get("pt")), completion_tokens=_number(record.get("ct")),
+        reasoning_tokens=_number(record.get("rt")), cost=_number(record.get("msat", record.get("cost"))),
+        seconds=_number(record.get("s")), model=_text(record.get("model")), provider=_text(record.get("prov")),
+        fingerprint=_shown(record.get("fp")), response_id=_text(record.get("id")),
+        first_token=_first_token(lp), logprob_tokens=len(lp) if isinstance(lp, list) else 0,
     )
 
 
 def load_turns(session: Session) -> list[Turn]:
     """Every line of the session's file, in file order, which is the order answers arrived."""
     lookup = _questions(session.questions)
-    return [_turn(i, record, lookup, session.settings) for i, record in enumerate(_records(session.path))]
+    return [_turn(i, record, lookup, session.settings) for i, (_, record) in enumerate(_lines(session.path))]
 
 
 @lru_cache(maxsize=64)
@@ -280,11 +459,8 @@ def _offsets(path: Path, stamp: str) -> tuple[int, ...]:
     out, position = [], 0
     with path.open("rb") as handle:
         for raw in handle:
-            try:
-                if isinstance(json.loads(raw), dict):
-                    out.append(position)
-            except ValueError:
-                pass
+            if _record(raw) is not None:
+                out.append(position)
             position += len(raw)
     return tuple(out)
 
@@ -300,8 +476,9 @@ def read_page(session: Session, start: int, count: int) -> list[tuple[Turn, dict
     with session.path.open("rb") as handle:
         for index in range(start, min(len(offsets), start + count)):
             handle.seek(offsets[index])
-            record = json.loads(handle.readline())
-            out.append((_turn(index, record, lookup, session.settings), record))
+            record = _record(handle.readline())
+            if record is not None:
+                out.append((_turn(index, record, lookup, session.settings), record))
     return out
 
 

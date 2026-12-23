@@ -3,14 +3,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 import time
 from collections import Counter
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 from oiv.config import ConfigError, default_path, load_config
+from oiv.store import CacheError
 
 HOST = "127.0.0.1"
+# What a command says when it is stopped from the keyboard before it has anything to count.
+STOPPED = {"replay": "Stopped before any session was replayed.", "validate": "Stopped. No table was saved."}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,7 +43,34 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--token-file", type=Path, default=None, help="file that holds the service's token (default from [service] in the config)")
             command.add_argument("--into", type=Path, default=None, help="folder to write the references under (default references in the cache folder)")
             command.add_argument("--only", nargs="+", default=None, metavar="ID", help="fetch only the references with these ids")
+            _never_repeat_a_word(command)
     return parser
+
+
+def _never_repeat_a_word(command: argparse.ArgumentParser) -> None:
+    """Makes the fetch command refuse a word it does not know without repeating it, since the word may be a token.
+
+    argparse would end with "unrecognized arguments" and every such word in full.
+    """
+    parse = command.parse_known_args
+
+    def parse_known_args(args=None, namespace=None):
+        namespace, unknown = parse(args, namespace)
+        if unknown:
+            # only what reads as the name of a flag is shown, and never what follows a "="
+            flags = sorted({word.split("=", 1)[0] for word in unknown if re.fullmatch(r"--[a-z][a-z-]{0,30}(=.*)?", word, re.DOTALL)})
+            if any(flag.startswith("--token") for flag in flags):
+                command.error("The fetch command has no --token flag, because a token typed on a command line stays in the "
+                              "shell's history and can be read by other programs on this machine. Save the token in a file "
+                              "and name the file with --token-file.")
+            others = sum(1 for word in unknown if word.split("=", 1)[0] not in flags)
+            named = flags + ([f"{others} {'other ' if flags else ''}word{'' if others == 1 else 's'}{'' if flags else ' it was given'}"]
+                             if others else [])
+            command.error(f"The fetch command does not know {' and '.join([', '.join(named[:-1]), named[-1]] if named[:-1] else named)}. "
+                          "A word it does not know is not repeated here, since it may be a token.")
+        return namespace, unknown
+
+    command.parse_known_args = parse_known_args
 
 
 def _replay(args, path: Path) -> int:
@@ -46,8 +79,21 @@ def _replay(args, path: Path) -> int:
     started = time.perf_counter()
     workspace = Workspace.open(path)
     opened = time.perf_counter() - started
-    todo = len(workspace.pending)
-    seconds = workspace.run(workers=args.workers) if todo else 0.0
+    pending = workspace.pending
+    todo = len(pending)
+
+    def kept() -> int:
+        return sum(1 for session_id in pending if workspace.outcomes[session_id].replayed)
+
+    try:
+        seconds = workspace.run(workers=args.workers) if todo else 0.0
+    except KeyboardInterrupt:
+        print(f"Stopped. {kept()} of {todo} sessions replayed and kept.", file=sys.stderr)
+        return 130
+    except BrokenProcessPool:  # a worker was ended from outside, as a system does to a process when memory runs out
+        print(f"A worker process stopped before its work was done. {kept()} of {todo} sessions were replayed and kept. "
+              "Run the command again to carry on from there, with a smaller --workers if memory was short.", file=sys.stderr)
+        return 1
     verdicts = Counter(o.verdict.text for o in workspace.outcomes.values())
     if args.json:
         print(json.dumps({
@@ -55,6 +101,7 @@ def _replay(args, path: Path) -> int:
             "sessions": [{
                 "id": s.id, "title": workspace.titles[s.id][0], "detail": workspace.titles[s.id][1], "model": s.claimed_model,
                 "answers": s.ok, "verdict": workspace.outcomes[s.id].verdict.text, "decibans": workspace.outcomes[s.id].db,
+                "error": s.error,
             } for s in workspace.sessions],
         }, indent=1))
         return 0
@@ -62,7 +109,23 @@ def _replay(args, path: Path) -> int:
     print(f"Read sessions in {opened:.1f} s. Replayed {todo} sessions in {seconds:.1f} s.")
     for text, count in verdicts.most_common():
         print(f"{text}  {count}")
+    for session in workspace.sessions:
+        if session.error:
+            print(f"Not read: {session.error}", file=sys.stderr)
     return 0
+
+
+def _save_privately(path: Path, text: str) -> None:
+    """Writes a file that its owner alone can read, in a folder that is private when it is made
+    here. The table names sessions and gives their results, like the cache beside it."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)  # line ends are written once, by the text layer
+    with open(os.open(path, flags, 0o600), "w", encoding="utf-8") as handle:
+        try:
+            os.chmod(path, 0o600)  # a file from before this was private is empty by now, and is closed to others before it is filled
+        except OSError:
+            pass
+        handle.write(text)
 
 
 def _validate(args, path: Path) -> int:
@@ -72,8 +135,7 @@ def _validate(args, path: Path) -> int:
     report = validate(config)
     print(render(report, every_row=args.all), end="")
     if report.sections:
-        config.cache.mkdir(parents=True, exist_ok=True)
-        (config.cache / "validation.txt").write_text(render(report, every_row=True), encoding="utf-8")
+        _save_privately(config.cache / "validation.txt", render(report, every_row=True))
         print(f"Full table saved to {config.cache / 'validation.txt'}")
     return 0 if report.agrees else 1
 
@@ -94,8 +156,38 @@ def _studio(args, path: Path) -> int:
     return 0
 
 
+def _as_the_screen_takes_it(text: str) -> str:
+    """Text for stdout, with each character that its encoding cannot take written as \\uXXXX.
+
+    TOML reads that form inside quotes, where every such character of a printed entry is. So an
+    entry printed this way is still pasted to the same values.
+    """
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        text.encode(encoding)
+        return text
+    except LookupError:
+        encoding = "ascii"
+    except UnicodeEncodeError:
+        pass
+
+    def taken(character: str) -> bool:
+        try:
+            character.encode(encoding)
+        except UnicodeEncodeError:
+            return False
+        return True
+
+    return "".join(c if taken(c) else f"\\u{ord(c):04x}" if ord(c) < 0x10000 else f"\\U{ord(c):08x}" for c in text)
+
+
 def _fetch(args, path: Path) -> int:
-    from oiv.fetch import FetchError, entry, fetch
+    import shlex
+
+    from oiv.fetch import FetchError, differences, entry, fetch, open_to_others
+
+    def say(text: str, end: str = "\n") -> None:
+        print(_as_the_screen_takes_it(text), end=end)
 
     config = load_config(path)
     url, token_file = args.url or config.service_url, args.token_file or config.service_token_file
@@ -104,6 +196,9 @@ def _fetch(args, path: Path) -> int:
         if not value:
             print(f"{what} is not set. Pass {flag}, or set {key} under [service] in {path}.", file=sys.stderr)
             return 2
+    if open_to_others(token_file):
+        print(f"The token file {token_file} can be read by other accounts on this machine. Run "
+              f"chmod 600 {shlex.quote(str(Path(token_file).expanduser()))} to keep it to this account.", file=sys.stderr)
     try:
         fetched = fetch(url, token_file, args.into or config.cache / "references", only=args.only)
     except FetchError as error:
@@ -111,16 +206,39 @@ def _fetch(args, path: Path) -> int:
         return 1
     for f in fetched:
         size = f"{f.bytes / 1e6:.1f} MB" if f.bytes >= 1e6 else f"{f.bytes / 1e3:.1f} kB"
-        print(f"Fetched {f.id}, {len(f.files)} files and {size}, into {f.path}")
-    known = {(r.id, r.path.resolve()) for r in config.references if r.adapter == "folder" and r.path}
-    new = [f for f in fetched if (f.id, f.path.resolve()) not in known]
-    if not new:
-        print(f"\n{path} already points there, so it needs no change.")
+        say(f"Fetched {f.id}, {len(f.files)} files and {size}, into {f.path}")
+    for f in fetched:
+        if f.reasoning_before is not None and f.reasoning_before != f.reasoning:
+            before, now = ("reasoning on" if on else "reasoning off" for on in (f.reasoning_before, f.reasoning))
+            say(f"{f.id} was collected with {before} in the copy this fetch replaced and with {now} in the new one. Sessions are "
+                "paired by model and reasoning mode, so it is paired with other sessions from now on.")
+    # The config needs no change only where its entry for the folder states nothing the folder now gives otherwise.
+    entries = {(r.id, r.path.resolve()): r for r in reversed(config.references) if r.adapter == "folder" and r.path}
+    new, replace, keep, agree = [], [], [], []
+    for f in fetched:
+        ours = entries.get((f.id, f.path.resolve()))
+        decided, kept = differences(f, ours) if ours else ([], [])
+        (new if ours is None else replace if decided else keep if kept else agree).append((f, ours, decided or kept))
+    if not (new or replace or keep):
+        say(f"\n{path} already points there, so it needs no change.")
         return 0
-    one = len(new) == 1
-    print(f"\nTo use {'it' if one else 'them'}, put {'this entry' if one else 'these entries'} in {path}, in place of any entry "
-          "with the same id. A session is paired with the first reference listed for its model and reasoning mode.\n")
-    print("\n".join(entry(f) for f in new), end="")
+    shown = lambda value: "none" if value is None else json.dumps(value, ensure_ascii=False)
+    if new:
+        one = len(new) == 1
+        say(f"\nTo use {'it' if one else 'them'}, put {'this entry' if one else 'these entries'} in {path}, in place of any entry "
+            "with the same id. A session is paired with the first reference listed for its model and reasoning mode.\n")
+        say("\n".join(entry(f) for f, _, _ in new), end="")
+    for f, ours, settings in replace:
+        gives = " and ".join(f"gives {s} as {shown(getattr(ours, s))} where the folder now gives {shown(getattr(f, s))}" for s in settings)
+        say(f"\nThe entry for {f.id} in {path} {gives}. The folder says what its answers are and the next replay would refuse "
+            f"the config, so put this entry in place of it.\n\n{entry(f)}", end="")
+    for f, ours, settings in keep:
+        say(f"\nThe folder for {f.id} now gives another {' and another '.join(settings)} than its entry in {path}. The config "
+            f"keeps its own, and this is the entry as the folder has it.\n\n{entry(f)}", end="")
+    if agree:
+        one = len(agree) == 1
+        say(f"\nThe {'entry' if one else 'entries'} for {', '.join(f.id for f, _, _ in agree)} in {path} "
+            f"{'needs' if one else 'need'} no change.")
     return 0
 
 
@@ -136,6 +254,12 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as error:
         print(f"In {path}, {error}.", file=sys.stderr)
         return 2
+    except CacheError as error:  # held by another copy, or not usable: the store says which, in one line that names the file
+        print(error, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print(STOPPED.get(args.command, "Stopped."), file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

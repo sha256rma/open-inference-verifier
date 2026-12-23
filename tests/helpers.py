@@ -14,10 +14,10 @@ TESTS = {
     "t3": {"temperature": 1.0, "max_tokens": 20, "statistics": ["hamming-50", "first-word"]},
     "t4": {"temperature": 1.0, "max_tokens": 88, "statistics": ["hamming-full"]},
 }
-QUESTIONS = ["t1-animal", "t1-city", "t3-en-0", "t3-en-1", "t4-digits"]
-WORDS = {"t1-animal": ["Otter", "Cat", "Fox", "Owl"], "t1-city": ["Paris", "Rome", "Oslo", "Lima"]}
-OPENINGS = {"t3-en-0": ["The river", "A river", "Rivers often", "This river"],
-            "t3-en-1": ["In winter", "By winter", "Each winter", "Come winter"]}
+QUESTIONS = ["t1-fruit", "t1-tool", "t3-rivers", "t3-winter", "t4-digits"]
+WORDS = {"t1-fruit": ["Pear", "Apple", "Fig", "Plum"], "t1-tool": ["Rake", "Saw", "Mallet", "Hammer"]}
+OPENINGS = {"t3-rivers": ["The river", "A river", "Rivers often", "This river"],
+            "t3-winter": ["In winter", "By winter", "Each winter", "Come winter"]}
 TAILS = [" bends east past the mill", " runs cold under ice", " floods the low fields", " feeds the old canal"]
 
 

@@ -16,7 +16,7 @@ _REVERSED = [
 BANNED = [w[::-1] for w in _REVERSED]
 LONG_DASHES = ["\u2014", "\u2013"]
 NETWORK_MODULES = {
-    "socket", "ssl", "http", "urllib", "urllib3", "requests", "httpx", "aiohttp",
+    "socket", "ssl", "http", "urllib", "urllib3", "requests", "httpx", "httpx2", "httpcore", "httpcore2", "aiohttp",
     "websockets", "ftplib", "smtplib", "telnetlib", "xmlrpc", "grpc",
 }
 OFFLINE_PACKAGES = ["src/oiv/mechanisms", "src/oiv/score", "src/oiv/rules", "src/oiv/references"]

@@ -12,8 +12,10 @@ from datetime import datetime
 
 from oiv.pipeline import Outcome, Scored, Workspace
 from oiv.redact import redact
+from oiv.score.calibrate import NOTHING_YET
+from oiv.score.decibans import EVEN, FEW, LABEL_AT, NOBODY
 from oiv.score.wording import distance, ledgers, limits
-from oiv.sessions.probe_runs import BUCKETS
+from oiv.sessions.probe_runs import BUCKETS, places
 
 PER_PAGE = 50
 ROW_COLUMNS, ROW_HOLES = 48, 8
@@ -36,16 +38,26 @@ STATISTICS = {"one-word": "one-word answers", "hamming-50": "first 50 characters
 OUTCOMES = {"match": "Matches", "differs": "Differs", "not-enough": "Not enough yet"}
 KINDS = {"maker-api": "Answers from the maker's own service",
          "own-gpu": "Answers from weights run on a machine the reference's builder controls"}
+WEIGHS_NOTHING = {
+    NOTHING_YET: "too little could be compared yet", NOBODY: f"there are {NOBODY}", FEW: f"there are {FEW}", EVEN: EVEN,
+}
 EXPLAINED = {
     "reference": "Other sessions are compared with this session's answers, so it is not scored against itself.",
     "no-reference": "Sessions are scored against a reference for the same model and reasoning mode. None is loaded for this one.",
     "pending": "This session is waiting to be replayed through the rules.",
+    "unreadable": "Something in this session's file could not be read, so the session was not replayed and counts for "
+                  "nothing in any other session's reading. Mend the file and it is read again.",
 }
 
 
 # small wording helpers ------------------------------------------------------------------
 def number(value) -> str:
     return f"{value:,}" if isinstance(value, int) else f"{value:,.1f}"
+
+
+def how_often(count: int) -> str:
+    """A count of times the way a sentence says it, as in "once" and "3 times"."""
+    return "once" if count == 1 else f"{number(count)} times"
 
 
 def money(cost, unit) -> str:
@@ -60,18 +72,25 @@ def weight(db) -> str:
     return "0 dB" if abs(db) < 0.05 else f"{db:+.1f} dB"
 
 
+def _moment(ts, tz=None) -> datetime | None:
+    """The moment a number of seconds since 1970 names. None for a number no calendar holds,
+    such as a time written in milliseconds, and for anything that is not a number."""
+    try:
+        return datetime.fromtimestamp(ts, tz)
+    except (OverflowError, OSError, ValueError, TypeError):
+        return None
+
+
 def when(ts, tz=None) -> str:
     if ts is None:
         return ""
-    moment = datetime.fromtimestamp(ts, tz)
-    return f"{moment.day} {moment.strftime('%B %Y, %H:%M')}"
+    moment = _moment(ts, tz)
+    return f"{moment.day} {moment.strftime('%B %Y, %H:%M')}" if moment else _plain(ts)
 
 
 def day(ts, tz=None) -> str:
-    if ts is None:
-        return "Undated"
-    moment = datetime.fromtimestamp(ts, tz)
-    return f"{moment.day} {moment.strftime('%B %Y')}"
+    moment = _moment(ts, tz)
+    return f"{moment.day} {moment.strftime('%B %Y')}" if moment else "Undated"
 
 
 def duration(seconds) -> str:
@@ -112,10 +131,12 @@ def counts(firing: Scored) -> str:
 
 def caution(firing: Scored) -> str:
     """The rates a weight was worked out from, and why a reading weighs nothing when it does."""
-    if firing.p_same is None or firing.p_other is None:
-        return ""
-    text = f"Taken at the cautious end of their ranges, those rates are {firing.p_same:.2f} and {firing.p_other:.2f}."
-    return f"{text} The reading weighs nothing here, because there are {firing.note}." if firing.note.startswith("too few") else text
+    lines = []
+    if firing.p_same is not None and firing.p_other is not None and firing.note != EVEN:
+        lines.append(f"Taken at the cautious end of their ranges, those rates are {firing.p_same:.2f} and {firing.p_other:.2f}.")
+    if firing.note:
+        lines.append(f"The reading weighs nothing here, because {WEIGHS_NOTHING.get(firing.note, firing.note)}.")
+    return " ".join(lines)
 
 
 # the activity strip ---------------------------------------------------------------------
@@ -137,7 +158,7 @@ def strip(session, marks: list, columns: int, rows: int) -> dict:
     cells = [{"lit": math.ceil(rows * b / most) if most and b else 0, "failed": failed[i], "fired": fired[i]}
              for i, b in enumerate(busy)]
     label = (f"Activity over the session in {columns} steps. Busiest step: {most} prompts. "
-             f"{sum(failed)} with failed prompts. A rule fired {sum(fired)} times.")
+             f"{sum(failed)} with failed prompts. A rule fired {how_often(sum(fired))}.")
     return {"columns": cells, "rows": rows, "label": label}
 
 
@@ -163,6 +184,32 @@ class Namer:
         text = _plain(_safe(value, name))
         return self._masker.scrub(text) if self._masker else text
 
+    def column(self, value, name: str) -> str:
+        """One column of a proxy record as text. While presenting, a column that names a host is hidden whole."""
+        text = _plain(_safe(value, name))
+        return self._masker.column(name, text) if self._masker else text
+
+    def path(self, path) -> str:
+        """A file the config names. While presenting, only its own name is shown, since the
+        folders above it name the machine and the person who uses it."""
+        if not path:
+            return ""
+        return self.text(path.name if self._masker else str(path))
+
+    def file(self, session) -> str:
+        """Where a session's file lies.
+
+        While presenting, only the part below its source's runs folder is shown, since the
+        folders above it name the machine and the person who uses it.
+        """
+        if not self._masker:
+            return self.text(str(session.path))
+        below = session.path.name
+        for source in self._workspace.config.sources:
+            if source.name == session.source and session.path.is_relative_to(source.runs):
+                below = str(session.path.relative_to(source.runs))
+        return self.text(below)
+
 
 # the sessions list ----------------------------------------------------------------------
 def _slowest(workspace: Workspace) -> str | None:
@@ -170,13 +217,42 @@ def _slowest(workspace: Workspace) -> str | None:
     return max(rules, key=lambda r: r.every).name if rules else None
 
 
-def verdict_view(outcome: Outcome) -> dict:
-    strongest = outcome.strongest
+def _why(outcome: Outcome, measured: str, label_at: float) -> list[str]:
+    """Where a session's result comes from, one sentence to a line."""
+    lead = outcome.lead
+    if lead is None:
+        return []
+    if not outcome.db:
+        return ["No reading has a weight yet."]
+    source = f'the rule "{lead.rule}", which measured {measured} over {number(lead.answers)} answers.'
+    if abs(outcome.db) < label_at:
+        return [f"No reading reaches the {label_at:g} dB a label needs.", f"The strongest comes from {source}"]
+    lines = [f"The result comes from {source}"]
+    latest = {f.rule: f for f in outcome.firings}
+    aside = [f for f in latest.values() if f is not lead and f.db >= label_at] if outcome.db < 0 else []
+    lines += [f'The rule "{f.rule}" reads {weight(f.db)} toward a match.' for f in aside]
+    if aside:
+        lines.append(f"A reading of {label_at:g} dB or more toward a difference outranks every reading toward a match, "
+                     "because each mechanism looks at another property of a host.")
+    trail = outcome.trail
+    reached = next((step for step in trail if step["kind"] in ("match", "differs")), None)
+    if reached:
+        lines.append(f"The session first reached a label {'at' if reached.get('exact', True) else 'by'} prompt {number(reached['turn'] + 1)}.")
+        since = len(trail) - 1
+        while since > 0 and trail[since - 1]["kind"] == trail[-1]["kind"]:
+            since -= 1
+        if trail[since] is not reached:
+            lines.append(f"It has read as a {'match' if trail[-1]['kind'] == 'match' else 'difference'} since prompt "
+                         f"{number(trail[since]['turn'] + 1)}{'' if trail[since].get('exact', True) else ' at the latest'}.")
+    return lines
+
+
+def verdict_view(outcome: Outcome, label_at: float = LABEL_AT) -> dict:
+    lead = outcome.lead
+    measured = distance(lead.mechanism, lead.value, lead.mark, lead.detail) if lead else ""
     return {
-        "kind": outcome.verdict.kind, "text": outcome.verdict.text, "weight": weight(outcome.db),
-        "measured": distance(strongest.mechanism, strongest.value, strongest.mark, strongest.detail) if strongest else "",
-        "by": strongest.rule if strongest else "", "answers": number(strongest.answers) if strongest else "",
-        "explained": EXPLAINED.get(outcome.verdict.kind, ""),
+        "kind": outcome.verdict.kind, "text": outcome.verdict.text, "weight": weight(outcome.db), "measured": measured,
+        "why": _why(outcome, measured, label_at), "explained": EXPLAINED.get(outcome.verdict.kind, ""),
     }
 
 
@@ -209,7 +285,9 @@ def session_row(workspace: Workspace, session, namer: Namer, slowest: str | None
         "facts": ", ".join(f for f in facts if f),
         "samples": [{"prompt": excerpt(namer.text(s.get("prompt") or s.get("question") or ""), 120),
                      "answer": excerpt(namer.text(s.get("answer") or ""), 150)} for s in session.samples],
-        "strip": strip(session, _marks(outcome, slowest), ROW_COLUMNS, ROW_HOLES), "verdict": verdict_view(outcome),
+        "strip": strip(session, _marks(outcome, slowest), ROW_COLUMNS, ROW_HOLES),
+        "verdict": verdict_view(outcome, workspace.rules.label_at),
+        "error": namer.text(session.error) if session.error else "",  # what kept the file from being read
     }
 
 
@@ -231,7 +309,8 @@ def sidebar(workspace: Workspace, namer: Namer, current: str | None = None) -> l
     days: OrderedDict[str, list[dict]] = OrderedDict()
     for session in workspace.sessions:
         title, _ = namer.title(session.id)
-        clock = datetime.fromtimestamp(session.started).strftime("%H:%M") if session.started is not None else ""
+        moment = _moment(session.started)
+        clock = moment.strftime("%H:%M") if moment else ""
         days.setdefault(day(session.started), []).append(
             {"id": session.id, "title": title, "clock": clock, "current": session.id == current,
              "kind": workspace.outcomes[session.id].verdict.kind})
@@ -267,17 +346,18 @@ def _how(firing: Scored, reference, namer: Namer) -> list[str]:
             lines.append(f"Distance on {names.get(key) or namer.text(key)}: {z:+.2f} baseline spreads.")
         if detail.get("band"):
             lines.append(f"Across 20 halves of the reference the result ran from {detail['band'][0]:.2f} to {detail['band'][1]:.2f}.")
-        if detail.get("baseline") == "honest":
-            lines.append(f"The baseline is {detail.get('baseline_runs')} honest runs of the reference, cut to the same answers per question.")
-        elif detail.get("baseline") == "halves":
-            lines.append(f"The baseline is {detail.get('baseline_runs')} samples drawn from the reference itself, at the same answers per question.")
+        drawn = detail.get("baseline_runs")      # absent when too little could be compared for a baseline to be drawn
+        if drawn is not None and detail.get("baseline") == "honest":
+            lines.append(f"The baseline is {drawn} honest runs of the reference, cut to the same answers per question.")
+        elif drawn is not None and detail.get("baseline") == "halves":
+            lines.append(f"The baseline is {drawn} samples drawn from the reference itself, at the same answers per question.")
         if detail.get("questions") is not None:
             lines.append(f"Questions with two or more answers: {detail['questions']}.")
     elif firing.mechanism == "first-token":
         for test, value in (detail.get("tests") or {}).items():
             lines.append(f"Distance on test {namer.text(test)}: {value:.3f} nats.")
         if detail.get("largest_baseline") is not None:
-            lines.append(f"The largest honest distance at this size is {detail['largest_baseline']:.3f} nats, and the mark is 3 times that.")
+            lines.append(f"The largest distance in the baseline is {detail['largest_baseline']:.3f} nats, and the mark is 3 times that.")
         if detail.get("honest"):
             lines.append("Honest runs at this size: " + ", ".join(f"{h:.3f}" for h in detail["honest"]) + " nats.")
         if detail.get("questions") is not None:
@@ -328,10 +408,10 @@ def _rules(workspace: Workspace, outcome: Outcome, namer: Namer) -> list[dict]:
         latest = fired[-1] if fired else None
         blocks.append({
             "name": rule.name, "mechanism": rule.mechanism, "what": MECHANISMS.get(rule.mechanism, ""),
-            "skipped": outcome.skipped.get(rule.name, ""), "times": number(sum(f.times for f in fired)),
+            "skipped": outcome.skipped.get(rule.name, ""), "times": how_often(sum(f.times for f in fired)),
             "latest": _reading(latest) if latest else None, "how": _how(latest, outcome.reference, namer) if latest else [],
             "readings": [_reading(f) for f in reversed(fired)], "spark": _spark(fired), "lane": _lane(outcome, fired),
-            "leads": bool(latest and outcome.strongest is latest),
+            "leads": bool(latest and outcome.lead is latest),
         })
     return blocks
 
@@ -384,7 +464,7 @@ def session_view(workspace: Workspace, outcome: Outcome, turns: list, page: int,
     ]
     route = [(key.replace("_", " ").capitalize(), namer.text(_yes(value), key))
              for key, value in (session.route_info or {}).items() if value not in (None, "")]
-    route.append(("File", namer.text(str(session.path))))
+    route.append(("File", namer.file(session)))
     about = None
     if reference is not None:
         known = reference.facts
@@ -395,33 +475,33 @@ def session_view(workspace: Workspace, outcome: Outcome, turns: list, page: int,
             "label": reference.label, "kind": KINDS.get(reference.kind, reference.kind), "model": reference.model,
             "reasoning": "on" if reference.reasoning else "off", "answers": f"{number(known.get('answers', 0))} answers",
             "collected": " to ".join(days),
-            "honest": f"{len(honest)} honest runs" + (f" of {sizes} answers" if honest else ""),
+            "honest": f"{len(honest)} honest run{'' if len(honest) == 1 else 's'}" + (f" of {sizes} answers" if honest else ""),
             "weights": reference.weights or "", "limits": limits(reference),
             "ledgers": ledgers(reference, outcome.db) if outcome.role == "scored" else [],
         }
-    reached = next((s for s in outcome.trail if s["kind"] in ("match", "differs")), None)
     scored = outcome.role == "scored" and outcome.replayed
     return {
         "id": session.id, "title": title, "second": second, "facts": facts, "route": route, "role": outcome.role,
-        "verdict": verdict_view(outcome), "reference": about, "label_at": f"{workspace.rules.label_at:g}",
-        "cap": f"{workspace.rules.cap:g}", "reached": number(reached["turn"] + 1) if reached else "",
+        "verdict": verdict_view(outcome, workspace.rules.label_at), "reference": about,
+        "label_at": f"{workspace.rules.label_at:g}", "cap": f"{workspace.rules.cap:g}",
         "strip": strip(session, [], PAGE_COLUMNS, PAGE_HOLES), "trail": _trail(outcome) if scored else [],
         "span": (when(session.started), when(session.ended)), "rules": _rules(workspace, outcome, namer) if scored else [],
         "turns": [turn_row(turn, namer) for turn, _ in turns], "page": page, "pages": pages,
         "first": number((page - 1) * PER_PAGE + 1), "last": number(min(page * PER_PAGE, session.turns)),
         "total": number(session.turns), "empty": session.turns == 0,
+        "error": namer.text(session.error) if session.error else "",  # what kept the file from being read
     }
 
 
 # one interaction ------------------------------------------------------------------------
 def probability_bars(lp) -> list[dict]:
-    """The probabilities a host returned, per answer token, as percentages."""
+    """The probabilities a host returned, per answer token, as percentages. What is not in
+    the shape the format gives is left out, the way the mechanisms leave it out."""
     out = []
-    for position in lp or []:
-        chosen = position[0]
-        listed = position[2] if len(position) > 2 and position[2] else [[chosen, position[1]]]
-        options = [{"token": token, "percent": 100 * math.exp(value), "chosen": token == chosen, "nats": value}
-                   for token, value in listed]
+    for chosen, value, listed in places(lp):
+        listed = listed or ({chosen: value} if value is not None else {})
+        options = [{"token": token, "percent": 100 * math.exp(min(nats, 0.0)), "chosen": token == chosen, "nats": nats}
+                   for token, nats in listed.items()]
         out.append({"chosen": chosen, "options": options})
     return out
 
@@ -447,7 +527,7 @@ def fields(record: dict, namer: Namer | None = None) -> list[dict]:
 
 
 def _table(row: dict | None, namer: Namer) -> list[tuple[str, str]]:
-    return [(str(key), namer.text(value, str(key))) for key, value in (row or {}).items() if value is not None]
+    return [(str(key), namer.column(value, str(key))) for key, value in (row or {}).items() if value is not None]
 
 
 def _token(text: str, namer: Namer) -> str:
@@ -504,7 +584,7 @@ def _span_words(name: str, span) -> str | None:
     return f"{name} of {span.min:g} or more" if span.min is not None else f"{name} of {span.max:g} or fewer"
 
 
-def rules_view(workspace: Workspace) -> dict:
+def rules_view(workspace: Workspace, namer: Namer | None = None) -> dict:
     blocks = []
     for rule in workspace.rules.rules:
         on = rule.when
@@ -525,6 +605,7 @@ def rules_view(workspace: Workspace) -> dict:
             "conditions": conditions, "ran": number(ran), "skipped": number(skipped),
         })
     return {
-        "rules": blocks, "text": workspace.rules.text, "path": str(workspace.rules.path) if workspace.rules.path else "",
+        "rules": blocks, "text": workspace.rules.text,
+        "path": namer.path(workspace.rules.path) if namer else str(workspace.rules.path or ""),
         "label_at": f"{workspace.rules.label_at:g}", "cap": f"{workspace.rules.cap:g}", "digest": workspace.rules.digest,
     }
