@@ -1,9 +1,17 @@
-"""Attack. One verified session, one attack on a mechanism that judged it, and the mark between honest and attacked sessions.
+"""Attack. One verified session, one attack on a mechanism that judged it, and what the mechanism makes of honest and attacked sessions.
 
-Nothing is measured until somebody presses the button. Then a hundred honest sessions and a
-hundred attacked ones land on one line, from close to the real model to far from it. The
-slider moves the mark along that line, and both counts follow. A proof has no mark. It is
-attacked with a changed answer or a changed proof, and its verifier has to catch that.
+Nothing is read until somebody presses the button. Then a hundred honest sessions and a
+hundred attacked ones are put together and read.
+
+The text audit stops at the first of two lines. Its sessions are read once, up to the farthest
+line, and a table says for a few lines how the sessions of each kind would have ended and how
+many answers that took. Somebody picks one of the lines, and the next verification reads up to it.
+
+The other mechanisms are notes with a mark. Their sessions land on one line, from close to the
+real model to far from it. The slider moves the mark along that line, and both counts follow.
+
+A proof has neither. It is attacked with a changed answer or a changed proof, and its verifier
+has to catch that.
 """
 from __future__ import annotations
 
@@ -20,15 +28,14 @@ from fastapi.responses import RedirectResponse
 
 from oiv import asking, attack
 from oiv.config import ConfigError
-from oiv.home import Home
-from oiv.library import PROOF, Held, Library, Mechanism
+from oiv.library import PROOF, Held, Library, Mechanism, NotALine
 from oiv.pipeline import _model
 from oiv.references.model import Answer
 from oiv.sessions import proofs
 from oiv.sessions.probe_runs import Session, load_turns
 from oiv.studio import words
 from oiv.studio.core import Now, Studio, failure, form, whole
-from oiv.verify import DEFAULT_MARKS, Judge
+from oiv.verify import DEFAULT_MARKS, SCALE, Judge, line_of
 
 PROBES = "probe-run"  # the kind of session that holds answers to a reference's questions
 PICKS = 12  # how many of the newest reports are there to pick from
@@ -38,17 +45,16 @@ COPIES = {
     "4-bit": "4-bit copy", "8-bit": "8-bit copy", "8-bit-memory": "8-bit attention cache", "smaller-model": "Smaller model", "other-model": "Other model",
     "fine-tune": "Fine-tuned copy", "hidden-prompt": "Hidden prompt", "reasoning-on": "Reasoning switched on",
 }
-# What the mark of a method is a number of, and what that means.
+# What the mark of a note is a number of, and what that means.
 MARKS = {
-    "token-count": ("Questions that may differ", "How many questions the host may count differently before the answers are called different."),
+    "token-count": ("Questions that may differ", "How many questions the host may count differently and still be found the same."),
     "first-token": ("Times the largest honest distance", "How many times further from the reference than any honest run the answers may lie."),
-    "text-audit": ("Distance allowed", "How far from the reference the answers may lie. Honest runs usually lie about 1 apart."),
 }
 VERDICTS = {
-    "holds": ("Holds up", "It spares the real model and catches this attack.", ""),
-    "strict": ("Too strict", "It flags too many sessions of the real model.", "Move the mark to the right."),
-    "loose": ("Too loose", "It lets too many attacked sessions through.", "Move the mark to the left."),
-    "both": ("Too strict and too loose", "It flags the real model and still lets this attack through.", ""),
+    "holds": ("Holds up", "It finds the real model the same and this attack not the same.", ""),
+    "strict": ("Too strict", "It finds too many sessions of the real model not the same.", "Move the mark to the right."),
+    "loose": ("Too loose", "It finds too many attacked sessions the same.", "Move the mark to the left."),
+    "both": ("Too strict and too loose", "It finds the real model not the same and still finds this attack the same.", ""),
 }
 # What a host could try that sends proofs, and what that means.
 CHEATS = {"answer": ("Another answer is sent", "One letter of the answer is changed. The proof stays the same."),
@@ -65,7 +71,7 @@ MIDDLE, GAP, HEIGHT = 176, 22, 336
 STEPS = 160
 COUNTS = (0, 1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000)
 BESIDE = 4.5  # percent by which a count lies before its own mark, since what lies on the mark passes
-BENDS = {"first-token": 1.0, "text-audit": 3.0}  # up to about here the line is even, and further out it is drawn closer together
+BENDS = {"first-token": 1.0}  # up to about here the line is even, and further out it is drawn closer together
 
 
 # what can be attacked, and with what --------------------------------------------------------
@@ -86,8 +92,8 @@ class Target:
 
     @property
     def mark(self) -> float:
-        """The mark that is in use now."""
-        return self.mechanism.marks.get(self.method, DEFAULT_MARKS[self.method])
+        """The mark that is in use now. For the scale it is its line."""
+        return line_of(self.mechanism.marks) if self.method == SCALE else self.mechanism.marks.get(self.method, DEFAULT_MARKS[self.method])
 
 
 def targets(report: dict, library: Library) -> list[Target]:
@@ -142,15 +148,20 @@ def cheat(library: Library, mechanism: Mechanism, session: Session, how: str, be
     return verdict
 
 
-def length_of(home: Home, session: Session | None, report: dict) -> Counter | None:
-    """How many answers to each question were judged for a report, or nothing when that is not known.
+def length_of(library: Library, session: Session | None, report: dict, target: Target) -> dict | None:
+    """How many answers to each question a session like the one of a report holds, or nothing when that is not known.
 
-    A host that was asked for a verification left its answers in a run of their own. Of the
+    A host that was asked for a verification left its answers in a run of their own. A note read
+    what came. The scale stopped the asking as soon as it had enough, so what came says little
+    about how far it could have read, and a session is as long as a host is asked at most. Of the
     past sessions only one kind holds such answers, so the file of any other stays closed.
     """
     run, turns = (report.get("asked") or {}).get("run"), []
+    if run and target.method == SCALE:
+        info = library.info(target.reference)
+        return asking.wanted(info, library.questions_of(info), [SCALE], False, asking.SIZE) or None
     if run:
-        turns = asking.answers_of(home, run)
+        turns = asking.answers_of(library.home, run)
     elif session is not None and session.kind == PROBES and not session.error:
         turns = load_turns(session)
     return Counter(turn.question for turn in turns if turn.ok and turn.question) or None
@@ -297,6 +308,23 @@ def picture(line: Line, found: attack.Found, own: float, mark: float) -> dict:
     return {**lanes, "own": line.at(own), "mark": line.stop(line.stops.index(mark)), "middle": MIDDLE, "height": HEIGHT}
 
 
+def a_line(text: str) -> float:
+    """The line a form names. Text that is no number comes back as no number, and the library refuses that as it refuses a
+    line the scale does not have."""
+    try:
+        return float(text)
+    except ValueError:
+        return math.nan
+
+
+def lines(target: Target, found: attack.Found) -> dict:
+    """What each line makes of the sessions. The line in use is among them, also when it is none of the usual ones."""
+    used, usual = target.mark, DEFAULT_MARKS[SCALE]
+    rows = [{"line": f"{line:g}", "used": line == used, "usual": line == usual, "honest": attack.ends(found.honest, line),
+             "attacked": attack.ends(found.attacked, line)} for line in sorted({*attack.LINES, used})]
+    return {"rows": rows, "honest": len(found.honest), "attacked": len(found.attacked), "runs": found.runs, "own_line": used != usual}
+
+
 def result(target: Target, view: dict, at: int | None) -> dict:
     """The picture with the mark at one of the slider's stops, or at the mark in use when none was chosen."""
     found, method = view["found"], target.method
@@ -355,26 +383,34 @@ def add(app: FastAPI, studio: Studio) -> None:
         if not found and on_proof(loaded, now.library):
             return show_proof(request, now, loaded, run)
         if not found:
-            return studio.notice(request, "There is nothing to attack in this report", ["No mechanism with a mark measured anything in it."],
+            return studio.notice(request, "There is nothing to attack in this report", ["No mechanism with a line or a mark measured anything in it."],
                                  back=("/attack", "Attack"), place="attack")
+        return draw(request, now, loaded, found, run, at)
+
+    def draw(request: Request, now: Now, loaded: dict, found: list[Target], run: str, at: str = "", refused: str = ""):
+        """The page of one report. `refused` is what a form asked for that cannot be had, in a sentence."""
         job = studio.jobs.get(run) if run else None
-        if job is not None and ((job.kind, job.about) != ("attack", report) or job.view["on"] not in {target.key for target in found}):
+        if job is not None and ((job.kind, job.about) != ("attack", loaded["id"]) or job.view["on"] not in {target.key for target in found}):
             job = None
         models, altered = offers(now, found)
         view = job.view if job else {"on": found[-1].key, "how": "other" if models else "copy" if altered else "saved", "other": "", "copy": "",
                                      "share": SHARE}
-        context = {"state": "ready", "result": None, "trouble": "", "job": job}
         target = next(target for target in found if target.key == view["on"])
+        measured = view.get("found") or attack.Found()
+        context = {"state": "ready", "result": None, "table": None, "trouble": "", "job": job, "note": target.method != SCALE,
+                   "landed": len(measured.honest) + len(measured.attacked)}
         if job is not None:
-            measured = view.get("found") or attack.Found()
             context["state"] = "running" if job.busy else job.state
             if job.state == "failed":
                 context["trouble"] = words.shown(failure(job.error)[1])
-            elif measured.honest or measured.attacked:
+            elif target.method == SCALE:  # a line is picked once every session was read
+                context["table"] = None if job.busy else lines(target, measured)
+            elif context["landed"]:
                 context["result"] = result(target, view, None if job.busy else whole(at))
         return studio.page(
-            request, "attack.html", place="attack", title="Attack", picks=[], others=models, copies=altered, chosen=view, **context,
-            report=card(loaded), targets=[{"key": one.key, "name": one.part["name"]} for one in found], total=2 * attack.SESSIONS)
+            request, "attack.html", place="attack", title="Attack", status=400 if refused else 200, picks=[], others=models, copies=altered, chosen=view,
+            **context, refused=refused, report=card(loaded), targets=[{"key": one.key, "name": one.part["name"]} for one in found],
+            total=2 * attack.SESSIONS)
 
     def show_proof(request: Request, now: Now, report: dict, run: str):
         if now.workspace.session((report.get("session") or {}).get("id") or "") is None:
@@ -412,9 +448,9 @@ def add(app: FastAPI, studio: Studio) -> None:
         def work(job) -> attack.Found:
             judge = now.library.judge(now.library.info(target.reference), [target.method])
             answers = None if how == "saved" else answers_of(now, judge, how, key)
-            job.tell("Putting sessions together and measuring them")
-            measured = attack.run(judge, target.method, answers, share if how == "some" else 100, profile=length_of(studio.home, session, report),
-                                  stopped=job.stop.is_set, told=lambda found: job.tell(found=found))
+            job.tell("Putting sessions together and reading them")
+            measured = attack.run(judge, target.method, answers, share if how == "some" else 100, profile=length_of(now.library, session, report, target),
+                                  sessions=attack.SESSIONS, stopped=job.stop.is_set, told=lambda found: job.tell(found=found))
             job.tell(found=measured)
             return measured
 
@@ -438,11 +474,19 @@ def add(app: FastAPI, studio: Studio) -> None:
         job, at = studio.jobs.get(sent.get("run", "")), whole(sent.get("at", ""))
         target = next((one for one in found if job and one.key == job.view.get("on")), None)
         here = f"/attack?report={report['id']}"
-        if target is None or job.about != report["id"] or job.state != "done" or at is None:
+        if target is None or job.about != report["id"] or job.state != "done" or (at is None and target.method != SCALE):
             return RedirectResponse(here, status_code=303)
         here += f"&run={job.id}"
         if sent.get("do") == "usual":
             now.library.set_mark(target.mechanism.id, target.method, None)
+            return RedirectResponse(here, status_code=303)
+        if target.method == SCALE and sent.get("do") == "save":
+            line = a_line(sent.get("line", ""))
+            try:
+                now.library.set_mark(target.mechanism.id, SCALE, None if line == DEFAULT_MARKS[SCALE] else line)
+            except NotALine as refused:  # the library says in a sentence which lines the scale has
+                return draw(request, now, report, found, job.id, refused=str(refused))
+        if target.method == SCALE:
             return RedirectResponse(here, status_code=303)
         if sent.get("do") == "save":
             stops = result(target, job.view, at)["stops"]

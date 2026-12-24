@@ -2,16 +2,25 @@
 {% block styles %}<link rel="stylesheet" data-page href="/static/attack.css?v={{ version }}">
 <script src="/static/attack.js?v={{ version }}" defer></script>{% endblock %}
 
+{# Where the honest sessions come from. `picked` says how the ones after the whole runs were made. #}
+{% macro whence(runs, picked) %}{{ ui.info(("These sessions come from " ~ words.plural(runs, "honest run") ~ ", first whole, then " ~ picked ~ ". None is held against itself. So few runs cannot show all that changes over time.") if runs else "No honest run could be used for these sessions, so they are parts of the reference itself, each held against the rest of it. All of it was answered at the same time, so they show nothing of what changes over time.") }}{% endmacro %}
+
+{# A note. Its sessions on one line, with the mark across it. #}
 {% macro sheet(r, busy) %}
 <svg class="field" role="img" aria-label="Each dot is one session on a line from close to the real model to far from it. {{ r.honest }} honest sessions lie above the line and {{ r.attacked }} attacked ones below it. The mark crosses it{% if not busy %}, with {{ r.flagged }} honest and {{ r.attacked - r.through }} attacked sessions past it{% endif %}." width="100%" height="{{ r.picture.height }}">
   <line class="base-line" x1="1%" x2="99%" y1="{{ r.picture.middle }}" y2="{{ r.picture.middle }}"/>
   <line class="mark-line" x1="{{ r.picture.mark }}%" x2="{{ r.picture.mark }}%" y1="4" y2="{{ r.picture.height - 4 }}"/>
-  <text class="side-word" data-moves x="{{ r.picture.mark }}%" dx="-9" y="16" text-anchor="end">Passes</text>
-  <text class="side-word" data-moves x="{{ r.picture.mark }}%" dx="9" y="16">Flagged</text>
+  <text class="side-word" data-moves x="{{ r.picture.mark }}%" dx="-9" y="16" text-anchor="end">{{ words.OUTCOMES.same }}</text>
+  <text class="side-word" data-moves x="{{ r.picture.mark }}%" dx="9" y="16">{{ words.OUTCOMES.other }}</text>
   <g>{% for lane in ("honest", "attacked") %}{% for dot in r.picture[lane] %}<circle class="spot" data-key="{{ lane }}{{ loop.index }}" data-lane="{{ lane }}" data-value="{{ dot.value }}"{% if dot.wrong %} data-wrong{% endif %} cx="{{ dot.x }}%" cy="{{ dot.y }}" r="4"/>{% endfor %}{% endfor %}</g>
   <circle class="session-dot" cx="{{ r.picture.own }}%" cy="{{ r.picture.middle }}" r="7"/>
   <text class="session-word" x="{{ r.picture.own }}%" y="{{ r.picture.middle + 5 }}" dx="{{ -13 if r.picture.own > 60 else 13 }}"{% if r.picture.own > 60 %} text-anchor="end"{% endif %}>This session</text>
 </svg>
+{% endmacro %}
+
+{# The scale. How the sessions of one kind end at one line. #}
+{% macro ended(ends, side) %}
+{% for kind in ("match", "differs", "unclear") %}<td class="number" data-side="{{ side }}" data-ends="{{ kind }}">{{ ends[kind] }}</td>{% endfor %}<td class="number" data-side="{{ side }}" data-ends="answers" data-most="{{ ends.most }}">{{ ends.usual }} <span class="cell-sub">{{ ends.most }} at most</span></td>
 {% endmacro %}
 
 {% macro attack_choice(value, title, text, disabled=false) %}{{ ui.choice("how", value, title, text, checked=chosen.how == value, disabled=disabled) }}{% endmacro %}
@@ -63,14 +72,36 @@
     {% if state == "failed" %}
       <div class="trouble" role="alert"><p><strong>The attack could not run.</strong></p><p>{{ trouble }}</p></div>
     {% elif state == "ready" %}
-      <div class="empty"><h2>Run an attack</h2><p>You will see where the mark lies between the real model and the attack.</p></div>
+      <div class="empty"><h2>Run an attack</h2><p>You will see what the mechanism makes of the real model and of the attack.</p></div>
     {% else %}
       <h2>{{ chosen.name }}. <span class="soft">{{ chosen.said }}.</span></h2>
-      <ul class="legend"><li data-lane="honest">Real model {{ ui.info(("These sessions come from " ~ words.plural(result.runs, "honest run") ~ ", first whole, then in random halves. None is held against itself. So few runs cannot show all that changes over time.") if result and result.runs else "The reference holds no honest run, so these are parts of its own answers." if result else "Sessions of answers that are known to come from the real model.") }}</li><li data-lane="attacked">Attacked</li><li data-lane="own">This session</li></ul>
+      {% if note %}
+      <p class="small soft">What a host reports about itself decides nothing, so this mark changes no outcome.</p>
+      <ul class="legend"><li data-lane="honest">Real model {% if result %}{{ whence(result.runs, "in random halves") }}{% else %}{{ ui.info("Sessions of answers that are known to come from the real model.") }}{% endif %}</li><li data-lane="attacked">Attacked</li><li data-lane="own">This session</li></ul>
       {% if result %}{{ sheet(result, state == "running") }}{% endif %}
+      {% endif %}
       {% if state == "running" %}
-      {% set landed = (result.honest + result.attacked) if result else 0 %}
-      <div class="working" role="status"><p><strong>{{ job.said or "Loading the reference" }}</strong><span>{{ landed }} of {{ total }}</span></p>{{ ui.progress(landed, total, "Sessions measured") }}</div>
+      <div class="working" role="status"><p><strong>{{ job.said or "Loading the reference" }}</strong><span>{{ landed }} of {{ total }}</span></p>{{ ui.progress(landed, total, "Sessions read") }}</div>
+      {% elif table %}
+      <form method="post" action="/attack" class="mark-form">
+        <input type="hidden" name="report" value="{{ report.id }}"><input type="hidden" name="run" value="{{ job.id }}">
+        <div class="table-wrap"><table class="by-line">
+          <thead>
+            <tr><th scope="col" rowspan="2">Line {{ ui.info("How far the pointer has to move, either way, before a reading stops.") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.honest, "honest session") }} {{ whence(table.runs, "as random picks of their answers") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.attacked, "attacked session") }}</th></tr>
+            <tr>{% for side in ("honest", "attacked") %}<th scope="col" class="number">{{ words.OUTCOMES.match }}</th><th scope="col" class="number">{{ words.OUTCOMES.differs }}</th><th scope="col" class="number">{{ words.OUTCOMES.unclear }}</th><th scope="col" class="number">Answers {{ ui.info("How many answers half of the readings needed at most, and how many the longest one took.") }}</th>{% endfor %}</tr>
+          </thead>
+          <tbody>
+            {% for row in table.rows %}
+            <tr data-key="line-{{ row.line }}" data-line="{{ row.line }}"{% if row.used %} aria-current="true"{% endif %}><th scope="row"><label><input type="radio" name="line" value="{{ row.line }}"{% if row.used %} checked{% endif %}> {{ row.line }} points</label>{% if row.used %}<span class="tag">In use</span>{% elif row.usual %}<span class="soft small">Usual</span>{% endif %}</th>{{ ended(row.honest, "honest") }}{{ ended(row.attacked, "attacked") }}</tr>
+            {% endfor %}
+          </tbody>
+        </table></div>
+        <div class="mark-acts">
+          <button class="button main" type="submit" name="do" value="save">Use this line</button>
+          {% if table.own_line %}<button class="button" type="submit" name="do" value="usual">Back to the usual line</button>{% endif %}
+          {% if refused %}<div class="trouble" role="alert"><p>{{ refused }}</p></div>{% endif %}
+        </div>
+      </form>
       {% elif result %}
       <form method="post" action="/attack" class="mark-form">
         <input type="hidden" name="report" value="{{ report.id }}"><input type="hidden" name="run" value="{{ job.id }}">
@@ -78,12 +109,12 @@
         <p class="slider-ends small soft"><span>Stricter</span><span>Drag to move the mark</span><span>Looser</span></p>
         <p class="mark-now">{{ result.unit[0] }} {{ ui.info(result.unit[1]) }} <strong data-mark-now>{{ result.mark }}</strong> <span class="soft" data-usual="{{ result.usual_at }}"{% if result.at == result.usual_at %} hidden{% endif %}>{% if result.stops|length > 1 %}Usually {{ result.usual }}{% endif %}</span></p>
         <div class="tiles two">
-          <p class="tile" data-tile="honest"{% if result.flagged * 100 > result.allowed * result.honest %} data-outcome="differs"{% else %} data-outcome="match"{% endif %}><span class="tile-number"><span data-count="honest">{{ result.flagged }}</span></span><span class="tile-name">of {{ result.honest }} honest sessions would be flagged</span></p>
-          <p class="tile" data-tile="attacked"{% if result.through * 100 > result.allowed * result.attacked %} data-outcome="differs"{% else %} data-outcome="match"{% endif %}><span class="tile-number"><span data-count="attacked">{{ result.through }}</span></span><span class="tile-name">of {{ result.attacked }} attacked sessions would get through</span></p>
+          <p class="tile" data-tile="honest" data-outcome="{{ "differs" if result.flagged * 100 > result.allowed * result.honest else "match" }}"><span class="tile-number"><span data-count="honest">{{ result.flagged }}</span></span><span class="tile-name">of {{ result.honest }} honest sessions would be found not the same</span></p>
+          <p class="tile" data-tile="attacked" data-outcome="{{ "differs" if result.through * 100 > result.allowed * result.attacked else "match" }}"><span class="tile-number"><span data-count="attacked">{{ result.through }}</span></span><span class="tile-name">of {{ result.attacked }} attacked sessions would be found the same</span></p>
         </div>
         <div class="verdicts" role="status">
           {% for v in result.verdicts %}
-          <div class="verdict" data-verdict="{{ v.name }}"{% if v.name != result.verdict %} hidden{% endif %}><strong>{{ v.title }}</strong> {{ ui.info("A mark holds up when at most " ~ result.allowed ~ " of 100 honest sessions are flagged and at most " ~ result.allowed ~ " of 100 attacked ones get through.") }} <span>{{ v.text }}</span></div>
+          <div class="verdict" data-verdict="{{ v.name }}"{% if v.name != result.verdict %} hidden{% endif %}><strong>{{ v.title }}</strong> {{ ui.info("A mark holds up when at most " ~ result.allowed ~ " of 100 honest sessions are found not the same and at most " ~ result.allowed ~ " of 100 attacked ones the same.") }} <span>{{ v.text }}</span></div>
           {% endfor %}
           {% if result.hopeless %}<p>No mark brings both counts down to {{ result.allowed }}. Another mechanism may see this attack better.</p>{% endif %}
         </div>
