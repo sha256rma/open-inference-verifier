@@ -13,6 +13,7 @@ from oiv.sessions.proofs import NotVerified, discover, load, verify
 
 # Holds a proof to be good when it is the answer written backwards, which is all a test needs. It refuses a proof that is
 # about other weights than the trusted ones, says whose values it used, and names toys as weak once they are allowed.
+# With a file `lax` in the folder it accepts a proof that is not good all the same, and ends as that file says.
 VERIFIER = """#!{python}
 import json, sys, time
 from pathlib import Path
@@ -39,6 +40,9 @@ if good and named and trusted and trusted.get("weights", named) != named:
     sys.exit(3)
 if good and (folder / "few").exists():
     print(json.dumps({{"verified": None, "found": "consistent", "reason": "consistent, too few to judge", **about}}))
+    sys.exit(3)
+if not good and (folder / "lax").exists():
+    print(json.dumps({{"verified": None, "found": (folder / "lax").read_text().strip(), "reason": "the proof is accepted, the answer did not pass", **about}}))
     sys.exit(3)
 print(json.dumps({{"verified": good, "reason": "the proof holds" if good else "the proof does not hold", **about}}))
 sys.exit(0 if good else 2)
@@ -154,7 +158,7 @@ def test_what_the_owner_trusts_goes_to_the_verifier_in_a_file_of_its_own(world):
     name, path = json.loads((session.path / "called").read_text())
     assert name == "--trusted" and not Path(path).exists() and session.path not in Path(path).parents, "the file is gone again and never lay in the host's folder"
     other = verify(world / "bin" / "verify", load(session), trusted={"weights": "aa00aa"})
-    assert (other.found, other.holds, other.taken, other.reason) == (proofs.OTHER, False, False, "the proof is about other weights")
+    assert (other.found, other.holds, other.reason) == (proofs.OTHER, False, "the proof is about other weights")
 
 
 def test_toys_are_allowed_only_when_the_owner_says_so(world):
@@ -169,7 +173,16 @@ def test_an_answer_that_is_consistent_and_no_more_is_a_result_of_its_own(world):
     (session,) = discover(source(world))
     (session.path / "few").touch()
     verdict = verify(world / "bin" / "verify", load(session))
-    assert (verdict.found, verdict.holds, verdict.taken) == (proofs.CONSISTENT, False, True) and verdict.reason == "consistent, too few to judge"
+    assert (verdict.found, verdict.holds) == (proofs.CONSISTENT, False) and verdict.reason == "consistent, too few to judge"
+
+
+@pytest.mark.parametrize("word", [proofs.NOT_PASSED, proofs.ALARM])
+def test_a_proof_that_is_accepted_with_an_answer_that_did_not_pass_is_a_result_of_its_own(world, word):
+    (session,) = discover(source(world))
+    (session.path / "lax").write_text(word)
+    verdict = verify(world / "bin" / "verify", load(session), answer="A ripe plum")
+    assert (verdict.found, verdict.holds, verdict.reason) == (word, False, "the proof is accepted, the answer did not pass")
+    assert verify(world / "bin" / "verify", load(session)).holds, "an answer the proof is about passes as before"
 
 
 @pytest.mark.parametrize("said, why", [

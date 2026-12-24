@@ -92,11 +92,6 @@ class Verdict:
     def holds(self) -> bool:
         return self.found == HOLDS
 
-    @property
-    def taken(self) -> bool:
-        """True when the verifier took what it was given for good, in full or as far as one answer goes."""
-        return self.found in (HOLDS, CONSISTENT)
-
 
 def _file(folder: Path, about: dict, name: str) -> Path:
     path = (folder / str(about.get(name) or "")).resolve()
