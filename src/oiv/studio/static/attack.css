@@ -1,4 +1,4 @@
-/* Attack. The choices on the left, and beside them the sessions on one line with the mark between them. */
+/* Attack. The choices on the left, and beside them what the mechanism makes of the sessions. */
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
 .pick { display: grid; align-content: start; gap: 3px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); text-decoration: none; }
 .pick:hover { background: var(--card-over); border-color: color-mix(in srgb, var(--violet) 55%, var(--line)); }
@@ -18,7 +18,13 @@
 .choose:not(:has(input[value="some"]:checked)) .for-share,
 .choose:not(:has(input[value="copy"]:checked)) .for-copies { display: none; }
 
-/* the picture */
+/* The scale. One row for each line, with the line in use marked. */
+.lines th[scope="colgroup"] { text-align: center; }
+.lines label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.lines tr[aria-current] { background: var(--violet-wash); }
+.mark-form .trouble { margin-bottom: 14px; }
+
+/* A note. The picture */
 .shown { min-height: 420px; }
 .shown > .empty { padding-top: 130px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 4px 0 8px; font-size: 14px; }
@@ -48,6 +54,8 @@ input.mark-slider { width: calc(82% + 20px); margin: 2px 0 0 calc(9% - 10px); cu
 .mark-now { margin: 10px 0 16px; text-align: center; }
 .mark-now strong { margin: 0 10px 0 4px; font-variant-numeric: tabular-nums; }
 .tiles.two { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-bottom: 14px; }
+.tile[data-tile] .tile-number { color: var(--good); }
+.tile[data-tile][data-wrong] .tile-number { color: var(--bad); }
 .verdict > strong { font-size: 19px; color: var(--bad); }
 .verdict[data-verdict="holds"] > strong { color: var(--good); }
 .verdict > span:last-child { margin-left: 8px; }
