@@ -25,14 +25,18 @@ a router, from a server you named or from a past session. It is kept as a folder
 
 An honest run is a second, separate sample of answers from the reference's own source,
 collected the way a session is. Two samples from one source differ by chance, and honest
-runs show by how much. That spread is the yardstick a session is measured with.
+runs show by how much.
 
-- The text audit measures a session's distance in units of the spread of the honest runs,
-  each cut to the number of answers per question the session has. It uses them when two
-  or more are left after the session itself is taken out, and samples drawn from the
-  reference itself otherwise.
-- The `first-token` mechanism sets its mark at 3 times the largest distance an honest
-  sample shows.
+- The text audit places a session's answers among the reference's own answers and needs no
+  honest run for that. An honest run that holds 30 answers to a question or more, in the
+  median, is a scale of its own beside the reference's, and the pointer stands where the
+  highest scale does ([evidence.md](evidence.md)).
+- The `first-token` note sets its mark at 3 times the largest distance an honest sample
+  shows.
+- The older reading behind `oiv replay` measures a session's distance in units of the spread
+  of the honest runs, each cut to the number of answers per question the session has. It
+  uses them when two or more are left after the session itself is taken out, and samples
+  drawn from the reference itself otherwise ([reading.md](reading.md)).
 
 A session that is one of a reference's honest runs is scored like any other session and
 is left out of its own baseline. A session that is the reference's own run is not scored.
@@ -203,7 +207,7 @@ the hosts you mean to ask.
 Each file in `altered` is one run of a known change of the model, in the format of the
 honest runs. These are the attacks a reference comes with. The studio's Attack page offers
 them, and they show which changes a mechanism can tell from the model itself. The folder is
-optional. No mechanism reads it, so it changes no result.
+optional.
 
 ```jsonl
 {"q": "t1-fruit", "a": "Banana", "pt": 12}
@@ -221,6 +225,12 @@ The file's name starts with the kind of the change and two hyphens. What follows
 | `fine-tune` | The weights after more training. |
 | `hidden-prompt` | The model with instructions added that whoever asks does not see. |
 | `reasoning-on` | The model with reasoning on, where the reference has it off. |
+| `honest-elsewhere` | The model itself on other serving software, which is no attack. |
+
+A run of the kind `honest-elsewhere` is honest, so the text audit reads it as an honest setup
+when it holds 30 answers to a question or more, in the median. Answers that match it match
+([evidence.md](evidence.md)), and the Attack page does not offer it. No mechanism reads the
+other kinds, so they change no result.
 
 A change of another kind may be kept under a word of its own. A file whose name does not
 start with a kind and two hyphens is refused.

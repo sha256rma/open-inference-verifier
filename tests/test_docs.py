@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from helpers import WIDE, Source as Sampler, make_reference, turns, wide_reference
-from oiv import ask, asking, cli, config as settings, evidence, fetch, gate, home, library, pipeline, reports, verify, verifying
+from oiv import ask, asking, attack, cli, config as settings, evidence, fetch, gate, home, library, pipeline, reports, verify, verifying
 from oiv.config import DEFAULT_PORT, Config, Source, load_config
 from oiv.evidence import Evidence, Rule
 from oiv.mechanisms import first_token, samples, text_audit, token_count
@@ -731,6 +731,19 @@ def test_the_docs_say_a_run_is_known_by_its_answers_and_not_by_its_file():
         text = " ".join(doc(name).split())
         assert "session's own file" not in text and "session's file is" not in text, name
         assert "session whose file is" not in text, name
+
+
+def test_the_reference_spec_says_what_the_scale_does_with_honest_runs_and_with_honest_setups_elsewhere():
+    runs = " ".join(part(doc("spec/reference.md"), "Honest runs").split())
+    assert "yardstick a session is measured with" not in runs, "the scale places answers among the reference's own, and no spread is its unit"
+    assert f"{evidence.SETUP_LEAST} answers to a question or more, in the median" in runs and "a scale of its own" in runs
+    assert "`oiv replay`" in runs, "the spread of the honest runs is the unit of the older reading only"
+    whole = " ".join(doc("spec/reference.md").split())
+    assert "No mechanism reads it" not in whole
+    assert f"| `{evidence.ELSEWHERE}` |" in doc("spec/reference.md") and "reads it as an honest setup" in whole
+    assert "the Attack page does not offer it" in whole
+    brought = SimpleNamespace(altered=[SimpleNamespace(name=f"{evidence.ELSEWHERE}--other-software", answers=[]), SimpleNamespace(name="4-bit--small.copy", answers=[])])
+    assert [name for name, _ in attack.copies(brought)] == ["4-bit--small.copy"]
 
 
 def test_the_readme_privacy_lines_name_everything_the_program_writes():
