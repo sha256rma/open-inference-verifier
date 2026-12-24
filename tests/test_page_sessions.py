@@ -10,9 +10,8 @@ from urllib.parse import urljoin
 
 import pytest
 
-from conftest import AUDIT_RULES, DECOY_SECRETS, PLAIN_SECRETS, build_audit_world, line, press, write_jsonl
+from conftest import DECOY_SECRETS, PLAIN_SECRETS, build_audit_world, line, press, write_jsonl
 from helpers import Maker, turns
-from oiv.pipeline import replay_session
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Turn
 from oiv.store import CacheError
@@ -32,7 +31,7 @@ def studio(tmp_path_factory):
 @pytest.fixture(scope="module")
 def pressed(tmp_path_factory):
     """A studio in which three sessions were verified. The addresses the button led to are kept beside it."""
-    client = start(build_audit_world(tmp_path_factory.mktemp("pressed")))
+    client = start(build_audit_world(tmp_path_factory.mktemp("pressed"), wide=True))
     led = {route: press(client, session_id(client, "audit1", route)).headers["location"] for route in ("fp8_other2", "wl_node_same1", "wl_node_same0")}
     return client, led
 
@@ -40,6 +39,12 @@ def pressed(tmp_path_factory):
 @pytest.fixture
 def own(tmp_path):
     return start(build_audit_world(tmp_path / "world"))
+
+
+@pytest.fixture
+def wide(tmp_path):
+    """A studio of a test's own in which the evidence can reach a line."""
+    return start(build_audit_world(tmp_path / "world", wide=True))
 
 
 def plain_session(root, name, per_question=8, **changes):
@@ -305,9 +310,40 @@ def test_a_press_ends_in_one_plain_result(pressed):
     said = words(text)
     assert said.count("These answers do not look like Maker's service.") == 1 and "This does not say why." in said
     assert re.search(r'class="result" data-outcome="differs"', text)
-    assert "off on 5 of 5 questions" in said and "Open the report" in said and "Attack this result" in said
+    assert re.search(r"off on (\d+) of \1 questions", said) and "Open the report" in said and "Attack this result" in said
     said = words(part(page(client, led["wl_node_same1"]), "Verification"))
-    assert "These answers look like Maker's service." in said and "The count is right on all 5 questions." in said
+    assert "These answers look like Maker's service." in said and re.search(r"The count is right on all \d+ questions\.", said)
+
+
+def test_a_result_says_how_few_answers_it_took(pressed):
+    client, led = pressed
+    took = {route: int(re.search(r"Enough after (\d+) of 44[02] answers\.", verification(client, led[route]))[1]) for route in led}
+    assert took["fp8_other2"] < 20 and took["wl_node_same1"] < 200 and took["wl_node_same0"] < 200
+    report = client.app.state.studio.reports.last_for(session_id(client, "audit1", "fp8_other2"))
+    assert report["answers"] == took["fp8_other2"] and report["total"] == 440
+
+
+def test_the_scale_shows_the_way_the_pointer_took(pressed):
+    client, led = pressed
+    text = part(page(client, led["fp8_other2"]), "Verification")
+    (trail,) = re.findall(r'<svg class="scale" [^>]*data-trail="([^"]*)"', text)
+    report = client.app.state.studio.reports.last_for(session_id(client, "audit1", "fp8_other2"))
+    assert len(trail.split()) == report["answers"] and float(trail.split()[-1]) <= -20
+    said = re.search(r'<svg class="scale" [^>]*aria-label="([^"]*)"', text)[1]
+    assert re.fullmatch(r"The pointer stands at \u2212\d+\.\d points after \d+ answers\. The lines are at \+20 and \u221220 points\.", html.unescape(said))
+    assert "Matches +20" in words(text) and "Differs \u221220" in words(text)
+    same = part(page(client, led["wl_node_same1"]), "Verification")
+    assert float(re.search(r'data-trail="([^"]*)"', same)[1].split()[-1]) >= 20 and 'data-side="up"' in same and 'data-side="down"' in text
+
+
+def test_what_decides_comes_first_and_a_note_wears_no_mark_of_an_outcome(pressed):
+    client, led = pressed
+    text = part(page(client, led["fp8_other2"]), "Verification")
+    names = re.findall(r'<li class="mechanism[^"]*" data-key="([^"]+)"', text)
+    assert names == ["text-audit", "token-count", "first-token"]
+    marks = re.findall(r'class="(outcome|noted)[^"]*" data-(?:outcome|found)="([^"]+)"', text)
+    assert marks == [("outcome", "differs"), ("outcome", "differs"), ("noted", "other"), ("noted", "not-enough")]
+    assert "Not the same" in words(text)
 
 
 def test_the_result_belongs_to_the_address(pressed):
@@ -321,24 +357,14 @@ def test_the_result_belongs_to_the_address(pressed):
     assert "Verify inference" in words(part(page(client, address.split("?")[0] + "?run=zzz"), "Verification"))
 
 
-def test_a_result_measures_what_the_replay_command_measures(pressed):
-    client, led = pressed
-    workspace, library = client.app.state.studio.workspace, client.app.state.studio.library
-    for route in led:
-        session = workspace.session(session_id(client, "audit1", route))
-        reference = library.reference_for(session)
-        replayed = replay_session(str(workspace.config_path), session, reference.id, reference.fingerprint, AUDIT_RULES)
-        last = {f["mechanism"]: (f["outcome"], pytest.approx(f["value"]), pytest.approx(f["mark"])) for f in replayed["firings"]}
-        (report,) = [r for r in client.app.state.studio.reports.all() if r["session"]["id"] == session.id]
-        assert {part["method"]: (part["outcome"], part["value"], part["mark"]) for part in report["mechanisms"]} == last, route
-
-
-def test_one_answer_to_each_question_is_enough_for_one_mechanism_and_the_others_say_what_they_lack(own, tmp_path):
+def test_a_session_with_few_answers_is_told_that_they_ran_out(own, tmp_path):
     plain_session(tmp_path / "world", "short", per_question=1)
     page(own, "/")  # the next page finds the new file
-    said = verification(own, press(own, session_id(own, "late", "fp8_short")).headers["location"])
-    assert "These answers look like Maker's service." in said and "The count is right on all 5 questions." in said
-    assert "It needs two answers to the same question, both with token probabilities." in said and "It needs at least two answers to the same question." in said
+    text = part(page(own, press(own, session_id(own, "late", "fp8_short")).headers["location"]), "Verification")
+    said = words(text)
+    assert re.search(r'class="result" data-outcome="unclear"', text) and "Can\u2019t tell" in said
+    assert said.count("The answers ran out before the evidence was enough.") == 2 and "Read all 5 answers." in said
+    assert re.search(r"The pointer stood at [+\u2212]?\d+\.\d points after 5 answers\.", said) and "The count is right on all 5 questions." in said
 
 
 def test_only_the_picked_mechanisms_run(own):
@@ -349,7 +375,8 @@ def test_only_the_picked_mechanisms_run(own):
     assert nothing.status_code == 303 and nothing.headers["location"] == f"/sessions/{chosen}"
 
 
-def test_a_report_is_kept_for_every_press(own):
+def test_a_report_is_kept_for_every_press(wide):
+    own = wide
     chosen = session_id(own, "audit1", "fp8_other2")
     press(own, chosen)
     press(own, chosen)
@@ -380,8 +407,9 @@ def test_a_press_where_there_is_nothing_to_verify_starts_nothing(own):
     assert press(own, "nope").status_code == 404 and own.get(f"/sessions/{some}/verify").status_code == 405
 
 
-def test_a_press_goes_on_with_the_files_it_began_with(own, monkeypatch):
+def test_a_press_goes_on_with_the_files_it_began_with(wide, monkeypatch):
     """The thread that reads the files again can swap the sessions right after a press first looks at them."""
+    own = wide
     some, shared, reads = session_id(own, "audit1", "fp8_other2"), own.app.state.studio, []
     workspace = shared.workspace
 
@@ -418,7 +446,7 @@ def held(tmp_path, monkeypatch):
         return verify(library, reports, subject, choices, turns, job, **more)
 
     monkeypatch.setattr("oiv.studio.pages.sessions.verify", waiting)
-    client = start(build_audit_world(tmp_path / "world"), background=True)
+    client = start(build_audit_world(tmp_path / "world", wide=True), background=True)
     until(lambda: client.app.state.studio.state == "ready")
     yield client, let, began
     let.set()
@@ -431,7 +459,7 @@ def test_a_press_answers_at_once_and_its_page_asks_again_until_the_result_is_the
     led = press(client, some).headers["location"]
     until(lambda: began == [some])
     text = part(page(client, led), "Verification")
-    assert "data-live" in text and 'role="progressbar"' in text and "Verify inference" not in words(text) and "data-outcome" not in text
+    assert "data-live" in text and 'class="working" role="status"' in text and "Verify inference" not in words(text) and "data-outcome" not in text
     assert "data-live" not in page(client, f"/sessions/{some}") and "data-live" not in page(client, "/")
     let.set()
     until(lambda: not client.app.state.studio.jobs.busy())
@@ -477,16 +505,18 @@ def test_the_work_shows_while_it_goes_on(own):
     heard = []
 
     def slow(job):
-        job.tell("Comparing the answers", stage="judging", answers=12, total=40, found={"text-audit": [
-            {"name": "Text audit", "method": "text-audit", "outcome": "match", "value": 1.0, "mark": 2.772, "detail": {}, "why": ""}]})
+        way = [0.3 * step for step in range(1, 13)]
+        job.tell("Reading the answers", stage="judging", answers=12, total=40, found={"text-audit": [
+            {"name": "Text audit", "method": "text-audit", "outcome": "not-enough", "value": way[-1], "mark": 20.0, "answers": 12,
+             "detail": {"trail": way}, "why": "The answers ran out before the evidence was enough."}]})
         heard.append(page(own, f"/sessions/{chosen}?run={job.id}"))
         return "nothing"
 
     studio.jobs.start("verify", chosen, slow, chosen={"text-audit"})
     text = part(heard[0], "Verification")
-    assert "data-live" in text and "Comparing the answers 12 of 40" in words(text) and "Distance 1.00. Honest answers stay under 2.77." in words(text)
-    assert "Verify inference" not in words(text) and "Matches" not in words(text), "no outcome is told before the end"
-    assert "of 8" in words(part(heard[0], "Session")), "the questions fill as their answers are read"
+    assert "data-live" in text and "Reading the answers 12 of up to 40" in words(text)
+    assert len(re.search(r'<svg class="scale running" [^>]*data-trail="([^"]*)"', text)[1].split()) == 12 and "+3.6" in words(text)
+    assert "Verify inference" not in words(text) and "data-outcome" not in text, "no outcome is told before the end"
 
 
 def test_a_failure_is_said_and_the_button_comes_back(own, monkeypatch):
@@ -501,7 +531,8 @@ def test_a_failure_is_said_and_the_button_comes_back(own, monkeypatch):
     (CacheError("The cache /made/up/oiv.sqlite could not be used (database or disk is full)."), "The cache could not be used.", "disk is full"),
     (RuntimeError(f"refused {DECOY_SECRETS[2]}"), "The verification stopped.", "refused [redacted]"),
 ])
-def test_what_stopped_a_verification_is_told_without_secrets_and_a_new_press_works(own, monkeypatch, error, happened, detail):
+def test_what_stopped_a_verification_is_told_without_secrets_and_a_new_press_works(wide, monkeypatch, error, happened, detail):
+    own = wide
     some = session_id(own, "audit1", "fp8_other2")
 
     def broken(*_, **__):
@@ -565,7 +596,7 @@ def test_a_changed_question_file_shows_in_an_open_session_on_its_next_page(own, 
 @pytest.mark.parametrize("prompt", ["", "  \n "])
 def test_a_question_without_words_still_has_a_line(prompt):
     turn = Turn(index=0, ts=None, question=None, test="t1", prompt=prompt, settings={}, answer="Fig", ok=True, status=200)
-    assert groups({}, [turn], 0)[0]["questions"][0]["text"] == "A question without a name"
+    assert groups({}, [turn])[0]["questions"][0]["text"] == "A question without a name"
 
 
 def test_questions_that_open_with_the_same_words_are_told_apart_on_their_lines(own, tmp_path):
@@ -617,8 +648,8 @@ def test_a_question_opens_whatever_its_id_is_and_no_address_shows_a_secret(tmp_p
 def test_the_text_of_a_question_is_read_once_and_not_once_for_each_answer(monkeypatch):
     asked, seen = turns(Maker().answers(200, seed=5)), []
     monkeypatch.setattr("oiv.studio.pages.sessions.words.shown", lambda value, name=None: seen.append(value) or str(value))
-    (group,) = groups({}, [dataclasses.replace(turn, test="t1") for turn in asked], judged=300)
-    assert [q["answers"] for q in group["questions"]] == [200] * 5 and sum(q["judged"] for q in group["questions"]) == 300
+    (group,) = groups({}, [dataclasses.replace(turn, test="t1") for turn in asked])
+    assert [q["answers"] for q in group["questions"]] == [200] * 5
     assert len(seen) < 20
 
 
@@ -708,7 +739,7 @@ def test_no_page_and_no_report_shows_a_secret(studio, pressed):
 
 
 def test_names_from_the_config_are_masked_too_and_one_source_can_still_be_shown(tmp_path):
-    root = build_audit_world(tmp_path / "world")
+    root = build_audit_world(tmp_path / "world", wide=True)
     config = root / "config.toml"
     text = config.read_text(encoding="utf-8").replace('hub = "Hub"', f'hub = "Hub {DECOY_SECRETS[0]}"').replace('name = "direct"', f'name = "direct {DECOY_SECRETS[2]}"')
     config.write_text(text.replace('label = "', f'label = "{DECOY_SECRETS[1]} '), encoding="utf-8")

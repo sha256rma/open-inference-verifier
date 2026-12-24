@@ -159,11 +159,38 @@
   }
 
   function light() {
-    var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    var now = document.documentElement.dataset.theme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    var next = now === "light" ? "dark" : "light";
     cookie("oiv-theme", next);
     go(window.location.href, "again");
     document.documentElement.dataset.theme = next;
   }
+
+  // The scale says where its pointer stood after the answer under the cursor.
+  function read(event) {
+    var scale = event.target.closest && event.target.closest("[data-scale]");
+    each(document.querySelectorAll("[data-scale][data-reading]"), function (other) { if (other !== scale) { rest(other); } });
+    if (!scale || !scale.dataset.trail) { return; }
+    var trail = scale.dataset.trail.split(" "), box = scale.getBoundingClientRect(), wide = scale.viewBox.baseVal.width;
+    var left = Number(scale.dataset.left), step = Number(scale.dataset.step);
+    var count = Math.min(trail.length, Math.max(1, Math.round(((event.clientX - box.left) * wide / box.width - left) / step)));
+    var at = left + count * step, value = Number(trail[count - 1]), cross = scale.querySelector(".scale-cross"), said = scale.querySelector(".scale-read");
+    cross.setAttribute("x1", at); cross.setAttribute("x2", at); cross.setAttribute("visibility", "visible");
+    said.textContent = "Answer " + count + ", " + (value > 0 ? "+" : value < 0 ? "\u2212" : "") + Math.abs(value).toFixed(1);
+    said.setAttribute("visibility", "visible");
+    scale.querySelector(".scale-count").setAttribute("visibility", "hidden");
+    scale.setAttribute("data-reading", "");
+  }
+
+  function rest(scale) {
+    scale.querySelector(".scale-cross").setAttribute("visibility", "hidden");
+    scale.querySelector(".scale-read").setAttribute("visibility", "hidden");
+    scale.querySelector(".scale-count").setAttribute("visibility", "visible");
+    scale.removeAttribute("data-reading");
+  }
+
+  document.addEventListener("pointermove", read);
+  document.addEventListener("pointerdown", read);
 
   // A part that is filled in when it is opened for the first time.
   document.addEventListener("toggle", function (event) {

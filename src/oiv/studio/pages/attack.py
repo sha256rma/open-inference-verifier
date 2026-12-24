@@ -106,13 +106,15 @@ def on_proof(report: dict, library: Library) -> Mechanism | None:
 
 
 def cheat(library: Library, mechanism: Mechanism, session: Session, how: str) -> proofs.Verdict:
-    """Has the verifier look at a copy in which one thing was changed."""
+    """Has the verifier look at a copy in which one thing was changed, held to what the config trusts and allows."""
     proven = proofs.load(session)
-    if how == "answer":
-        return proofs.verify(library.verifier(mechanism), proven, answer=proofs.other_answer(proven.answer))
     forged = bytearray(proven.proof.read_bytes())
     forged[len(forged) // 2] ^= 1
-    return proofs.verify(library.verifier(mechanism), proven, proof=bytes(forged))
+    changed = {"answer": proofs.other_answer(proven.answer)} if how == "answer" else {"proof": bytes(forged)}
+    verdict = proofs.verify(library.verifier(mechanism), proven, **changed, **library.terms(mechanism))
+    if verdict.found == proofs.OTHER:  # the original is refused in the same way, so this shows nothing about the change
+        raise proofs.NotVerified(f"The verifier refused the copy for its fingerprints before it looked at the change. {verdict.reason}".strip())
+    return verdict
 
 
 def length_of(home: Home, session: Session | None, report: dict) -> Counter | None:
@@ -132,7 +134,7 @@ def length_of(home: Home, session: Session | None, report: dict) -> Counter | No
 def card(report: dict) -> dict:
     """What a verified session is known by."""
     return {"id": report["id"], "host": words.shown(report["host"]), "model": words.short_model(report["model"]), "outcome": report["outcome"],
-            "at": words.when(report["at"])}
+            "at": words.when(report["at"]), "proof": any(part.get("method") == PROOF for part in report.get("mechanisms") or [])}
 
 
 class Asked:
@@ -360,7 +362,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         return studio.page(
             request, "attack-proof.html", place="attack", title="Attack", report=card(report), cheats=CHEATS, chosen=job.view["how"] if job else "answer",
             state=state, verdict=job.result if state == "done" else None, said=words.shown(job.result.reason) if state == "done" else "",
-            trouble=words.shown(failure(job.error)[1]) if state == "failed" else "")
+            trouble=words.shown(str(job.error) if isinstance(job.error, proofs.NotVerified) else failure(job.error)[1]) if state == "failed" else "")
 
     def begin_proof(now: Now, report: dict, mechanism: Mechanism, how: str) -> str:
         here, session = f"/attack?report={report['id']}", now.workspace.session((report.get("session") or {}).get("id") or "")

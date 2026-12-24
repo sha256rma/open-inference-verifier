@@ -18,7 +18,7 @@ from oiv.references import folder as folders
 from oiv.references.model import Answer, Reference, Run
 from oiv.references.probe_runs import DEFAULT_STATISTICS, Unloadable, read_answers
 
-LEAST = 2 * MIN_HALF      # answers to a question below which the text audit leaves it out
+LEAST = 2 * MIN_HALF      # answers to a question below which a reference leaves the question out
 
 
 class BuildError(ValueError):
@@ -158,8 +158,8 @@ def split(path: Path, questions: QuestionSet, honest: int = 2, share: float = 0.
 
     The reference part takes the first answers to each question, a `share` of them and no fewer than `least`. The honest
     parts have the rest, one stretch of the run each, so that they differ from the reference part by time as a later run
-    would. Every part keeps the order in which its answers arrived. The text audit wants 8 answers to a question in the
-    reference part, so with half of them a question needs 16.
+    would. Every part keeps the order in which its answers arrived. A reference keeps a question that has 8 answers or
+    more in the reference part (`LEAST`), so with half of them a question needs 16.
     """
     if honest < 0:
         raise BuildError("A run cannot be cut into fewer than no honest parts.")

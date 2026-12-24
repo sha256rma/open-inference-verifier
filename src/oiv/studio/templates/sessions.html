@@ -5,21 +5,23 @@
 <header class="pane-head"><h2>{{ title }}</h2><button class="icon-button small" type="button" data-fold="{{ name }}" aria-expanded="{{ 'false' if name in frame.folded else 'true' }}" aria-label="Fold or open {{ title }}">{{ ui.icon("left" if name == "list" else "right", 18) }}</button></header>
 {% endmacro %}
 
+{% macro found(part, proof=false) %}{% if part.note %}{{ ui.noted(part.outcome) }}{% else %}{{ ui.outcome(part.outcome, proof=proof) }}{% endif %}{% endmacro %}
+
 {% macro mechanism(card) %}
-<li class="mechanism" data-key="{{ card.id }}" data-how="{{ card.how }}">
+<li class="mechanism{% if not card.decides %} is-note{% endif %}" data-key="{{ card.id }}" data-how="{{ card.how }}">
   <div class="mechanism-top">
     <h4>{{ ui.named(card.name, card.what) }}</h4>
     {% if panel.state in ("ready", "failed") %}
     {{ ui.switch("mechanism", card.id, card.on, "Use " ~ card.name, disabled=card.how == "cannot") }}
     {% elif card.parts|length == 1 and panel.state == "done" %}
-    {{ ui.outcome(card.parts[0].outcome) }}
+    {{ found(card.parts[0], card.how == "proof") }}
     {% endif %}
   </div>
   {% if card.parts %}
   {% for part in card.parts %}
-  <div class="finding">
-    {% if card.parts|length > 1 %}<p class="finding-name">{{ part.name.split(", ")|last }}{% if panel.state == "done" %} {{ ui.outcome(part.outcome) }}{% endif %}</p>{% endif %}
-    {{ ui.track(part.gauge, part.outcome) }}
+  <div class="finding" data-key="{{ part.method }}">
+    {% if card.parts|length > 1 %}<p class="finding-name">{{ part.name.split(", ")|last }}{% if panel.state == "done" %} {{ found(part, card.how == "proof") }}{% endif %}</p>{% endif %}
+    {{ ui.scale(part.scale, panel.state == "running") }}
     <p class="finding-said">{{ part.said }}</p>
   </div>
   {% endfor %}
@@ -36,7 +38,7 @@
   <ul>
   {% for q in group.questions %}
     <li data-key="{{ q.id }}"><details class="asked" data-src="/sessions/{{ session.id }}/questions/{{ q.id|urlencode }}{% if query %}?{{ query }}{% endif %}">
-      <summary><span class="asked-text">{{ q.text }}</span><span class="asked-count"{% if q.judged %} data-judged="{{ 'all' if q.judged == q.answers else 'some' }}"{% endif %}>{% if q.judged and q.judged < q.answers %}{{ q.judged }} of {{ q.answers }}{% else %}{% if q.judged %}{{ ui.icon("check", 14) }}{% endif %}{{ words.plural(q.answers, "answer") }}{% endif %}</span>{{ ui.icon("down", 16) }}</summary>
+      <summary><span class="asked-text">{{ q.text }}</span><span class="asked-count">{{ words.plural(q.answers, "answer") }}</span>{{ ui.icon("down", 16) }}</summary>
       <div data-body></div>
     </details></li>
   {% endfor %}
@@ -133,17 +135,20 @@
     <form class="pane-body" method="post" action="/sessions/{{ session.id }}/verify"{% if panel.state == "running" %} data-live{% endif %}>
       {% if panel.state == "done" %}
       <div class="result" data-outcome="{{ panel.result.outcome }}" role="status">
-        {{ ui.outcome(panel.result.outcome, big=true) }}
+        {{ ui.outcome(panel.result.outcome, big=true, proof=session.kind == "proof") }}
         <p>{{ panel.result.said }}</p>
+        {% if panel.result.took %}<p class="result-took">{{ panel.result.took }}</p>{% endif %}
         <div class="result-acts"><a class="button" href="/reports/{{ panel.result.report }}">Open the report</a><a class="button" href="/attack?report={{ panel.result.report }}">Attack this result</a></div>
       </div>
+      {% elif panel.state == "running" %}
+      <div class="working" role="status"><p><strong>{{ panel.said }}</strong>{% if panel.total %}<span>{{ words.number(panel.answers) }} of up to {{ words.number(panel.total) }}</span>{% endif %}</p></div>
       {% elif panel.state == "failed" %}
       <div class="trouble" role="alert"><p>{{ panel.trouble }}</p>{% if panel.detail %}<p class="small">{{ panel.detail }}</p>{% endif %}</div>
       {% endif %}
       {% if panel.trusted %}
       <div class="trusted"><span class="soft">Trusted source</span><strong>{{ panel.trusted }}</strong><a href="/mechanisms">Change</a></div>
       {% else %}
-      <div class="trusted"><span class="soft">Reference</span><strong>None needed</strong></div>
+      <div class="trusted"><span class="soft">In place of a reference</span><strong>The fingerprints of what you trust</strong><span class="soft">From the model's maker or from somebody else you trust.</span></div>
       {% endif %}
       {% if panel.state == "key" %}
       <div class="nothing"><p>{{ panel.ask.host }} has to be asked a few short questions, and that needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
@@ -156,14 +161,12 @@
       {% if panel.state in ("ready", "failed") %}
       <button class="button main wide large" type="submit">Verify inference</button>
       {% if panel.ask %}
-      <p class="under">Asks {{ panel.ask.host }} {{ panel.ask.requests }} short questions. It costs at most {{ panel.ask.dollars }}. Nothing from this session is sent.</p>
+      <p class="under">Asks {{ panel.ask.host }} up to {{ panel.ask.requests }} short questions and stops when the evidence is enough. It costs at most {{ panel.ask.dollars }}. Nothing from this session is sent.</p>
       {% elif session.proven %}
       <p class="under">It verifies the proof on this machine. Nothing is sent.</p>
       {% else %}
-      <p class="under">It compares the answers saved in this session. Nothing is sent.</p>
+      <p class="under">It reads the answers saved in this session and stops when the evidence is enough. Nothing is sent.</p>
       {% endif %}
-      {% elif panel.state == "running" %}
-      <div class="working" role="status"><p><strong>{{ panel.said }}</strong>{% if panel.total %}<span>{{ words.number(panel.answers) }} of {{ words.number(panel.total) }}</span>{% endif %}</p>{{ ui.progress(panel.answers, panel.total, "Answers compared") }}</div>
       {% elif panel.state == "done" %}
       <a class="button wide" href="/sessions/{{ session.id }}">Verify again</a>
       {% endif %}

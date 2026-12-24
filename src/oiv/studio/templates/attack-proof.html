@@ -3,7 +3,7 @@
 {% block main %}
 <div class="page">
   {% call ui.head("Attack a proof", "Find out if a wrong answer or a forged proof gets past the verifier.", "Attack", "target") %}<a class="button" href="/attack">Pick another session</a>{% endcall %}
-  <p class="on-trial"><strong>{{ report.host }}</strong><span>{{ report.model }}</span><span class="soft">{{ report.at }}</span>{{ ui.outcome(report.outcome) }}</p>
+  <p class="on-trial"><strong>{{ report.host }}</strong><span>{{ report.model }}</span><span class="soft">{{ report.at }}</span>{{ ui.outcome(report.outcome, proof=true) }}</p>
   <div class="bench"{% if state == "running" %} data-live{% endif %}>
     <form class="box choose" method="post" action="/attack">
       <input type="hidden" name="report" value="{{ report.id }}">
@@ -22,9 +22,9 @@
       <div class="working" role="status"><p><strong>Verifying the changed copy</strong></p></div>
     {% elif state == "done" %}
       <h2>{{ cheats[chosen][0] }}</h2>
-      <div class="caught" data-outcome="{{ "differs" if verdict.holds else "match" }}" role="status">
-        <p class="caught-word">{{ ui.icon("cross" if verdict.holds else "check", 24) }}{{ "Got through" if verdict.holds else "Caught" }}</p>
-        <p>{{ "The verifier took the changed copy for a good one, so it proves nothing." if verdict.holds else "The verifier turned the changed copy down." }}</p>
+      <div class="caught" data-outcome="{{ "differs" if verdict.taken else "match" }}" role="status">
+        <p class="caught-word">{{ ui.icon("cross" if verdict.taken else "check", 24) }}{{ "Got through" if verdict.taken else "Caught" }}</p>
+        <p>{{ "The verifier took the changed copy for a good one, so it proves nothing." if verdict.taken else "The verifier turned the changed copy down." }}</p>
         {% if said %}<p class="small soft">{{ said }}</p>{% endif %}
       </div>
     {% else %}

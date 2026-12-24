@@ -1,8 +1,9 @@
 # The rules file
 
 A rules file says which mechanism runs on which answers of a session, and how often. It is
-for `oiv replay`, and the studio does not use it. It is a TOML file with one `[[rule]]` table
-per rule and an optional `[result]` table.
+for `oiv replay`, which still measures with the older reading ([reading.md](reading.md)). The
+studio does not use it and reads answers on the scale of [evidence.md](evidence.md). The file
+is TOML, with one `[[rule]]` table per rule and an optional `[result]` table.
 
 The config names the file as `rules` under `[studio]`. When the config names none, the
 rules in `src/oiv/rules/default.toml` run. Replays are cached under a fingerprint of the
@@ -13,9 +14,9 @@ and while the file stays as it is no session is replayed twice.
 
 | Setting | What it does | When left out |
 |---|---|---|
-| `name` | Shown next to every reading the rule produces. No two rules can share a name. | required |
-| `mechanism` | The mechanism the rule runs, one of `token-count`, `first-token` and `text-audit`. | required |
-| `every` | The rule fires on every Nth answer that meets its conditions. N is a whole number, 1 or more. | 1 |
+| `name` | Shown next to every reading the rule produces, and no two rules can share it. | required |
+| `mechanism` | The mechanism the rule runs, one of `token-count`, `first-token` and `text-audit`. Under a rule, `text-audit` is the text audit of the older reading and not the scale. | required |
+| `every` | The rule fires on every Nth answer that meets its conditions, where N is a whole number of 1 or more. | 1 |
 | `window` | Which answers the mechanism reads when the rule fires. | `"all"` |
 | `when` | Conditions an answer has to meet, written as a `[rule.when]` table under the rule. | no conditions |
 

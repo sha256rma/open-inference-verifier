@@ -9,12 +9,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from oiv import weights
 from oiv.config import ConfigError
+from oiv.evidence import LINE
 from oiv.fetch import FetchError, fetch, usable
 from oiv.home import HomeError
 from oiv.hub import HubError
 from oiv.library import OWN, PROOF, STANDARD, Held, Library, Mechanism, Trusted, proof_id
 from oiv.studio import words
 from oiv.studio.core import Now, Studio, form
+from oiv.verify import NOTES, SCALE, line_of
 from oiv.wire import WireError
 
 KINDS = {"maker-api": "The maker's own service", "trusted-host": "A host somebody trusts", "own-gpu": "Official weights on a GPU"}
@@ -45,12 +47,18 @@ def _models(now: Now, mechanism: Mechanism, held: list[Held], read: dict) -> dic
     return {"first": names[:MODELS], "rest": names[MODELS:]}
 
 
+def _set(mechanism: Mechanism) -> dict:
+    """What somebody set in place of the usual. The line of the text audit in points, and if a note has a mark of its own."""
+    line = line_of(mechanism.marks) if SCALE in mechanism.methods else LINE
+    return {"line": f"{line:g}" if line != LINE else "", "marked": any(method in mechanism.marks for method in mechanism.methods if method in NOTES)}
+
+
 def _rows(now: Now, trusted: Trusted) -> list[dict]:
     library = now.library
     held = library.references(trusted)
     read = _read(library, held)
     return [{"id": m.id, "name": m.name, "what": m.what, "needs": m.needs, "source": m.source.name, "on": m.on, "own": m.reference is not None,
-             "marked": bool(m.marks), "reference": m.reference, "models": _models(now, m, held, read)} for m in library.mechanisms()]
+             **_set(m), "reference": m.reference, "models": _models(now, m, held, read)} for m in library.mechanisms()]
 
 
 def _sources(studio: Studio, library: Library, trusted: Trusted) -> list[dict]:
@@ -121,7 +129,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         library, tab = now.library, "references" if request.query_params.get("tab") == "references" else "mechanisms"
         trusted = library.trusted()
         return studio.page(request, "mechanisms.html", place="mechanisms", title="Verification mechanisms", status=status, tab=tab, trouble=trouble,
-                           adding=adding, sources=_sources(studio, library, trusted), rows=_rows(now, trusted), references=_references(library))
+                           adding=adding, sources=_sources(studio, library, trusted), rows=_rows(now, trusted), references=_references(library),
+                           usual=f"{LINE:g}")
 
     def bring(library: Library, source: Trusted) -> None:
         """Fetches the references of a source that was added here, and trusts it once they are there."""

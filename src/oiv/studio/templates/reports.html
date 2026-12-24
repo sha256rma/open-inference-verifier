@@ -15,15 +15,15 @@
 
   {% if reports %}
   <div class="report-list">
-    <div class="report-line report-head"><span></span><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means the answers look like the real model's. Differs means they do not. Can’t tell means too little could be compared.") }}</span><span>When</span></div>
+    <div class="report-line report-head"><span></span><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means the answers look like the real model's. Differs means they do not. Can’t tell means the answers ran out before the evidence was enough.") }}</span><span>Answers read {{ ui.info("A verification stops as soon as the evidence is enough, so it seldom reads every answer.") }}</span><span>When</span></div>
     <ul>
     {% for r in reports %}
       <li class="report" data-key="{{ r.id }}">
         <details class="opens">
-          <summary class="report-line">{{ ui.icon("right", 18) }}<span class="report-host">{{ r.host }}</span><span>{{ r.short }}</span><span class="report-result">{{ ui.outcome(r.outcome) }}{% if r.changed %}<span class="pill bad">Changed</span>{% endif %}</span><span class="report-when">{{ r.at }}</span></summary>
+          <summary class="report-line">{{ ui.icon("right", 18) }}<span class="report-host">{{ r.host }}</span><span>{{ r.short }}</span><span class="report-result">{{ ui.outcome(r.outcome, proof=r.proofs) }}{% if r.changed %}<span class="pill bad">Changed</span>{% endif %}</span><span class="report-read">{{ r.read }}</span><span class="report-when">{{ r.at }}</span></summary>
           <ul class="founds">
           {% for part in r.parts %}
-            <li class="found report-line"><span class="found-name">{{ part.name }}</span>{{ ui.outcome(part.outcome) }}<p>{{ part.said }}</p>{{ ui.track(part.gauge, part.outcome) }}</li>
+            <li class="found report-line"><span class="found-name">{{ part.name }}</span>{% if part.note %}{{ ui.noted(part.outcome) }}{% else %}{{ ui.outcome(part.outcome, proof=part.proof) }}{% endif %}<p>{{ part.said }}</p></li>
           {% else %}
             <li class="soft">This report names no mechanism.</li>
           {% endfor %}
