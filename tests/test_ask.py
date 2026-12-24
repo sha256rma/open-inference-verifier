@@ -628,6 +628,17 @@ def test_a_call_that_may_have_been_billed_counts_against_the_budget(tmp_path):
     assert summary.stopped == "budget" and summary.failed > 5 and summary.dollars < host.billed <= budget
 
 
+def test_what_calls_without_a_bill_can_have_cost_is_told_apart_from_what_is_known(tmp_path):
+    """`dollars` is what the bills said. `unsure` is the most the other calls can have cost, so the two together cover what the host billed."""
+    with Host(long=True, wait=0.002) as host:
+        host.bend = lambda number, asked: (host.good(number, asked), (200, {}, b"<html>oh</html>"))[1] if number % 2 else None
+        summary = ask_all(host, ask.jobs(Questions(), 20), tmp_path / "answers.jsonl", price=ask.Price(2e-6, 6e-6))
+    assert summary.failed > 5 and summary.unsure > 0 and summary.dollars < host.billed <= summary.dollars + summary.unsure
+    with Host(long=True) as host:
+        summary = ask_all(host, ask.jobs(Questions(), 5), tmp_path / "all.jsonl", price=ask.Price(2e-6, 6e-6))
+    assert summary.failed == 0 and summary.unsure == 0 and summary.dollars == pytest.approx(host.billed)
+
+
 def test_a_host_that_does_not_say_what_an_answer_costs_cannot_be_held_to_a_budget_without_a_price(tmp_path):
     with Host() as host:
         host.states_cost = False

@@ -129,7 +129,8 @@ The new mechanism then works on past sessions and on live calls like the others.
 Live calls stands between a program on your machine and OpenRouter.
 
 1. Choose the model, the one host that may answer, the mechanisms, how many calls may pass
-   until the host is verified again, and what verifying may cost in an hour.
+   until the host is verified again, and what verifying may cost in an hour. One of the
+   mechanisms has to read the answers themselves, since a note decides nothing.
 2. Press Connect OpenCode, which writes one address into OpenCode's config file. Disconnect
    puts back what was there.
 3. Use OpenCode as before, and the first call waits while the host is asked and judged. When
@@ -147,7 +148,8 @@ a report are what the router reported.
 
 A host that could not be verified is asked again after 1 minute, and after 2, 4 and 8 minutes
 when that happens again in a row. No verification starts once those of the last hour cost
-what you allow, which is $1 unless you choose another amount.
+what you allow, which is $1 unless you choose another amount. A call whose bill never came
+counts as the most it can have cost, so the count is never less than what was paid.
 
 Every call leaves a receipt with its host, its tokens, the cost the router reported and the
 report that allowed it. Calls for other models pass through as they are.

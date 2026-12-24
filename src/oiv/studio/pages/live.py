@@ -18,7 +18,7 @@ from oiv.studio import words
 from oiv.studio.core import Now, Studio, form
 from oiv.studio.pages.building import host_rows, models
 from oiv.studio.passage import AT, Passage
-from oiv.verify import DIFFERS, MATCH, METHODS
+from oiv.verify import DIFFERS, MATCH, METHODS, NOTES
 from oiv.verifying import rounds
 from oiv.wire import WireError
 
@@ -67,7 +67,7 @@ class Setup:
         return found[0].tag if found else ""
 
     def plans(self) -> list[asking.Plan]:
-        """What one verification asks the chosen host at most. It takes other questions each time."""
+        """What one verification asks the chosen host at most. The pick and the order of its questions are drawn anew each time."""
         chosen = [c for c in self.choices if c.how == "ask" and c.mechanism.id in self.mechanisms]
         return [asking.dearest(self.library, reference, self.listing, self.model, [m for m in METHODS if any(m in c.mechanism.methods for c in mine)])
                 for reference, mine in rounds(chosen)] if self.listing else []
@@ -78,12 +78,19 @@ class Setup:
             "models": [{"id": name, "text": words.short_model(name), "on": name == self.model} for name in self.models], "model": words.short_model(self.model),
             "hosts": host_rows(self.listed, self.model, self.listing.tag if self.listing else ""), "read_at": words.when(self.listed.read_at) if self.listed else "",
             "mechanisms": [{"id": c.mechanism.id, "name": c.mechanism.name, "can": c.how == "ask", "on": c.mechanism.id in self.mechanisms,
-                            "text": f"Compares with {words.shown(c.reference.label)}." if c.how == "ask" else words.shown(c.why)} for c in self.choices],
+                            "text": _compares(c) if c.how == "ask" else words.shown(c.why)} for c in self.choices],
             "every": [{"count": count, "on": count == self.every} for count in EVERY], "hold": self.hold,
             "caps": [{"value": f"{cap:g}", "text": f"${cap:g}", "on": cap == self.cap} for cap in CAPS],
             "cost": {"host": words.shown(self.listing.host), "requests": sum(plan.estimate.requests for plan in plans),
                      "dollars": f"${sum(plan.most for plan in plans):,.2f}"} if plans else None,
         }
+
+
+def _compares(choice: Choice) -> str:
+    """What a mechanism's row says. Notes cannot make a rule, so a mechanism of notes alone says that before it is chosen."""
+    said = f"Compares with {words.shown(choice.reference.label)}."
+    alone = all(method in NOTES for method in choice.mechanism.methods)
+    return f"{said} It decides nothing alone, so choose it beside a mechanism that reads the answers." if alone else said
 
 
 def standing_of(gate: Gate, rule: Rule, library: Library) -> dict:

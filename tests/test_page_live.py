@@ -97,6 +97,13 @@ def test_a_rule_of_notes_alone_is_not_turned_on_and_the_page_says_why(client, se
     assert set(client.app.state.gate.rule.mechanisms) == {notes.id, *rule.mechanisms}, "beside a mechanism that reads the answers, notes are welcome"
 
 
+def test_a_mechanism_of_notes_alone_says_in_its_row_that_it_decides_nothing_alone(client, setting):  # noqa: F811
+    guard, rule, _ = setting
+    guard._library().add("Counts alone", ["token-count", "first-token"], REFERENCE)
+    said = words(page(client, f"{LIVE}?model={rule.model}"))
+    assert said.count("It decides nothing alone, so choose it beside a mechanism that reads the answers.") == 1, "the other mechanism reads the answers"
+
+
 def test_a_mechanism_that_was_just_built_can_be_brought_along(client, setting):  # noqa: F811
     guard, rule, _ = setting
     library = guard._library()
