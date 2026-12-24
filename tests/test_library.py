@@ -8,8 +8,9 @@ import pytest
 from conftest import DECOY_SECRETS, line, write_jsonl
 from helpers import QUESTIONS, Maker, make_reference
 from oiv.config import ConfigError, load_config
+from oiv.evidence import LINES
 from oiv.home import Home
-from oiv.library import OWN, SERVICE, Library
+from oiv.library import OWN, SERVICE, Library, NotALine
 from oiv.references import folder
 from oiv.references.probe_runs import Unloadable
 from oiv.sessions.probe_runs import discover, load_turns
@@ -104,12 +105,56 @@ def test_a_mechanism_is_switched_off_and_on_again(world):
         library.switch("palm-reading", False)
 
 
+def test_the_text_audit_is_what_decides_and_the_other_two_are_notes(world):
+    library, _ = open_library(world)
+    what = {m.id: m.what for m in library.mechanisms()}
+    assert what["text-audit"].endswith("It is what decides.") and "decides nothing" not in what["text-audit"]
+    assert all(what[note].endswith("It is a note and decides nothing.") and "the host reports" in what[note] for note in ("token-count", "first-token"))
+    needs = {m.id: m.needs for m in library.mechanisms()}
+    assert "two answers" not in needs["text-audit"] and needs["text-audit"].startswith("Answers to many of the questions")
+    made = build_own(library, methods=["token-count", "text-audit"])
+    assert made.what == f"{what['token-count']} {what['text-audit']}" and made.needs == f"{needs['token-count']}. {needs['text-audit']}."
+
+
+def marks_of(library, mechanism="text-audit"):
+    return {m.id: m.marks for m in library.mechanisms()}[mechanism]
+
+
 def test_a_mark_is_kept_for_each_mechanism(world):
     library, _ = open_library(world)
-    library.set_mark("text-audit", "text-audit", 5.0)
-    assert {m.id: m.marks for m in open_library(world)[0].mechanisms()}["text-audit"] == {"text-audit": 5.0}
+    library.set_mark("text-audit", "text-audit", 30.0)
+    assert marks_of(open_library(world)[0]) == {"text-audit": 30.0}
     library.set_mark("text-audit", "text-audit", None)
-    assert {m.id: m.marks for m in library.mechanisms()}["text-audit"] == {}
+    assert marks_of(library) == {}
+
+
+def test_the_mark_of_the_text_audit_is_a_line_from_the_nearest_to_the_farthest(world):
+    library, _ = open_library(world)
+    for line in (*LINES, 25):
+        library.set_mark("text-audit", "text-audit", line)
+        assert marks_of(library) == {"text-audit": line}
+    made = build_own(library, methods=["first-token", "text-audit"])
+    library.set_mark(made.id, "text-audit", LINES[1])
+    assert marks_of(library, made.id) == {"text-audit": LINES[1]}
+
+
+@pytest.mark.parametrize("line", [9.9, 40.1, 0, -20.0, 2.772, float("nan"), float("inf"), True, "30"])
+def test_a_line_the_scale_does_not_have_is_refused_in_a_sentence(world, line):
+    library, _ = open_library(world)
+    made = build_own(library, methods=["first-token", "text-audit"])
+    library.set_mark("text-audit", "text-audit", 30.0)
+    for mechanism in ("text-audit", made.id):
+        with pytest.raises(NotALine) as refused:
+            library.set_mark(mechanism, "text-audit", line)
+        assert str(refused.value) == "The line can be set between 10 and 40 points."
+    assert marks_of(library) == {"text-audit": 30.0} and marks_of(library, made.id) == {}, "what was there stays"
+
+
+def test_the_mark_of_a_note_stays_as_it_was(world):
+    library, _ = open_library(world)
+    library.set_mark("token-count", "token-count", 2)
+    library.set_mark("first-token", "first-token", 4.5)
+    assert (marks_of(library, "token-count"), marks_of(library, "first-token")) == ({"token-count": 2}, {"first-token": 4.5})
 
 
 def test_what_a_session_can_be_verified_with(world):

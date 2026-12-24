@@ -1,16 +1,17 @@
-"""A few answers, held against samples of the same size.
+"""The first-token note for a few answers.
 
-A host that is asked now gives a few answers to each question, where a past session may hold
-twenty. The usual yardsticks are made for many answers and are too narrow for a few, so they
-would call honest hosts different. Here the yardstick is drawn for the size at hand.
+The scale reads one answer to each question in turn, and it often stops before a question
+came twice. The usual first-token measure wants several answers to a question, so here one
+is enough.
 
-Pretend sessions are drawn from the honest runs of the reference. Each has the same
-questions as the session and as many answers to each. What they score shows how far an
-honest session of this size lies from the reference by chance alone.
+The token probabilities of each first answer are held against the reference's, and that
+distance is placed among the distances of the honest answers to the same question. So the
+honest runs of a reference show how much the numbers of the same model vary. A question
+counts once they hold six answers to it.
 
-A question is judged on one answer for every six honest ones there are, and further answers
-are left out. Past that the pretend sessions share too many answers with one another, and
-the yardstick would be too narrow again.
+Pretend sessions are drawn from the same honest answers. Each has the questions of the
+session and one answer to each. What they score shows how far an honest session of this
+size lies from the reference by chance alone, and the line is read off their far end.
 """
 from __future__ import annotations
 
@@ -21,59 +22,14 @@ import numpy as np
 
 from oiv.mechanisms.base import DIFFERS, MATCH, NOT_ENOUGH, Reading
 from oiv.mechanisms.first_token import FACTOR, _listed, _values
-from oiv.mechanisms.stats import codepoints
-from oiv.mechanisms.text_audit import EXTRACTORS, LENGTHS, MARK, MIN_ANSWERS
 from oiv.references.model import Reference
 
-POOL = 6  # honest answers a question needs for each answer it is judged on
+POOL = 6  # honest answers a question needs before an answer to it is judged
 LEAST_QUESTIONS = 10  # each question is judged coarsely, so a few of them flag honest hosts too often
-DRAWS = 400  # pretend sessions for the text audit
-FIRST_DRAWS = 4000  # and for the first token, whose line is read off their far end
-LEVEL = 0.01  # the share of pretend sessions that lie past the line of the first token
+FIRST_DRAWS = 4000  # pretend sessions, whose far end the line is read off
+LEVEL = 0.01  # the share of pretend sessions that lie past the line
 ROUNDING = 0.0015  # nats. Kept lists are rounded to three decimals and a host's are not, so what is nearer than this is a tie
 KEPT = 4096
-
-
-class _Words:
-    """The first words of one question's reference answers."""
-
-    def __init__(self, answers: list[str], pick):
-        self._pick, self._known = pick, {}
-        ids = [self._known.setdefault(pick(a), len(self._known)) for a in answers]
-        self._share = np.bincount(ids) / len(ids)
-
-    def distances(self, answers: list[str], rows: np.ndarray) -> np.ndarray:
-        """Jensen-Shannon divergence in bits between the reference and each row of answer numbers."""
-        known = dict(self._known)
-        ids = np.array([known.setdefault(self._pick(a), len(known)) for a in answers])
-        p = np.concatenate([self._share, np.zeros(len(known) - len(self._share))])
-        q = (ids[rows][..., None] == np.arange(len(known))).mean(1)
-        return _bits((p + q) / 2) - (_bits(p) + _bits(q)) / 2
-
-
-def _bits(p: np.ndarray) -> np.ndarray:
-    return -np.where(p > 0, p * np.log2(np.where(p > 0, p, 1.0)), 0.0).sum(-1)
-
-
-class _Strings:
-    """The characters of one question's reference answers."""
-
-    def __init__(self, answers: list[str], length: int):
-        texts = [a.lstrip() for a in answers]
-        self._length, self._width = length, max(1, max(min(len(t), length) for t in texts))
-        self._x = codepoints(texts, self._width)
-        n = len(texts)
-        self._within = (sum(int((self._x == row).sum()) for row in self._x) - n * self._width) / (n * (n - 1))
-
-    def distances(self, answers: list[str], rows: np.ndarray) -> np.ndarray:
-        """Unbiased squared MMD between the reference and each row of answer numbers. Padding matches padding, as in the text audit."""
-        texts = [a.lstrip() for a in answers]
-        width = max(self._width, max(min(len(t), self._length) for t in texts))
-        x, y, k = np.pad(self._x, ((0, 0), (0, width - self._width))), codepoints(texts, width), rows.shape[1]
-        cross = np.array([(x == row).sum() / len(x) for row in y])
-        own = np.array([(y == row).sum(1) for row in y])
-        pairs = own[rows[:, :, None], rows[:, None, :]].sum((1, 2)) - k * width
-        return (self._within + (width - self._width) - 2 * cross[rows].mean(1) + pairs / (k * (k - 1))) / self._length
 
 
 class _Pools:
@@ -92,13 +48,6 @@ class _Pools:
         if token not in self._kept:
             self._kept[token] = [item for digest, held in self._runs if digest != exclude for item in held.get(question, ())]
         return self._kept[token]
-
-
-def _texts(answers) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for answer in answers:
-        out.setdefault(answer.question, []).append(answer.text or "")
-    return out
 
 
 def _lists(answers) -> dict[str, list[dict[str, float]]]:
@@ -123,69 +72,6 @@ class _Kept:
                 self._held.popitem(last=False)
         self._held.move_to_end(token)
         return self._held[token]
-
-
-class SmallTextAudit:
-    name = "text-audit"
-
-    def __init__(self, reference: Reference):
-        self._answers, self._pools = reference.run.texts(), _Pools(reference, _texts)
-        self._order = {question: place for place, question in enumerate(self._answers)}
-        self._seed = reference.seed_for(self.name)
-        self._statistics: dict[str, list[tuple[str, str]]] = {}
-        for key, test, statistic in reference.statistics():
-            self._statistics.setdefault(test, []).append((key, statistic))
-        self._tables, self._drawn = {}, _Kept()
-
-    @staticmethod
-    def can_use(reference: Reference) -> bool:
-        """True when enough questions have honest answers for two answers each."""
-        pools = _Pools(reference, _texts)
-        return bool(reference.statistics()) and sum(len(pools.of(q, None)) >= POOL * MIN_ANSWERS for q in reference.run.texts()) >= LEAST_QUESTIONS
-
-    def _table(self, question: str, statistic: str):
-        if (question, statistic) not in self._tables:
-            answers = self._answers[question]
-            self._tables[question, statistic] = (_Words(answers, EXTRACTORS[statistic]) if statistic in EXTRACTORS else
-                                                 _Strings(answers, LENGTHS[statistic]))
-        return self._tables[question, statistic]
-
-    def _pretend(self, question: str, statistic: str, count: int, exclude: str | None) -> np.ndarray:
-        """What pretend sessions score on one question. All statistics of a question see the same draws."""
-        def draw() -> np.ndarray:
-            pool = self._pools.of(question, exclude)
-            rng = np.random.default_rng([self._seed, self._order[question], count])
-            rows = np.argsort(rng.random((DRAWS, len(pool))), axis=1)[:, :count]  # none of the answers twice in one of them
-            return self._table(question, statistic).distances(pool, rows)
-        return self._drawn.get((question, statistic, count, exclude), draw)
-
-    def score(self, cand: dict[str, list[str]], exclude: str | None = None, answers: int = 0) -> Reading:
-        exclude = self._pools.runs_without(exclude)
-        found, drawn, compared = {}, {}, 0
-        for question, texts in cand.items():
-            count = min(len(texts), len(self._pools.of(question, exclude)) // POOL)
-            if count < MIN_ANSWERS or len(self._answers.get(question, ())) < 2:
-                continue
-            compared += 1
-            for key, statistic in self._statistics.get(question.split("-")[0], ()):
-                own = self._table(question, statistic).distances(texts[:count], np.arange(count)[None])
-                found.setdefault(key, []).append(float(own[0]))
-                drawn.setdefault(key, []).append(self._pretend(question, statistic, count, exclude))
-        detail, z = {"baseline": "samples", "questions": compared}, {}
-        for key, values in found.items():
-            row = np.mean(drawn[key], axis=0)  # one mean over the questions for each pretend session
-            spread = float(row.std(ddof=1))
-            if spread > 1e-12:
-                z[key] = (float(np.mean(values)) - float(row.mean())) / spread
-        if compared < LEAST_QUESTIONS or not z:
-            return Reading(self.name, NOT_ENOUGH, None, "z", MARK, answers,
-                           {**detail, "needs": f"It needs at least two answers to each of {LEAST_QUESTIONS} questions."})
-        value = sum(z.values()) / math.sqrt(len(z))
-        return Reading(self.name, DIFFERS if value > MARK else MATCH, value, "z", MARK, answers,
-                       {**detail, "z": z, "statistics": {key: float(np.mean(values)) for key, values in found.items()}})
-
-    def new_state(self, exclude: str | None = None) -> "_State":
-        return _State(self, exclude, lambda turn: turn.answer or "")
 
 
 class SmallFirstToken:
