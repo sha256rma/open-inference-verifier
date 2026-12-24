@@ -135,6 +135,8 @@ def distance(value: float) -> str:
 
 def finding(part: dict) -> str:
     """What one mechanism measured, in one or two short sentences. `part` is a part of a report."""
+    if part["method"] == "proof" and part["detail"].get("weights") in WEIGHTS_IN_SHORT:
+        return f"{part['why'].rstrip('. ')}. {WEIGHTS_IN_SHORT[part['detail']['weights']]}"  # the verifier's own words, then whose weights
     if part["outcome"] in ("cannot", "not-enough") or part["value"] is None:
         return part["why"]  # a proof's verifier speaks for itself here
     if part["method"] == "token-count":
@@ -149,10 +151,33 @@ def finding(part: dict) -> str:
     return f"Distance {distance(part['value'])}. Honest answers stay under {distance(part['mark'])}."
 
 
+# What a proof that holds says about the model, by whose weights it is about (`proofs.weights`).
+ABOUT_WEIGHTS = {
+    "trusted": "It is about the weights your config names for this model.",
+    "other": "They are other weights than the ones your config names for this model.",
+    "unnamed": "The verifier did not say which weights they are, so the model is not confirmed.",
+    "unvouched": ("Which model they are is not confirmed, since your config names no fingerprint for this source. "
+                  "Take one from the model's maker or from somebody else you trust, and never from the host."),
+}
+
+
+WEIGHTS_IN_SHORT = {
+    "trusted": "It is about the weights you trust.",
+    "other": "It is about other weights than the ones you trust.",
+    "unnamed": "Its weights are not named.",
+    "unvouched": "No fingerprint you trust is there to compare its weights with.",
+}
+
+
 def conclusion(report: dict) -> str:
     """The outcome of a report in one or two sentences. It says what was seen and accuses nobody.
     Where a report rests on more than one reference, it names those the outcome comes from."""
-    if any(part["method"] == "proof" for part in report["mechanisms"]):
+    proof = next((part for part in report["mechanisms"] if part["method"] == "proof"), None)
+    if proof is not None:
+        fits = "The proof fits this answer. The weights it is about gave exactly this answer to exactly this question."
+        about = proof["detail"].get("weights")
+        if about in ABOUT_WEIGHTS:
+            return f"{fits} {ABOUT_WEIGHTS[about]}"
         return ("The proof fits this answer. The model it names gave exactly this answer to exactly this question." if report["outcome"] == "match" else
                 "The proof does not fit this answer. The answer, the question or the proof was changed, or another model gave the answer.")
     seen = {part.get("reference") for part in report["mechanisms"] if part["outcome"] == report["outcome"]}

@@ -246,6 +246,10 @@ class Library:
         """The program that verifies the proofs a mechanism is for."""
         return next(source.verifier for source in self._proof_sources() if proof_id(source.name) == mechanism.id)
 
+    def fingerprint(self, mechanism: Mechanism) -> str:
+        """The fingerprint of the weights the config trusts for the proofs a mechanism is for. Empty when it names none."""
+        return next(source.fingerprint for source in self._proof_sources() if proof_id(source.name) == mechanism.id)
+
     def _known(self, mechanism_id: str) -> None:
         if mechanism_id not in {*STANDARD, *(proof_id(source.name) for source in self._proof_sources()), *(m["id"] for m in self._chosen()["mechanisms"])}:
             raise ValueError(f"there is no mechanism {mechanism_id!r}")

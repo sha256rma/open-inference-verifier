@@ -44,12 +44,16 @@ adapter = "opencode"
 #via = "openrouter"
 
 # Answers that came with a proof, one folder for each, and the program that verifies them
-# (spec/proofs.md).
+# (spec/proofs.md). The fingerprint is that of the weights you trust for the model. Take it
+# from the model's maker or from somebody else you trust, and never from the host. Without
+# it a proof that holds says nothing about which model answered.
 #[[source]]
 #name = "proved-answers"
 #adapter = "proofs"
 #runs = "/path/to/proofs"
 #verifier = "/path/to/open-inference-verifier/verifiers/flashprove-2"
+#model = "maker/model-name"
+#fingerprint = "the fingerprint of the weights you trust"
 
 # Who gives you references. The name is shown for the references listed in this file. A
 # reference service hands out reference folders (spec/reference.md), and the fetch command

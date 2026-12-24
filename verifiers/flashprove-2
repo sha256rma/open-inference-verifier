@@ -12,8 +12,13 @@ proved, `given`, which is what the host sent, and where they are there `ids` and
 The files with the question and the answer hold token numbers.
 
 The last line of its output is one JSON object. The words in it are the client's own last
-line, whole, since that line says what was taken on trust. It ends with 0 when the proof
+line, whole, since that line says what was taken on trust. "model" in it is the commitment
+to the weights that the client verified the proof against. It ends with 0 when the proof
 holds, 1 when it does not and 3 when the client could not tell.
+
+It is enough for the example that comes with FlashProve 2. For a model that is no toy the
+client also wants the digests of the verifier key and of the tokenizer from somebody the
+user trusts, and this program does not hand them on yet.
 """
 import argparse
 import json

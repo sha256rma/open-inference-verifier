@@ -95,6 +95,14 @@ def test_a_source_of_proofs_needs_a_folder_and_a_verifier(tmp_path):
         load_config(write(tmp_path, "[[source]]\nname = \"proved\"\nadapter = \"proofs\"\nruns = \"/data/proofs\"\n"))
 
 
+def test_a_source_of_proofs_can_name_the_weights_its_owner_trusts(tmp_path):
+    proved = "[[source]]\nname = \"proved\"\nadapter = \"proofs\"\nruns = \"/data/proofs\"\nverifier = \"/bin/verify\"\n"
+    assert load_config(write(tmp_path, proved)).sources[0].fingerprint == ""
+    assert load_config(write(tmp_path, proved + "fingerprint = \"47F8dd\"\n")).sources[0].fingerprint == "47F8dd"
+    with pytest.raises(ConfigError, match="fingerprint"):
+        load_config(write(tmp_path, proved + "fingerprint = 47\n"))
+
+
 def test_a_source_of_run_files_has_no_database(tmp_path):
     config = load_config(write(tmp_path, EXAMPLE))
     assert [(source.adapter, source.database) for source in config.sources] == [("probe-runs", None)] * 2

@@ -14,7 +14,7 @@ from oiv.library import PROOF, Choice, Library
 from oiv.pipeline import ReferenceInfo
 from oiv.reports import Reports, make, part_of
 from oiv.sessions import proofs
-from oiv.verify import CANNOT, DIFFERS, MATCH, METHODS, Judge, Part, Result, held, outcome_of
+from oiv.verify import CANNOT, DIFFERS, MATCH, METHODS, UNCLEAR, Judge, Part, Result, held, outcome_of
 
 NAMES = {"token-count": "token count", "first-token": "first-token probabilities", "text-audit": "text audit"}
 
@@ -118,8 +118,10 @@ def prove(library: Library, reports: Reports, subject: Subject, choices: list[Ch
     for choice in choices:
         job.tell("Verifying the proof", stage="proving")
         verdict = proofs.verify(library.verifier(choice.mechanism), proven)
-        detail = {"made_with": proven.made_with, "bytes": proven.bytes, "seconds": verdict.seconds, "model": verdict.model, "note": proven.note}
-        parts.append(part_of(Part(PROOF, MATCH if verdict.holds else DIFFERS, answers=1, detail=detail, why=verdict.reason), choice.mechanism.name,
+        about = proofs.weights(verdict, library.fingerprint(choice.mechanism)) if verdict.holds else ""
+        outcome = {"": DIFFERS, proofs.TRUSTED: MATCH, proofs.OTHER: DIFFERS}.get(about, UNCLEAR)  # a proof alone never names a model
+        detail = {"made_with": proven.made_with, "bytes": proven.bytes, "seconds": verdict.seconds, "model": verdict.model, "note": proven.note, "weights": about}
+        parts.append(part_of(Part(PROOF, outcome, answers=1, detail=detail, why=verdict.reason), choice.mechanism.name,
                              mechanism=choice.mechanism.id, by=choice.mechanism.source.name))
         job.tell(found={part["mechanism"]: [part] for part in parts})
     outcome = outcome_of(Part(part["method"], part["outcome"]) for part in parts)

@@ -25,7 +25,9 @@ if (folder / "noisy").exists():
     print("this is no answer")
     sys.exit(3)
 good = proof == answer[::-1]
-print(json.dumps({{"verified": good, "reason": "the proof holds" if good else "the proof does not hold", "proof_ms": 4.5}}))
+weights = folder / "weights"  # a file that says which weights the proof is about, as a real verifier reads it out of the proof
+about = {{"model": weights.read_text().strip()}} if weights.exists() else {{}}
+print(json.dumps({{"verified": good, "reason": "the proof holds" if good else "the proof does not hold", "proof_ms": 4.5, **about}}))
 sys.exit(0 if good else 2)
 """
 
@@ -59,6 +61,12 @@ def test_each_folder_is_a_session(world):
     kept = load(session)
     assert (kept.question, kept.answer) == ("Name one fruit.", "A ripe pear") and kept.made_with == "Example Prover 1.0"
     assert kept.note == "It shows how a proof is verified." and kept.bytes == 11 and kept.seconds == 12.5
+
+
+def test_the_model_is_the_one_the_config_names_and_not_the_one_the_folder_claims(world):
+    """The folder comes from the host, and the config from whoever verifies."""
+    (session,) = discover(source(world, model="mine/model-y"))
+    assert session.claimed_model == "mine/model-y"
 
 
 def test_a_folder_that_cannot_be_read_stays_in_the_list(world):

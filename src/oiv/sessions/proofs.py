@@ -12,6 +12,11 @@ is called with the folder, and with --answer or --proof and another file when a 
 answer or a changed proof is tried. It prints one line of JSON with "verified" and
 "reason" in it, where "verified" is null when it could not tell. It may add "model", the
 fingerprint of the weights the proof is about. Nothing in a data folder is ever run.
+
+A proof that holds says that some weights gave the answer, and a host can prove an answer
+of any weights it likes. So a proof says something about a model only when its fingerprint
+is the one the config names for the source, which comes from the model's maker or from
+somebody else its owner trusts and never from the host. `weights` tells the four cases apart.
 """
 from __future__ import annotations
 
@@ -31,6 +36,19 @@ KIND = "proof"
 PATIENCE = 120.0  # seconds a verifier may take
 LONGEST = 1_000_000  # characters of a question or an answer
 SAID = 600  # characters of a verifier's own words that are kept
+
+
+TRUSTED, OTHER, UNNAMED, UNVOUCHED = "trusted", "other", "unnamed", "unvouched"
+
+
+def weights(verdict: "Verdict", trusted: str) -> str:
+    """Whose weights a proof that holds is about: the trusted ones, other ones, ones the verifier
+    did not name, or ones nobody vouched for since the config names no fingerprint."""
+    if not trusted.strip():
+        return UNVOUCHED
+    if not verdict.model.strip():
+        return UNNAMED
+    return TRUSTED if verdict.model.strip().lower() == trusted.strip().lower() else OTHER
 
 
 class NotVerified(Exception):
@@ -112,7 +130,7 @@ def discover(source: Source, store=None) -> list[Session]:
         try:
             about, _ = _read(folder)
             session.title = redact(str(about["title"])) if about.get("title") else None
-            session.claimed_model = str(about.get("model") or source.model or "")
+            session.claimed_model = str(source.model or about.get("model") or "")  # the folder is the host's word, the config its owner's
             session.providers = {redact(str(about["host"])): 1} if about.get("host") else {}
             asked = about.get("asked")
             session.started = session.ended = float(asked) if isinstance(asked, (int, float)) and not isinstance(asked, bool) else None

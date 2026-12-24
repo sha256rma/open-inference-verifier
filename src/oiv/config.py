@@ -36,6 +36,7 @@ class Source:
     adapter: str = "probe-runs"
     database: Path | None = None  # the database, which the adapter "opencode" reads
     verifier: Path | None = None  # the program that verifies a proof, which the adapter "proofs" calls
+    fingerprint: str = ""  # of the weights its owner trusts for the model, which a proof has to be about before it says anything of that model
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,7 @@ _ONCE = {
 # The sections written once for each entry, as [[name]]: their settings, the ones an entry needs, and the one that names it.
 _EACH = {
     "source": ({"name": _TEXT, "adapter": _TEXT, "runs": _TEXT, "database": _TEXT, "questions": _TEXT, "routes": _TEXT,
-                "proxy_db": _TEXT, "model": _TEXT, "via": _TEXT, "settings": _TABLES, "verifier": _TEXT}, ("name",), "name"),
+                "proxy_db": _TEXT, "model": _TEXT, "via": _TEXT, "settings": _TABLES, "verifier": _TEXT, "fingerprint": _TEXT}, ("name",), "name"),
     "reference": ({"id": _TEXT, "label": _TEXT, "kind": _TEXT, "model": _TEXT, "adapter": _TEXT, "path": _TEXT,
                    "reference_run": _TEXT, "honest_runs": _TEXTS, "questions": _TEXT, "same_service": _TEXTS,
                    "seed": _WHOLE, "weights": _TEXT, "seeds": _WHOLES}, ("id", "model"), "id"),
@@ -223,6 +224,7 @@ def load_config(path: Path | None = None) -> Config:
             name=s["name"], runs=_path(s.get("runs")), questions=_path(s.get("questions")), routes=_path(s.get("routes")),
             proxy_db=_path(s.get("proxy_db")), model=s.get("model"), via=s.get("via"), settings=dict(s.get("settings", {})),
             adapter=s.get("adapter", "probe-runs"), database=_database(s), verifier=_path(s.get("verifier")),
+            fingerprint=s.get("fingerprint", ""),
         )
         for s in data.get("source", [])
     ]
