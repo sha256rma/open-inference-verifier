@@ -114,6 +114,8 @@ def test_the_text_audit_is_what_decides_and_the_other_two_are_notes(world):
     assert "two answers" not in needs["text-audit"] and needs["text-audit"].startswith("Answers to many of the questions")
     made = build_own(library, methods=["token-count", "text-audit"])
     assert made.what == f"{what['token-count']} {what['text-audit']}" and made.needs == f"{needs['token-count']}. {needs['text-audit']}."
+    alone = library.add("Alone", ["text-audit"], made.reference)
+    assert alone.needs == needs["text-audit"], "one thing is named the way the table names it elsewhere, without a full stop"
 
 
 def marks_of(library, mechanism="text-audit"):
