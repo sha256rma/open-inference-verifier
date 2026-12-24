@@ -112,9 +112,9 @@ Press Add a mechanism to build one of your own in four steps.
    of your own, a past session with many answers to each question, or a reference you have.
 3. Choose what is asked, where the model can write new questions so that no host can have
    prepared for them.
-4. See what it costs at most and start the run, in which every question is asked many times.
-   These answers are the reference. Where token probabilities are compared as well, a few
-   more answers show how much the numbers of the same model vary.
+4. See what it costs at most and start the run, in which every question is asked many times
+   and the answers become the reference. Where token probabilities are compared as well, a
+   few more answers show how much the numbers of the same model vary.
 
 The new mechanism then works on past sessions and on live calls like the others.
 

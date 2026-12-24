@@ -197,7 +197,7 @@ optional, and a reference without it still measures a session that holds such an
 | `tests` | For each test its request settings, its `statistics` and its `questions`. | refused |
 | `temperature`, `max_tokens` | The settings each question of the test is asked with, each a number. | refused |
 | `statistics` | The statistics of the test, as in `reference.json`. | the ones that go with the test's name, or none |
-| `questions` | The `id` and the `text` of each question. The id is the `q` of its answers. | refused |
+| `questions` | The `id` and the `text` of each question, where the id is the `q` of its answers. | refused |
 
 A host that knows the questions beforehand could prepare for them, so keep the file from
 the hosts you mean to ask.
@@ -241,7 +241,7 @@ start with a kind and two hyphens is refused.
 |---|---|---|
 | `id` | The reference's name. | required |
 | `label` | The words that finish a result. | the folder's label, or the id for `probe-runs` |
-| `kind` | `maker-api`, `trusted-host` or `own-gpu`. Any other kind is refused. | the folder's kind, or `maker-api` for `probe-runs` |
+| `kind` | `maker-api`, `trusted-host` or `own-gpu`, and any other kind is refused. | the folder's kind, or `maker-api` for `probe-runs` |
 | `model` | The model. A session is paired with the first reference listed for its model and reasoning mode. | required |
 | `adapter` | `folder` or `probe-runs`. | `folder` |
 | `path` | The folder, for the `folder` adapter. | required for `folder` |
@@ -303,7 +303,7 @@ token. The program names itself in a `User-Agent` header, as `oiv`.
 | the address, then `/`, an id, `/` and a file's path | The bytes of that file. |
 
 The list is asked for at the address exactly as you give it, so an address that ends in `/`
-is asked for with it. A file is asked for one `/` below the address, and a closing `/` of
+is asked for with it. A file is asked for one `/` under the address, and a closing `/` of
 the address is not doubled.
 
 ```json
@@ -330,7 +330,7 @@ the address is not doubled.
 
 | Field | What it holds |
 |---|---|
-| `format` | `oiv-reference-service/1`. A list in another format is refused. |
+| `format` | `oiv-reference-service/1`, and a list in another format is refused. |
 | `references` | One entry for each reference the token may fetch. |
 | `id` | The reference's name. Its folder on this machine takes the same name. |
 | `label`, `kind`, `model`, `reasoning`, `same_service`, `weights` | What the reference's `reference.json` says, repeated so that a list can be read without a download. The program takes them from `reference.json` itself. |
@@ -403,7 +403,7 @@ removed. Where an earlier copy cannot be put back, the refusal says where it is 
   folder to the shapes of the [folder format](#a-reference-as-a-folder), so a folder that
   was fetched is one that replays.
 - A fetch into a place where something other than a reference folder already has the
-  reference's name. What is there is left alone.
+  reference's name, and what is there is left alone.
 - A place that cannot be written to. The refusal gives what the system reported and the
   advice that fits it, which is to free some space only when the disk is full.
 
