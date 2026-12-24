@@ -147,8 +147,10 @@
       {% endif %}
       {% if panel.trusted %}
       <div class="trusted"><span class="soft">Trusted source</span><strong>{{ panel.trusted }}</strong><a href="/mechanisms">Change</a></div>
-      {% else %}
+      {% elif panel.pinned %}
       <div class="trusted"><span class="soft">In place of a reference</span><strong>The fingerprints of what you trust</strong><span class="soft">From the model's maker or from somebody else you trust.</span></div>
+      {% else %}
+      <div class="trusted"><span class="soft">In place of a reference</span><strong>No fingerprints named yet</strong><span class="soft">Name the ones you trust as <code>trusted</code> in your config file, from the model's maker or from somebody else you trust. Until then a proof that holds reads Can’t tell.</span></div>
       {% endif %}
       {% if panel.state == "key" %}
       <div class="nothing"><p>{{ panel.ask.host }} has to be asked a few short questions, and that needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
