@@ -4,8 +4,9 @@ import dataclasses
 import pytest
 
 from conftest import line, write_jsonl
-from helpers import Maker, make_reference
+from helpers import Source, wide_reference
 from oiv.config import load_config
+from oiv.evidence import in_turn
 from oiv.home import Home
 from oiv.library import OWN, Library
 from oiv.references import folder
@@ -49,10 +50,10 @@ class Told:
 
 @pytest.fixture
 def world(tmp_path):
-    folder.save(make_reference(), tmp_path / "references" / "model-x")
-    for name, maker in (("honest", Maker()), ("tilted", Maker(tilt=0.3))):
+    folder.save(wide_reference(honest=3), tmp_path / "references" / "model-x")
+    for name, source in (("same", Source()), ("other", Source(taste=2))):
         write_jsonl(tmp_path / "runs" / f"{name}.jsonl", [
-            line(a.question, a.text, ts=1000.0 + i, pt=a.prompt_tokens, first=a.first_token) for i, a in enumerate(maker.answers(20, seed=5))])
+            line(a.question, a.text, ts=1000.0 + i, pt=a.prompt_tokens, first=a.first_token) for i, a in enumerate(source.answers(8, seed=5))])
     (tmp_path / "config.toml").write_text(CONFIG.format(root=tmp_path))
     return tmp_path
 
@@ -71,72 +72,151 @@ def press(library, session, chosen=None, job=None):
     return Reports(library.home).load(verify(library, Reports(library.home), subject, choices, turns, job or Told(), exclude=session.digest))
 
 
+def scale(report, place=-1):
+    return [m for m in report["mechanisms"] if m["method"] == "text-audit"][place]
+
+
 def test_a_press_ends_in_a_report(world):
     library, sessions = opened(world)
-    honest, tilted = press(library, sessions["honest"]), press(library, sessions["tilted"])
-    assert honest["outcome"] == "match" and tilted["outcome"] == "differs"
-    assert honest["host"] == "Alpha" and honest["session"]["id"] == sessions["honest"].id and honest["model"] == "vendor/model-x"
-    assert [m["name"] for m in honest["mechanisms"]] == ["Token count", "First-token probabilities", "Text audit"]
-    assert {m["by"] for m in honest["mechanisms"]} == {"Example Lab"}
-    assert honest["reference"][0]["id"] == "model-x.maker" and honest["reference"][0]["label"] == "the maker's service"
-    assert honest["reference"][0]["by"] == "Example Lab" and honest["reference"][0]["digest"]
-    assert intact(honest) and honest["answers"] == honest["total"] == 100 and honest["asked"] is None
+    same, other = press(library, sessions["same"]), press(library, sessions["other"])
+    assert same["outcome"] == "match" and other["outcome"] == "differs"
+    assert same["host"] == "Alpha" and same["session"]["id"] == sessions["same"].id and same["model"] == "vendor/model-x"
+    assert [m["name"] for m in same["mechanisms"]] == ["Token count", "First-token probabilities", "Text audit"]
+    assert {m["by"] for m in same["mechanisms"]} == {"Example Lab"}
+    assert same["reference"][0]["id"] == "model-x.maker" and same["reference"][0]["label"] == "the maker's service"
+    assert same["reference"][0]["by"] == "Example Lab" and same["reference"][0]["digest"]
+    assert intact(same) and same["asked"] is None
+
+
+def test_a_report_says_how_few_answers_it_took(world):
+    library, sessions = opened(world)
+    same, other = press(library, sessions["same"]), press(library, sessions["other"])
+    assert same["total"] == other["total"] == 400 and other["answers"] < 20 and same["answers"] < 200
+    for report in (same, other):
+        found = scale(report)
+        assert found["answers"] == report["answers"] == len(found["detail"]["trail"]) and found["unit"] == "points" and found["mark"] == 20.0
+        assert abs(found["value"]) >= 20.0
+
+
+def test_the_same_session_is_read_the_same_way_every_time(world):
+    library, sessions = opened(world)
+    first, second = press(library, sessions["same"]), press(library, sessions["same"])
+    assert scale(first)["detail"] == scale(second)["detail"] and sessions["same"].id in scale(first)["detail"]["seed"]
 
 
 def test_the_work_is_told_as_it_goes(world):
     library, sessions = opened(world)
     job = Told()
-    press(library, sessions["tilted"], job=job)
+    report = press(library, sessions["other"], job=job)
     stages = [view.get("stage") for _, view in job.heard]
     assert stages[0] == "loading" and "judging" in stages and stages[-1] == "done"
     counts = [view["answers"] for _, view in job.heard if view.get("stage") == "judging"]
-    assert counts == sorted(counts) and len(set(counts)) > 20 and counts[-1] == 100
+    assert counts == sorted(counts) and counts[0] == 1 and counts[-1] == report["answers"]
+    assert all(view["total"] == 400 for _, view in job.heard)
     found = [view["found"] for _, view in job.heard if view.get("stage") == "judging"]
     assert set(found[-1]) == {"token-count", "first-token", "text-audit"}
     assert found[0]["text-audit"][0]["outcome"] == "not-enough" and found[-1]["text-audit"][0]["outcome"] == "differs"
+    assert [len(view["text-audit"][0]["detail"]["trail"]) for view in found][:3] == [1, 2, 3], "the pointer can be followed answer by answer"
     assert job.view["report"] and job.view["outcome"] == "differs"
     assert "outcome" not in job.heard[-2][1] or job.heard[-2][1]["outcome"] is None, "the outcome comes last"
 
 
 def test_only_what_was_chosen_runs(world):
     library, sessions = opened(world)
-    report = press(library, sessions["tilted"], chosen={"token-count"})
-    assert [m["method"] for m in report["mechanisms"]] == ["token-count"] and report["outcome"] == "match"
+    report = press(library, sessions["other"], chosen={"text-audit"})
+    assert [m["method"] for m in report["mechanisms"]] == ["text-audit"] and report["outcome"] == "differs"
 
 
-def test_a_mark_of_ones_own_counts(world):
+def test_what_a_host_reports_about_itself_decides_nothing(world):
     library, sessions = opened(world)
-    library.set_mark("text-audit", "text-audit", 1000.0)
-    report = press(library, sessions["tilted"], chosen={"text-audit"})
-    assert report["outcome"] == "match" and report["mechanisms"][0]["mark"] == 1000.0
+    report = press(library, sessions["other"], chosen={"token-count", "first-token"})
+    assert [(m["method"], m["outcome"]) for m in report["mechanisms"]] == [("token-count", "same"), ("first-token", "other")]
+    assert report["outcome"] == "unclear" and report["answers"] == report["total"] == 400
+
+
+def test_a_line_of_ones_own_counts(world):
+    library, sessions = opened(world)
+    usual = press(library, sessions["same"], chosen={"text-audit"})
+    library.set_mark("text-audit", "text-audit", 40.0)
+    far = press(library, sessions["same"], chosen={"text-audit"})
+    assert far["outcome"] == "match" and scale(far)["mark"] == 40.0 and scale(far)["value"] >= 40.0 and far["answers"] > usual["answers"]
+    library.set_mark("text-audit", "text-audit", 10.0)
+    near = press(library, sessions["same"], chosen={"text-audit"})
+    assert scale(near)["mark"] == 10.0 and near["answers"] < usual["answers"]
+    assert scale(near)["detail"]["trail"] == scale(usual)["detail"]["trail"][:near["answers"]]
+
+
+def test_a_mark_that_is_no_line_of_the_scale_is_passed_over(world):
+    library, sessions = opened(world)
+    usual = press(library, sessions["same"], chosen={"text-audit"})
+    library.home.set("marks", {"text-audit": {"text-audit": 2.772}})  # what an older version kept for the measure before this one
+    assert scale(press(library, sessions["same"], chosen={"text-audit"}))["detail"] == scale(usual)["detail"]
+
+
+def added(library, name, taste, seed=12):
+    other = wide_reference(taste=taste, seed=seed)
+    other.id, other.model, other.label = name, "vendor/model-x", name
+    folder.save(other, library.home.place("references", name))
+    return library.add(name.title(), ["token-count", "text-audit"], name)
 
 
 def test_two_references_in_one_press(world):
     library, sessions = opened(world)
-    other = make_reference(seed=12)
-    other.id, other.model, other.label = "mine", "vendor/model-x", "my reference"
-    folder.save(other, library.home.place("references", "mine"))
-    library.add("My model X", ["token-count", "text-audit"], "mine")
+    added(library, "mine", taste=1)
     job = Told()
-    report = press(library, sessions["tilted"], job=job)
+    report = press(library, sessions["other"], job=job)
     assert [(m["name"], m["by"]) for m in report["mechanisms"]] == [
         ("Token count", "Example Lab"), ("First-token probabilities", "Example Lab"), ("Text audit", "Example Lab"),
-        ("My model X, token count", "Yourself"), ("My model X, text audit", "Yourself")]
+        ("Mine, token count", "Yourself"), ("Mine, text audit", "Yourself")]
     assert [r["id"] for r in report["reference"]] == ["model-x.maker", "mine"]
-    assert report["outcome"] == "differs"
+    assert report["outcome"] == "differs" and report["total"] == 800
+    assert report["answers"] == scale(report, 0)["answers"] + scale(report, 1)["answers"]
     counts = [view["answers"] for _, view in job.heard if view.get("stage") == "judging"]
-    assert counts == sorted(counts) and counts[-1] == 200 == job.view["total"], "both rounds count as one stretch of work"
+    assert counts == sorted(counts) and counts[-1] == report["answers"] and job.view["total"] == 800, "both rounds count as one stretch of work"
+
+
+def test_answers_that_match_one_honest_source_of_the_model_match(world):
+    library, sessions = opened(world)
+    added(library, "elsewhere", taste=2)
+    report = press(library, sessions["other"])
+    assert [scale(report, 0)["outcome"], scale(report, 1)["outcome"]] == ["differs", "match"] and report["outcome"] == "match"
 
 
 def test_a_mechanism_that_cannot_run_is_in_the_report_with_the_reason(world):
     library, sessions = opened(world)
-    bare = dataclasses.replace(sessions["honest"], with_probabilities=0)
+    bare = dataclasses.replace(sessions["same"], with_probabilities=0)
     turns = [dataclasses.replace(t, first_token=None) for t in load_turns(bare)]
     choices = library.choices(bare, {t.question for t in turns})
     subject = Subject(bare.id, "Alpha", "vendor/model-x", "past", "probe-run", None)
     report = Reports(library.home).load(verify(library, Reports(library.home), subject, choices, turns, Told(), exclude=bare.digest))
     part = {m["method"]: m for m in report["mechanisms"]}["first-token"]
     assert part["outcome"] == "cannot" and "probabilities" in part["why"] and report["outcome"] == "match"
+
+
+def test_a_host_that_is_asked_is_read_as_its_answers_come_and_told_when_no_more_are_needed(world):
+    library, sessions = opened(world)
+    turns = load_turns(sessions["other"])
+    choices = [dataclasses.replace(c, how="ask") for c in library.choices(sessions["other"], {t.question for t in turns})]
+    said = []
+
+    def ask(reference, methods, so_far):
+        got = []
+        for turn in in_turn(turns):
+            got.append(turn)
+            said.append(so_far(got, said="Asking Alpha", asked="run-1", most=len(turns)))
+            if said[-1]:
+                break
+        return got, {"run": "run-1", "answers": len(got), "dollars": 0.01}
+
+    job, reports = Told(), Reports(library.home)
+    subject = Subject("s", "Alpha", "vendor/model-x", "past", "opencode", None)
+    report = reports.load(verify(library, reports, subject, choices, [], job, ask=ask))
+    assert report["outcome"] == "differs" and report["asked"] == {"run": "run-1", "answers": len(said), "dollars": 0.01}
+    assert said[-1] is True and said.count(True) == 1 and len(said) < 20 and report["answers"] == len(said)
+    assert "/asked/" in scale(report)["detail"]["seed"]
+    asking = [view for _, view in job.heard if view.get("stage") == "asking"]
+    assert [view["answers"] for view in asking] == [*range(1, len(said) + 1), len(said)], "it looks once more at what came after its last look"
+    assert asking[-1]["asked"] == "run-1" and asking[-1]["most"] == 400
 
 
 def test_nothing_that_can_run_is_refused(world):

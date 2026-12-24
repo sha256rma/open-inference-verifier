@@ -144,19 +144,27 @@ every = 20
 """
 
 
-def build_audit_world(root: Path) -> Path:
+def build_audit_world(root: Path, wide: bool = False) -> Path:
     """A made-up audit: a reference, five honest runs, eight sessions on the maker's service
     reached through a router, fourteen sessions on another service, one session with
-    reasoning on and one of another model. Returns the folder, which holds config.toml."""
-    from helpers import Maker
+    reasoning on and one of another model. Returns the folder, which holds config.toml.
+
+    Five questions are too few for the evidence to reach a line. A `wide` audit asks fifty more, to which
+    the other service answers as another model does, so that its sessions differ and the maker's match."""
+    from helpers import EVERY, QUESTIONS, WIDE, Maker
 
     root.mkdir(parents=True, exist_ok=True)
     question = lambda q, text: {"id": q, "text": text}
+    more = [question(q, f"Name one thing from shelf {q[-2:]}. One word." if q.startswith("t1-") else f"Continue the story of house {q[-2:]}.")
+            for q in (WIDE if wide else [])]
+    asked = EVERY if wide else QUESTIONS
     questions = {"version": "test", "model": "model-x", "tests": {
         "t1": {"temperature": 1.0, "max_tokens": 16, "questions": [
-            question("t1-fruit", "Name one fruit. One word."), question("t1-tool", "Name one tool. One word.")]},
+            question("t1-fruit", "Name one fruit. One word."), question("t1-tool", "Name one tool. One word."),
+            *(one for one in more if one["id"].startswith("t1-"))]},
         "t3": {"temperature": 1.0, "max_tokens": 20, "questions": [
-            question("t3-rivers", "Continue this paragraph about rivers."), question("t3-winter", "Continue this paragraph about winter.")]},
+            question("t3-rivers", "Continue this paragraph about rivers."), question("t3-winter", "Continue this paragraph about winter."),
+            *(one for one in more if one["id"].startswith("t3-"))]},
         "t4": {"temperature": 1.0, "max_tokens": 88, "questions": [question("t4-digits", "Write a string of random digits.")]},
     }}
     (root / "questions.json").write_text(json.dumps(questions), encoding="utf-8")
@@ -168,7 +176,7 @@ def build_audit_world(root: Path) -> Path:
         routes[key] = {"group": group, "node": "https://node.example", "upstream": "https://hub.example/api/v1",
                        "endpoint": key.split(":")[-1], "model_path": key, "whitelisted": group == "approved", "enabled": True}
         records = []
-        for i, a in enumerate(maker.answers(per_question, seed=seed)):
+        for i, a in enumerate(maker.answers(per_question, seed=seed, questions=asked)):
             record = line(a.question, a.text, ts=began + 2.0 * i, provider=provider, pt=a.prompt_tokens,
                           first=a.first_token, id=f"{folder}-{stem}-{i}")
             record.update(changes)
@@ -183,7 +191,7 @@ def build_audit_world(root: Path) -> Path:
         for r in range(4):
             run(tag, f"wl:node:same{r}", Maker(), 8, 200 + 10 * r + t, "hub:Maker", start + 86400 * (t + 1) + 600 * r)
         for r in range(7):
-            run(tag, f"fp8:other{r}", Maker(tilt=0.3, prompt_tokens=13), 8, 300 + 10 * r + t, f"hub:Other{r}",
+            run(tag, f"fp8:other{r}", Maker(tilt=0.3, prompt_tokens=13, taste=2), 8, 300 + 10 * r + t, f"hub:Other{r}",
                 start + 86400 * (t + 1) + 6000 + 600 * r, group="declares fp8",
                 **({"model": "hosted/other3/model-x"} if r == 3 else {}))
     flaky = root / "runs" / "audit1" / "wl_node_same0.jsonl"

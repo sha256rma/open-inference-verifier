@@ -91,12 +91,58 @@ def test_a_distance_has_two_digits_or_more_when_it_is_close_to_nothing(value, sa
 
 
 def test_a_finding_says_what_was_measured_and_what_is_allowed():
-    assert words.finding(part()) == "Distance 1.00. Honest answers stay under 2.77."
-    count = lambda differing, compared, mark=0, **more: words.finding(part("token-count", "differs", differing, mark, compared=compared, **more))
+    assert words.finding(part("first-token", "same", 1.0, 2.772)) == "Distance 1.00. Honest answers stay under 2.77."
+    count = lambda differing, compared, mark=0, **more: words.finding(part("token-count", "other", differing, mark, compared=compared, **more))
     assert count(0, 5) == "The count is right on all 5 questions." and count(0, 1) == "The count is right on 1 question."
     assert count(2, 5, examples={"t1-fruit": [12, 13]}) == (
         "The count is off on 2 of 5 questions, for example 13 tokens where the real model has 12.")
     assert count(1, 5, mark=2) == "The count is off on 1 of 5 questions. Up to 2 are allowed."
+
+
+def test_a_finding_of_the_scale_says_how_many_answers_it_took_and_where_the_pointer_stood():
+    scale = lambda outcome, value, answers, why="": words.finding({**part("text-audit", outcome, value, 20.0), "answers": answers, "why": why})
+    assert scale("match", 20.13, 67) == "Enough after 67 answers, at +20.1 points."
+    assert scale("differs", -24.24, 5) == "Enough after 5 answers, at \u221224.2 points."
+    assert scale("not-enough", 6.18, 50, "The answers ran out before the evidence was enough.") == (
+        "The answers ran out before the evidence was enough. The pointer stood at +6.2 points after 50 answers.")
+    assert scale("not-enough", 0.0, 1, "It ran out.") == "It ran out. The pointer stood at 0.0 points after 1 answer."
+
+
+@pytest.mark.parametrize("value, said", [(20.0, "+20.0"), (-20.04, "\u221220.0"), (0.0, "0.0"), (-0.01, "0.0"), (3.25, "+3.2"), (-7.96, "\u22128.0")])
+def test_points_carry_their_sign(value, said):
+    assert words.points(value) == said
+
+
+def report(outcome, *parts, labels=("Maker\u2019s service",)):
+    return {"outcome": outcome, "reference": [{"id": f"r{place}", "label": label} for place, label in enumerate(labels)],
+            "mechanisms": [{**part(method, found), "reference": reference} for method, found, reference in parts]}
+
+
+def test_a_conclusion_says_what_was_seen_and_accuses_nobody():
+    assert words.conclusion(report("match", ("text-audit", "match", "r0"))) == "These answers look like Maker\u2019s service."
+    differs = words.conclusion(report("differs", ("text-audit", "differs", "r0")))
+    assert differs.startswith("These answers do not look like Maker\u2019s service. This does not say why.")
+    for word in ("cheat", "fraud", "fake", "lie", "verified", "weights"):
+        assert word not in differs.lower(), word
+
+
+def test_a_conclusion_names_the_reference_the_outcome_comes_from_and_never_one_a_note_was_held_against():
+    two = ("Maker\u2019s service", "My own run")
+    said = words.conclusion(report("match", ("text-audit", "differs", "r0"), ("token-count", "same", "r0"), ("text-audit", "match", "r1"), labels=two))
+    assert said == "These answers look like My own run."
+
+
+def test_a_conclusion_says_why_nothing_could_be_told():
+    ran_out = report("unclear", ("text-audit", "not-enough", "r0"), ("token-count", "same", "r0"))
+    assert words.conclusion(ran_out) == "The answers ran out before the evidence was enough."
+    notes = report("unclear", ("token-count", "other", "r0"), ("first-token", "same", "r0"))
+    assert words.conclusion(notes) == "Nothing that was chosen reads the answers themselves. What a host reports about itself decides nothing."
+    assert words.conclusion(report("unclear", ("text-audit", "cannot", "r0"))) == "Too little could be compared."
+
+
+def test_every_finding_has_a_word():
+    assert [words.OUTCOMES[found] for found in ("match", "differs", "unclear", "same", "other")] == [
+        "Matches", "Differs", "Can\u2019t tell", "Same", "Not the same"]
 
 
 @pytest.mark.parametrize("outcome", ["cannot", "not-enough"])
@@ -106,9 +152,10 @@ def test_a_finding_that_measured_nothing_says_what_is_missing(outcome):
 
 
 def test_a_gauge_puts_the_mark_at_sixty_and_never_leaves_its_track():
-    assert words.gauge(part(value=2.772)) == {"fill": 60.0, "mark": 60}
-    assert words.gauge(part(value=1e300))["fill"] == 100.0 and words.gauge(part(value=-50.0))["fill"] == 2.0
-    assert words.gauge(part(value=0.5, mark=0.0))["fill"] == 100.0  # over a mark of nothing
+    first = lambda **more: part("first-token", "same", **more)
+    assert words.gauge(first(value=2.772)) == {"fill": 60.0, "mark": 60}
+    assert words.gauge(first(value=1e300))["fill"] == 100.0 and words.gauge(first(value=-50.0))["fill"] == 2.0
+    assert words.gauge(first(value=0.5, mark=0.0))["fill"] == 100.0  # over a mark of nothing
     assert words.gauge(part("token-count", "differs", 5, 0, compared=5)) == {"fill": 100.0, "mark": 0}
 
 

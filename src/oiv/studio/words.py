@@ -7,7 +7,10 @@ from pathlib import Path
 
 from oiv.redact import redact
 
-OUTCOMES = {"match": "Matches", "differs": "Differs", "unclear": "Can\u2019t tell", "not-enough": "Too little yet", "cannot": "Can\u2019t run"}
+# What a finding is called. The last two are what a note found, which is no outcome.
+OUTCOMES = {"match": "Matches", "differs": "Differs", "unclear": "Can\u2019t tell", "not-enough": "Too little yet", "cannot": "Can\u2019t run",
+            "same": "Same", "other": "Not the same"}
+DECIDES = ("text-audit", "proof")  # the methods whose finding is an outcome. The others are notes beside them
 
 
 def number(value) -> str:
@@ -133,10 +136,21 @@ def distance(value: float) -> str:
     return text.replace("-", "\u2212")
 
 
+def points(value: float) -> str:
+    """Where the pointer stands, with its sign and one digit after the point."""
+    text = f"{value:+.1f}"
+    return "0.0" if text in ("+0.0", "-0.0") else text.replace("-", "\u2212")
+
+
 def finding(part: dict) -> str:
     """What one mechanism measured, in one or two short sentences. `part` is a part of a report."""
     if part["method"] == "proof" and part["detail"].get("weights") in WEIGHTS_IN_SHORT:
         return f"{part['why'].rstrip('. ')}. {WEIGHTS_IN_SHORT[part['detail']['weights']]}"  # the verifier's own words, then whose weights
+    if part["method"] == "text-audit" and part["value"] is not None and part["outcome"] != "cannot":
+        read = plural(part["answers"], "answer")
+        if part["outcome"] in ("match", "differs"):
+            return f"Enough after {read}, at {points(part['value'])} points."
+        return f"{part['why']} The pointer stood at {points(part['value'])} points after {read}."
     if part["outcome"] in ("cannot", "not-enough") or part["value"] is None:
         return part["why"]  # a proof's verifier speaks for itself here
     if part["method"] == "token-count":
@@ -180,13 +194,18 @@ def conclusion(report: dict) -> str:
             return f"{fits} {ABOUT_WEIGHTS[about]}"
         return ("The proof fits this answer. The model it names gave exactly this answer to exactly this question." if report["outcome"] == "match" else
                 "The proof does not fit this answer. The answer, the question or the proof was changed, or another model gave the answer.")
-    seen = {part.get("reference") for part in report["mechanisms"] if part["outcome"] == report["outcome"]}
+    decides = [part for part in report["mechanisms"] if part["method"] in DECIDES]
+    seen = {part.get("reference") for part in decides if part["outcome"] == report["outcome"]}
     labels = dict.fromkeys(shown(held["label"]) for held in [r for r in report["reference"] if r["id"] in seen] or report["reference"])
     if report["outcome"] == "match":
         return f"These answers look like {' and '.join(labels) or 'the real model'}."
     if report["outcome"] == "differs":
         return (f"These answers do not look like {' or '.join(labels) or 'the real model'}. This does not say why. "
                 "The host may run another version, another setup or another model.")
+    if not decides:
+        return "Nothing that was chosen reads the answers themselves. What a host reports about itself decides nothing."
+    if any(part["outcome"] == "not-enough" for part in decides):
+        return "The answers ran out before the evidence was enough."
     return "Too little could be compared."
 
 
