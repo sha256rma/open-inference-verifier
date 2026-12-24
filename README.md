@@ -4,7 +4,7 @@ Find out if the host you pay for an open model gives you that model's answers, a
 sending it calls when it does not.
 
 <p align="center">
-  <img src="docs/figures/how-it-works.svg" width="100%" alt="A reference is made once for each model, from a source you trust. A session is then verified with the mechanisms you pick. Each one measures how far the answers lie from the reference, and the session gets a result.">
+  <img src="docs/figures/how-it-works.svg" width="100%" alt="A reference is made once for each model, from a source you trust. A session's answers are read against it, one at a time, and each answer moves a pointer on one scale. The reading stops at the first of two lines, Matches or Differs, and the result goes into a report. It reads Can't tell when the answers run out between the lines.">
 </p>
 
 When you buy inference for an open model, you get text back and a model name on the invoice.
@@ -172,6 +172,10 @@ uv run oiv disconnect
 
 Each answer moves a pointer toward Matches or toward Differs, and the reading stops at the
 first of two lines. The lines stand at odds of 100 to 1 unless you set others.
+
+<p align="center">
+  <img src="docs/figures/scale.svg" width="100%" alt="Two readings of made-up answers on the scale, each drawn as the way the pointer took between two dotted lines. The first reaches the upper line, Matches +20, after 115 answers. The second reaches the lower line, Differs −20, after 5 answers.">
+</p>
 
 | Result | What it means |
 |---|---|

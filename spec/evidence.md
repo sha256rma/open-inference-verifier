@@ -5,6 +5,10 @@ measured in points, and the reading stops when the pointer reaches one of two li
 page says where the points come from and what a reading may be taken to say, so that a
 careful reader can trust the scale or attack it. The code is `src/oiv/evidence.py`.
 
+<p align="center">
+  <img src="../docs/figures/scale.svg" width="100%" alt="Two readings of made-up answers on the scale, each drawn as the way the pointer took between two dotted lines. The first reaches the upper line, Matches +20, after 115 answers. The second reaches the lower line, Differs −20, after 5 answers.">
+</p>
+
 ## What is compared
 
 A reference holds answers from a source you trust, many to each question
