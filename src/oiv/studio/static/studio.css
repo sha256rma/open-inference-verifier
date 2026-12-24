@@ -178,12 +178,9 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .scale.running .scale-dot { animation: reading 1.1s ease-in-out infinite; }
 @keyframes reading { 50% { r: 6.5px; } }
 
-/* where a value lies against its mark, and how far a piece of work has come */
-.track { display: block; width: 100%; height: 4px; border-radius: 2px; overflow: hidden; }
-.track-bed { fill: var(--line); }
-.track-fill { fill: var(--ink-2); transition: width .25s linear; }
-.track-mark { fill: var(--ink); }
+/* how far a piece of work has come */
 .progress svg { display: block; width: 100%; height: 3px; border-radius: 2px; overflow: hidden; }
+.progress-bed { fill: var(--line); }
 .progress-fill { fill: var(--ink); transition: width .25s linear; }
 
 /* boxes */

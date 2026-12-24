@@ -187,15 +187,7 @@ def test_every_finding_has_a_word():
 @pytest.mark.parametrize("outcome", ["cannot", "not-enough"])
 def test_a_finding_that_measured_nothing_says_what_is_missing(outcome):
     nothing = part(outcome=outcome, value=None, mark=None, why="It needs at least two answers to the same question.")
-    assert words.finding(nothing) == "It needs at least two answers to the same question." and words.gauge(nothing) is None
-
-
-def test_a_gauge_puts_the_mark_at_sixty_and_never_leaves_its_track():
-    first = lambda **more: part("first-token", "same", **more)
-    assert words.gauge(first(value=2.772)) == {"fill": 60.0, "mark": 60}
-    assert words.gauge(first(value=1e300))["fill"] == 100.0 and words.gauge(first(value=-50.0))["fill"] == 2.0
-    assert words.gauge(first(value=0.5, mark=0.0))["fill"] == 100.0  # over a mark of nothing
-    assert words.gauge(part("token-count", "differs", 5, 0, compared=5)) == {"fill": 100.0, "mark": 0}
+    assert words.finding(nothing) == "It needs at least two answers to the same question."
 
 
 # one saved answer ---------------------------------------------------------------------------------
