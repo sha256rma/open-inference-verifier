@@ -122,6 +122,26 @@ def test_a_config_that_is_not_toml_is_explained_in_one_line(tmp_path, capsys):
 
 
 # OpenCode ----------------------------------------------------------------------------------
+HERE = "http://127.0.0.1:8740/v1"
+EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.toml"
+
+
+def free_port() -> int:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        return free.getsockname()[1]
+
+
+@pytest.fixture
+def nobody(tmp_path, monkeypatch):
+    """Somebody who installed the program a moment ago. There is no config and OpenCode knows nothing of the studio."""
+    monkeypatch.setenv("HOME", str(tmp_path / "person"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("OIV_CONFIG", raising=False)
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    return tmp_path / "person"
+
+
 @pytest.fixture
 def person(tmp_path, monkeypatch):
     """Somebody with a config of their own and an OpenCode that is connected to the studio on its usual port."""
@@ -130,34 +150,156 @@ def person(tmp_path, monkeypatch):
     root = tmp_path / "world"
     root.mkdir()
     (root / "config.toml").write_text(f'[studio]\ncache = "{root}/cache"\ndata = "{root}/data"\n')
-    Home(root / "data").set("opencode", opencode_config.connect("http://127.0.0.1:8740/v1"))
+    opencode_config.connect(HERE, Home(root / "data"))
     return root / "config.toml"
 
 
+def plugin(home: Path) -> Path:
+    return home / ".config" / "opencode" / "plugins" / "oiv"
+
+
+def kept(home: Path) -> dict:
+    """What the file beside the plugin holds."""
+    return json.loads((plugin(home) / "oiv.json").read_text())
+
+
+def test_opencode_is_connected_from_the_command_line(nobody, tmp_path, capsys):
+    port = free_port()
+    config = tmp_path / "config.toml"
+    config.write_text(f'[studio]\nport = {port}\ncache = "{tmp_path}/cache"\ndata = "{tmp_path}/data"\n')
+    assert cli.main(["connect", "opencode", "--config", str(config)]) == 0
+    printed = capsys.readouterr()
+    assert kept(nobody)["address"] == f"http://127.0.0.1:{port}/v1"
+    assert f"OpenCode is connected. Its calls to OpenRouter go through the studio at http://127.0.0.1:{port} from now on." in printed.out
+    assert "oiv studio" in printed.out and printed.err == "", "nothing runs there yet, so it says how to start the studio"
+    with socket.socket() as studio:
+        studio.bind(("127.0.0.1", port))
+        studio.listen()
+        assert cli.main(["connect", "opencode", "--config", str(config)]) == 0
+        assert "oiv studio" not in capsys.readouterr().out
+
+
+def test_connecting_keeps_one_secret_on_both_sides_and_prints_it_nowhere(nobody, tmp_path, capsys):
+    config = tmp_path / "config.toml"
+    config.write_text(f'[studio]\ncache = "{tmp_path}/cache"\ndata = "{tmp_path}/data"\n')
+    assert cli.main(["connect", "opencode", "--port", str(free_port()), "--config", str(config)]) == 0
+    secret, printed = kept(nobody)["secret"], capsys.readouterr()
+    assert Home(tmp_path / "data").key("opencode-plugin") == secret and len(secret) == 64
+    assert secret not in printed.out + printed.err
+    assert cli.main(["disconnect", "opencode", "--config", str(config)]) == 0
+    assert Home(tmp_path / "data").key("opencode-plugin") is None and not plugin(nobody).exists()
+    assert secret not in "".join(capsys.readouterr())
+
+
+def test_connect_takes_the_port_of_a_studio_that_was_started_on_another_one(person, capsys):
+    port = free_port()
+    assert cli.main(["connect", "opencode", "--port", str(port), "--config", str(person)]) == 0
+    assert opencode_config.state(f"http://127.0.0.1:{port}/v1").kind == "here" and f"http://127.0.0.1:{port} " in capsys.readouterr().out
+
+
+def test_connect_and_disconnect_need_no_config_and_write_none(nobody, capsys):
+    port = free_port()
+    assert cli.main(["connect", "opencode", "--port", str(port)]) == 0
+    assert (plugin(nobody) / "server.js").is_file() and Home(nobody / ".local" / "share" / "oiv").key("opencode-plugin") == kept(nobody)["secret"]
+    assert cli.main(["disconnect", "opencode"]) == 0
+    assert "directly again" in capsys.readouterr().out and not plugin(nobody).exists()
+    assert not (nobody / ".config" / "oiv").exists()
+
+
+def test_the_word_opencode_can_be_left_out_and_another_program_is_refused(nobody, capsys):
+    assert cli.main(["connect", "--port", str(free_port())]) == 0 and plugin(nobody).is_dir()
+    assert cli.main(["disconnect"]) == 0 and not plugin(nobody).exists()
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["connect", "another-program"])
+    assert refused.value.code == 2 and "opencode" in capsys.readouterr().err
+
+
+def test_a_folder_that_cannot_be_written_ends_connect_in_one_line(nobody, capsys):
+    folder = nobody / ".config" / "opencode"
+    folder.mkdir(parents=True)
+    folder.chmod(0o500)
+    try:
+        assert cli.main(["connect", "opencode", "--port", str(free_port())]) == 1
+    finally:
+        folder.chmod(0o700)
+    printed = capsys.readouterr()
+    assert printed.out == "" and printed.err.count("\n") == 1 and printed.err.startswith("OpenCode's plugin folder could not be written (")
+
+
 def test_opencode_is_put_back_from_the_command_line(person, capsys):
-    assert cli.main(["disconnect", "--config", str(person)]) == 0
-    assert "directly again" in capsys.readouterr().out and opencode_config.state("http://127.0.0.1:8740/v1").kind == "straight"
-    assert cli.main(["disconnect", "--config", str(person)]) == 0
+    assert cli.main(["disconnect", "opencode", "--config", str(person)]) == 0
+    assert "directly again" in capsys.readouterr().out and opencode_config.state(HERE).kind == "straight"
+    assert cli.main(["disconnect", "opencode", "--config", str(person)]) == 0
     assert "not connected" in capsys.readouterr().out
 
 
 def test_a_studio_that_moved_to_another_port_is_taken_out_too(person, capsys):
-    assert cli.main(["disconnect", "--config", str(person)]) == 0
-    Home(person.parent / "data").set("opencode", opencode_config.connect("http://127.0.0.1:9100/v1"))
+    opencode_config.connect("http://127.0.0.1:9100/v1", Home(person.parent / "data"))
     assert cli.main(["disconnect", "--config", str(person)]) == 0
     assert opencode_config.state("http://127.0.0.1:9100/v1").kind == "straight"
 
 
-def test_a_studio_that_stops_says_that_opencode_still_needs_it(person, monkeypatch, capsys):
+def test_an_address_an_older_version_wrote_into_the_config_is_taken_out_too(person, capsys):
+    cli.main(["disconnect", "--config", str(person)])
+    written = person.parent.parent / "person" / ".config" / "opencode" / "opencode.json"
+    written.write_text(json.dumps({"$schema": "https://opencode.ai/config.json", "providers": {"openrouter": {"settings": {"baseURL": HERE}}}}))
+    Home(person.parent / "data").set("opencode", {"address": HERE, "path": str(written), "made": True, "before": None})
+    capsys.readouterr()
+    assert cli.main(["disconnect", "opencode", "--config", str(person)]) == 0
+    assert "directly again" in capsys.readouterr().out and not written.exists()
+
+
+def test_a_studio_that_stops_says_what_opencode_does_without_it(person, monkeypatch, capsys):
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
+    port = free_port()
     person.write_text(person.read_text().replace("[studio]\n", f"[studio]\nport = {port}\n"))
-    opencode_config.connect(f"http://127.0.0.1:{port}/v1")
+    opencode_config.connect(f"http://127.0.0.1:{port}/v1", Home(person.parent / "data"))
     assert cli.main(["studio", "--no-browser", "--config", str(person)]) == 0
-    assert "uv run oiv disconnect" in capsys.readouterr().out
+    assert "oiv disconnect opencode" in capsys.readouterr().out
     cli.main(["disconnect", "--config", str(person)])
     capsys.readouterr()
     assert cli.main(["studio", "--no-browser", "--config", str(person)]) == 0
     assert "OpenCode" not in capsys.readouterr().out
+
+
+def test_a_studio_that_starts_brings_the_plugin_and_its_side_of_the_secret_up_to_date(person, monkeypatch, capsys):
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    port, data, home = free_port(), Home(person.parent / "data"), person.parent.parent / "person"
+    opencode_config.connect(f"http://127.0.0.1:{port}/v1", data)
+    copy = plugin(home) / "server.js"
+    shipped = copy.read_text()
+    copy.write_text("// what an older version put here\n")
+    data.forget_key("opencode-plugin")
+    assert cli.main(["studio", "--no-browser", "--port", str(port), "--config", str(person)]) == 0
+    assert copy.read_text() == shipped and data.key("opencode-plugin") == kept(home)["secret"]
+    assert kept(home)["secret"] not in "".join(capsys.readouterr())
+
+
+# the first start ---------------------------------------------------------------------------
+def test_the_first_start_of_the_studio_writes_the_example_config_and_says_so(nobody, capsys):
+    written = nobody / ".config" / "oiv" / "config.toml"
+    assert cli.main(["studio", "--no-browser", "--port", str(free_port())]) == 0
+    printed = capsys.readouterr()
+    assert written.read_text(encoding="utf-8") == EXAMPLE.read_text(encoding="utf-8") and written.stat().st_mode & 0o777 == 0o600
+    assert f"There was no config yet, so the example was written to {written}." in printed.out and "OpenCode" in printed.out
+    assert cli.main(["studio", "--no-browser", "--port", str(free_port())]) == 0
+    assert "no config" not in capsys.readouterr().out, "the second start finds it and says nothing"
+
+
+def test_the_config_an_environment_names_is_the_one_that_is_written(nobody, monkeypatch, tmp_path):
+    monkeypatch.setenv("OIV_CONFIG", str(tmp_path / "mine" / "oiv.toml"))
+    assert cli.main(["studio", "--no-browser", "--port", str(free_port())]) == 0
+    assert (tmp_path / "mine" / "oiv.toml").is_file() and not (nobody / ".config" / "oiv").exists()
+
+
+def test_a_config_that_was_named_and_is_missing_is_never_written(nobody, tmp_path, capsys):
+    assert cli.main(["studio", "--no-browser", "--config", str(tmp_path / "nope.toml")]) == 2
+    assert "No config file at" in capsys.readouterr().err and not (tmp_path / "nope.toml").exists()
+
+
+@pytest.mark.parametrize("command", ["replay", "validate"])
+def test_a_command_that_needs_a_config_says_how_to_get_one(nobody, command, capsys):
+    assert cli.main([command]) == 2
+    error = capsys.readouterr().err
+    assert error.count("\n") == 1 and "No config file at" in error and "oiv studio" in error
+    assert not (nobody / ".config" / "oiv").exists()
