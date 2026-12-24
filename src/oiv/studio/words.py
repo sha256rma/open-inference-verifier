@@ -209,6 +209,18 @@ def conclusion(report: dict) -> str:
     return "Too little could be compared."
 
 
+def took(report: dict) -> str:
+    """How many of the answers a verification read, in one short sentence. Nothing for one that read none."""
+    read, total = report.get("answers"), report.get("total")
+    if not isinstance(read, int) or not isinstance(total, int) or isinstance(read, bool) or read < 1 or total < read:
+        return ""
+    if any(part["method"] == "proof" for part in report["mechanisms"]):
+        return ""
+    if report["outcome"] in ("match", "differs"):
+        return f"Enough after {number(read)} of {plural(total, 'answer')}."
+    return f"Read {'all ' if read == total and total > 1 else ''}{plural(read, 'answer')}." if read == total else f"Read {number(read)} of {plural(total, 'answer')}."
+
+
 def gauge(part: dict) -> dict | None:
     """Where a value lies on a track, in percent, with the mark at 60. None when nothing was measured."""
     if part["value"] is None or part["outcome"] in ("cannot", "not-enough"):

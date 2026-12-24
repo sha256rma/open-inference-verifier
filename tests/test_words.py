@@ -140,6 +140,19 @@ def test_a_conclusion_says_why_nothing_could_be_told():
     assert words.conclusion(report("unclear", ("text-audit", "cannot", "r0"))) == "Too little could be compared."
 
 
+@pytest.mark.parametrize("outcome, read, total, said", [
+    ("match", 67, 440, "Enough after 67 of 440 answers."), ("differs", 9, 2400, "Enough after 9 of 2,400 answers."),
+    ("differs", 1, 1, "Enough after 1 of 1 answer."), ("unclear", 50, 50, "Read all 50 answers."), ("unclear", 1, 1, "Read 1 answer."),
+    ("unclear", 30, 50, "Read 30 of 50 answers."), ("unclear", 0, 50, ""), ("match", None, 5, ""), ("match", 9, 5, ""),
+])
+def test_a_report_says_how_many_answers_it_took(outcome, read, total, said):
+    assert words.took({**report(outcome, ("text-audit", outcome if outcome != "unclear" else "not-enough", "r0")), "answers": read, "total": total}) == said
+
+
+def test_a_proof_is_no_count_of_answers():
+    assert words.took({**report("match", ("proof", "match", None)), "answers": 1, "total": 1}) == ""
+
+
 def test_every_finding_has_a_word():
     assert [words.OUTCOMES[found] for found in ("match", "differs", "unclear", "same", "other")] == [
         "Matches", "Differs", "Can\u2019t tell", "Same", "Not the same"]

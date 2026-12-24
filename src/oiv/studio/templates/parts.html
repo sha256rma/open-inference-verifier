@@ -52,6 +52,36 @@
 <span class="outcome{% if big %} big{% endif %}" data-outcome="{{ kind }}">{{ icon({"match": "check", "differs": "cross"}.get(kind, "question"), 22 if big else 14) }}<span>{{ words.OUTCOMES.get(kind, kind) }}</span></span>
 {% endmacro %}
 
+{# What a note found. It is no outcome, so it wears no mark of one. #}
+{% macro noted(kind) %}<span class="noted" data-found="{{ kind }}">{{ words.OUTCOMES.get(kind, kind) }}</span>{% endmacro %}
+
+{# The scale. Where the pointer went between its two lines, one step for each answer. `view` comes from chart.scale. #}
+{% macro scale(view, running=false) %}
+{% if view %}
+<svg class="scale{% if running %} running{% endif %}" viewBox="0 0 {{ view.width }} {{ view.height }}" role="img" aria-label="{{ view.said }}" data-scale data-trail="{{ view.trail|join(' ') }}" data-left="{{ view.left }}" data-step="{{ view.step }}" data-top="{{ view.top }}" data-bottom="{{ view.bottom }}">
+  <rect class="scale-toward up" x="{{ view.left }}" y="{{ view.top }}" width="{{ view.right - view.left }}" height="{{ view.upper - view.top }}"/>
+  <rect class="scale-toward down" x="{{ view.left }}" y="{{ view.lower }}" width="{{ view.right - view.left }}" height="{{ view.bottom - view.lower }}"/>
+  <line class="scale-zero" x1="{{ view.left }}" x2="{{ view.right }}" y1="{{ view.zero }}" y2="{{ view.zero }}"/>
+  {% if view.path %}
+  <svg class="scale-half up" x="0" y="{{ view.top }}" width="{{ view.width }}" height="{{ view.zero - view.top }}" viewBox="0 {{ view.top }} {{ view.width }} {{ view.zero - view.top }}"><path d="{{ view.area }}"/></svg>
+  <svg class="scale-half down" x="0" y="{{ view.zero }}" width="{{ view.width }}" height="{{ view.bottom - view.zero }}" viewBox="0 {{ view.zero }} {{ view.width }} {{ view.bottom - view.zero }}"><path d="{{ view.area }}"/></svg>
+  {% endif %}
+  <line class="scale-line" x1="{{ view.left }}" x2="{{ view.right }}" y1="{{ view.upper }}" y2="{{ view.upper }}"/>
+  <line class="scale-line" x1="{{ view.left }}" x2="{{ view.right }}" y1="{{ view.lower }}" y2="{{ view.lower }}"/>
+  <text class="scale-name" x="{{ view.left + 5 }}" y="{{ view.upper - 6 }}">{{ view.names.upper }}</text>
+  <text class="scale-name" x="{{ view.left + 5 }}" y="{{ view.lower + 14 }}">{{ view.names.lower }}</text>
+  {% if view.path %}
+  <path class="scale-way" d="{{ view.path }}"/>
+  <line class="scale-cross" x1="0" x2="0" y1="{{ view.top }}" y2="{{ view.bottom }}" visibility="hidden"/>
+  <circle class="scale-dot" data-side="{{ view.dot.side }}" cx="{{ view.dot.x }}" cy="{{ view.dot.y }}" r="4.5"/>
+  <text class="scale-number" x="{{ view.label.x }}" y="{{ view.label.y }}">{{ view.label.text }}</text>
+  {% endif %}
+  <text class="scale-count" x="{{ view.count.x }}" y="{{ view.count.y }}" text-anchor="{{ view.count.anchor }}">{{ view.count.text }}</text>
+  <text class="scale-read" x="{{ view.right }}" y="{{ view.count.y }}" text-anchor="end" visibility="hidden"></text>
+</svg>
+{% endif %}
+{% endmacro %}
+
 {# Where a value lies against its mark. #}
 {% macro track(gauge, outcome) %}
 {% if gauge %}<svg class="track" data-outcome="{{ outcome }}" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="track-bed" width="100" height="6"/><rect class="track-fill" width="{{ gauge.fill }}" height="6"/><rect class="track-mark" x="{{ gauge.mark }}" width=".8" height="6"/></svg>{% endif %}
