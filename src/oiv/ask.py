@@ -86,7 +86,8 @@ class Summary:
 
     `stopped` is empty for a run that asked everything, and else "asked", "budget", "key", "credit" or "failures". `done`
     counts the answers the file holds for the list, those of earlier runs among them. `failed`, `dollars` and `seconds` are
-    of this run alone. `trouble` is for a reader, and empty where there was none.
+    of this run alone. `trouble` is for a reader, and empty where there was none. `unsure` is the most that calls of this
+    run can have cost whose bill never came, which `dollars` leaves out.
     """
     done: int
     failed: int
@@ -94,6 +95,7 @@ class Summary:
     seconds: float
     stopped: str
     trouble: str
+    unsure: float = 0.0
 
 
 # which questions, and what they cost ------------------------------------------------------
@@ -543,7 +545,7 @@ class _Run:
         elif not self._stopped and self._failed:
             trouble = (f"{self._failed} question{'s' if many else ''} got no answer. {self._last} Start the run again to ask "
                        f"{'them' if many else 'it'} once more.")
-        return Summary(self._done, self._failed, self._purse.spent, seconds, self._stopped, trouble)
+        return Summary(self._done, self._failed, self._purse.spent, seconds, self._stopped, trouble, self._purse._unsure)
 
 
 def run(host: Host, jobs: list[Job], path: Path, workers: int = 8, told: Callable[[Told], None] | None = None,

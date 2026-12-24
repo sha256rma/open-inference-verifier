@@ -3,7 +3,7 @@
 {% macro press(act, label, icon="", kind="") %}<form method="post" action="/live/{{ act }}"><button class="button{% if kind %} {{ kind }}{% endif %}" type="submit">{% if icon %}{{ ui.icon(icon, 18) }}{% endif %}{{ label }}</button></form>{% endmacro %}
 {% block main %}
 <div class="page"{% if rule and not setup %} data-live{% if not guarded.progress %}="{{ pace }}"{% endif %}{% endif %}>
-  {% call ui.head("Live calls", "A host is asked and judged before your calls go to it. It is paid only while it passes.", "Pay", "bolt") %}
+  {% call ui.head("Live calls", "A host is asked and judged before your calls go to it and after every few. A call to a host that did not pass is refused before it is sent.", "Pay", "bolt") %}
   {% if rule and not setup %}<a class="button" href="/live?change=1">Change</a>{{ press("off", "Turn off", "", "quiet") }}{% endif %}
   {% endcall %}
   {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
@@ -33,11 +33,17 @@
         <div class="choices across paces" role="radiogroup" aria-labelledby="pace">
         {% for e in setup.every %}{{ ui.choice("every", e.count, e.count ~ " calls", "", checked=e.on) }}{% endfor %}
         </div>
-        <p class="small soft">{% if setup.cost %}Each verification asks {{ setup.cost.host }} up to {{ setup.cost.requests }} short questions and costs at most {{ setup.cost.dollars }}. They go through the key of the call. Nothing from your sessions is in them.{% else %}Choose a host and a mechanism to see what a verification costs.{% endif %}</p>
+        <p class="small soft">{% if setup.cost %}Each verification asks {{ setup.cost.host }} up to {{ setup.cost.requests }} short questions and costs at most {{ setup.cost.dollars }}, which is paid to this host through the router. The questions go through the key of the call. Nothing from your sessions is in them.{% else %}Choose a host and a mechanism to see what a verification costs.{% endif %}</p>
+
+        <h2 id="cap">What may verifying cost in an hour?</h2>
+        <div class="choices across paces" role="radiogroup" aria-labelledby="cap">
+        {% for c in setup.caps %}{{ ui.choice("cap", c.value, c.text, "", checked=c.on) }}{% endfor %}
+        </div>
+        <p class="small soft">Once the verifications of one hour cost this much, no new one starts before the hour has passed, and a call that waits for one is held back.</p>
 
         <h2 id="then">When the host does not pass</h2>
         <div class="choices across" role="radiogroup" aria-labelledby="then">
-          {{ ui.choice("hold", "yes", "Hold its calls back", "The next call is not sent, so nothing is paid for it.", checked=setup.hold, recommended=true) }}
+          {{ ui.choice("hold", "yes", "Hold its calls back", "The next call is refused before it is sent, so nothing is paid for it. The calls before it were paid.", checked=setup.hold, recommended=true) }}
           {{ ui.choice("hold", "", "Only tell me", "Calls go on, and this page says what was found.", checked=not setup.hold) }}
         </div>
         <div class="guide-acts">{% if rule %}<button class="button quiet" type="submit" formaction="/live/cancel">Cancel</button>{% endif %}<button class="button main large" type="submit" formaction="/live/on">{{ "Save" if rule else "Turn on" }}</button></div>
@@ -83,10 +89,10 @@
   {% if tiles %}
   <div class="tiles">{% for name, count in tiles %}<div class="tile"{% if name == "Held back" and count != "0" %} data-outcome="differs"{% endif %}><span class="tile-name">{{ name }}</span> <span class="tile-number">{{ count }}</span></div>{% endfor %}</div>
   <section aria-label="Receipts">
-    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. A receipt holds no prompt, no answer and no key.") }}</h2>
+    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. The dollars are what the router reported for it. You pay the router, and the router pays the host. A receipt holds no prompt, no answer and no key.") }}</h2>
     {% if rows %}
     <div class="table-wrap"><table class="receipts">
-      <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th><th class="number">Tokens in</th><th class="number">Tokens out</th><th class="number">Paid</th><th>Result</th></tr></thead>
+      <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th><th class="number">Tokens in</th><th class="number">Tokens out</th><th class="number">Router reported</th><th>Result</th></tr></thead>
       <tbody>
       {% for r in rows %}
         <tr data-key="{{ r.id }}"><td>{{ r.at }}</td><td class="cell-main">{{ r.host }}</td><td>{{ r.model }}</td><td>{% if r.session %}<a href="/sessions/{{ r.session }}">{{ r.title }}</a>{% endif %}</td><td class="number">{{ r.in }}</td><td class="number">{{ r.out }}</td><td class="number">{{ r.paid }}</td><td>{% if r.report %}<a class="pill{% if r.kind %} {{ r.kind }}{% endif %}" href="/reports/{{ r.report }}" title="Open the report behind it">{{ r.state }}</a>{% else %}<span class="pill{% if r.kind %} {{ r.kind }}{% endif %}">{{ r.state }}</span>{% endif %}{% if r.why %} <span class="small soft">{{ r.why }}</span>{% endif %}</td></tr>

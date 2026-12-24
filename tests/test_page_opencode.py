@@ -9,17 +9,19 @@ from collections import Counter
 import pytest
 
 from conftest import DECOY_SECRETS, build_audit_world, press
-from helpers import QUESTIONS, Maker
+from helpers import Maker
 from made_up_host import KEY, Host, shown_of, token
 from oiv import ask, asking, hosts, wire
 from oiv.sessions import opencode
 from studio_kit import page, part, start, words
+from test_asking import NAMED, wide_folder
 from test_hosts import entry
 from test_opencode import ANSWER, PROMPT, Database, text, thought, tool
 
 MODEL = "vendor/model-x"
+OWN = "my-model-x"  # a reference built here, over the wider made-up world
 TEXTS = {"Name one fruit. One word.": "t1-fruit", "Name one tool. One word.": "t1-tool", "Continue this paragraph about rivers.": "t3-rivers",
-         "Continue this paragraph about winter.": "t3-winter", "Write a string of random digits.": "t4-digits"}
+         "Continue this paragraph about winter.": "t3-winter", "Write a string of random digits.": "t4-digits", **NAMED}
 
 
 class Served(Host):
@@ -27,7 +29,7 @@ class Served(Host):
 
     def __init__(self, maker: Maker, **more):
         super().__init__(**more)
-        self.maker, self.times = maker, Counter()
+        self.maker, self.times, self.said = maker, Counter(), {}
 
     def good(self, number, asked, **more):
         question = TEXTS[asked.body["messages"][0]["content"]]
@@ -35,6 +37,7 @@ class Served(Host):
             self.times[question] += 1
             rng = random.Random(f"{question} {self.times[question]}")  # the same answers in every run, whichever request comes first
         said, first = self.maker.answer(question, rng), self.maker.first_token(question, rng)
+        self.said.setdefault(question, said)
         answer = super().good(number, asked, text=said, **more)
         answer["usage"]["prompt_tokens"] = self.maker.prompt_tokens
         if asked.body.get("logprobs"):
@@ -161,9 +164,27 @@ def known(world, monkeypatch):
     return client, chosen
 
 
+@pytest.fixture
+def wide(known):
+    """The same session with a key saved and a mechanism built here over the wider made-up world, and that mechanism's id.
+    Five questions are too few for the evidence to reach a line, and these fifty are enough."""
+    client, chosen = known
+    library = client.app.state.studio.now().library
+    library.home.save_key("openrouter", KEY)
+    wide_folder(library.home.place("references", OWN), id=OWN, model=MODEL, label="Alpha's own service", kind="trusted-host")
+    return client, chosen, library.add("My model X", list(asking.METHODS), OWN).id
+
+
 def serve(monkeypatch, host):
     monkeypatch.setattr(asking, "ROUTER", host.url)
+    monkeypatch.setattr(asking, "STEP", 0.005)  # a host on this machine answers at once, so the answers are read as often
     monkeypatch.setattr(ask, "WAITS", (0.01, 0.01, 0.01, 0.01))
+
+
+def planned(client, reference="model-x.maker"):
+    """What a press would ask the session's host for one reference, and the most that can cost."""
+    library = client.app.state.studio.now().library
+    return asking.plan(library, library.info(reference), hosts.kept(library.home, MODEL).host("alpha/us"), MODEL)
 
 
 def test_without_a_key_nothing_can_be_asked(known):
@@ -178,44 +199,47 @@ def test_the_price_is_shown_before_the_press(known):
     client, chosen = known
     client.app.state.studio.home.save_key("openrouter", KEY)
     said = words(part(page(client, f"/sessions/{chosen}"), "Verification"))
-    found = re.search(r"Asks Alpha (\d+) short questions\. It costs at most (\$[\d.]+)\.", said)
-    assert found and int(found[1]) == len(QUESTIONS) * asking.SIZE.times // 2 and float(found[2][1:]) > 0 and "Verify inference" in said
+    found, most = re.search(r"Asks Alpha up to (\d+) short questions and stops when the evidence is enough\. It costs at most (\$[\d.]+)\.", said), planned(client)
+    assert found and int(found[1]) == len(most.jobs) > 0 and float(found[2][1:]) == pytest.approx(most.most) and most.most > 0 and "Verify inference" in said
 
 
-@pytest.mark.parametrize("maker, outcome, word", [(Maker(), "match", "Matches"), (Maker(tilt=0.4, prompt_tokens=13), "differs", "Differs")])
-def test_a_press_asks_the_host_and_judges_what_it_says(known, monkeypatch, maker, outcome, word):
-    client, chosen = known
-    client.app.state.studio.home.save_key("openrouter", KEY)
-    monkeypatch.setattr(asking, "SIZE", asking.Size(times=16))
-    with Served(maker, price=(PROMPT, ANSWER)) as host:
+@pytest.mark.parametrize("maker, outcome, word", [(Maker(), "match", "Matches"), (Maker(prompt_tokens=13, taste=2), "differs", "Differs")])
+def test_a_press_asks_the_host_and_judges_what_it_says(wide, monkeypatch, maker, outcome, word):
+    client, chosen, mechanism = wide
+    most = planned(client, OWN)
+    with Served(maker, price=(PROMPT, ANSWER), wait=0.02) as host:  # an answer takes a moment, as it does at a real host
         serve(monkeypatch, host)
-        led = press(client, chosen).headers["location"]
+        led = press(client, chosen, mechanism).headers["location"]
     text = page(client, led)
     assert word in words(part(text, "Verification")), words(part(text, "Verification"))
     report = client.app.state.studio.reports.all()[0]
-    assert report["outcome"] == outcome and report["host"] == "Alpha" and report["answers"] == 40
-    assert report["asked"]["tag"] == "alpha/us" and report["asked"]["answers"] == 40 and report["asked"]["dollars"] == pytest.approx(host.billed)
+    asked = report["asked"]
+    assert report["outcome"] == outcome and report["host"] == "Alpha" and 0 < report["answers"] <= asked["answers"] == len(host.requests)
+    assert asked["tag"] == "alpha/us" and asked["dollars"] == pytest.approx(host.billed) and asked["most"] == len(most.jobs)
+    # The asking stopped once the evidence was enough, so it cost less than the price that was shown.
+    assert asked["answers"] < asked["most"] / (1 if outcome == "match" else 3) and 0 < host.billed < most.most and not asked["trouble"]
     # The host was asked the way the reference was made, pinned, and with the key in its header alone.
     sent = host.requests[0]
     assert sent.header("authorization") == f"Bearer {KEY}" and sent.body["provider"] == {"only": ["alpha/us"], "allow_fallbacks": False}
     assert sent.body["model"] == MODEL and len(sent.body["messages"]) == 1
     # What it was asked can be opened beside the real model's answers.
+    first = sent.body["messages"][0]["content"]
     said = words(part(text, "Session"))
-    assert "Asked for this verification" in said and "Name one fruit. One word." in said
-    one = words(page(client, html.unescape(re.search(r'data-src="([^"]*/questions/t1-fruit[^"]*)"', text)[1])))
-    assert "This host" in one and "Real model" in one and "pear" in one.lower()
+    assert "Asked for this verification" in said and first in said
+    one = words(page(client, html.unescape(re.search(rf'data-src="([^"]*/questions/{TEXTS[first]}[^"]*)"', text)[1])))
+    assert "This host" in one and "Real model" in one and host.said[TEXTS[first]].strip().lower() in one.lower()
     kept = client.app.state.studio.home.path
     assert not any(shown_of(KEY, file.read_text(encoding="utf-8")) for kind in ("runs", "reports") for file in (kept / kind).rglob("*.json*"))
 
 
 @pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="needs a file its owner cannot read")
-def test_what_was_asked_and_cannot_be_opened_any_more_is_told_beside_the_result(known, monkeypatch):
-    client, chosen = known
-    client.app.state.studio.home.save_key("openrouter", KEY)
-    with Served(Maker(), price=(PROMPT, ANSWER)) as host:
+def test_what_was_asked_and_cannot_be_opened_any_more_is_told_beside_the_result(wide, monkeypatch):
+    client, chosen, mechanism = wide
+    with Served(Maker(), price=(PROMPT, ANSWER), wait=0.02) as host:
         serve(monkeypatch, host)
-        led = press(client, chosen).headers["location"]
-    address = html.unescape(re.search(r'data-src="([^"]*/questions/t1-fruit[^"]*)"', page(client, led))[1])
+        led = press(client, chosen, mechanism).headers["location"]
+    asked = TEXTS[host.requests[0].body["messages"][0]["content"]]
+    address = html.unescape(re.search(rf'data-src="([^"]*/questions/{asked}[^"]*)"', page(client, led))[1])
     (file,) = (client.app.state.studio.home.path / "runs").rglob("answers.jsonl")
     file.chmod(0)
     answer, piece = client.get(led), client.get(address)
@@ -239,12 +263,10 @@ def test_a_host_that_refuses_the_key_is_told_in_plain_words(known, monkeypatch):
 def test_a_host_that_charges_more_than_its_list_says_never_gets_more_than_was_shown(known, monkeypatch):
     client, chosen = known
     client.app.state.studio.home.save_key("openrouter", KEY)
-    monkeypatch.setattr(asking, "SIZE", asking.Size(times=16))
-    library = client.app.state.studio.now().library
-    most = asking.plan(library, library.info("model-x.maker"), hosts.kept(library.home, MODEL).host("alpha/us"), MODEL).most
+    most = planned(client)
     with Served(Maker(), price=(100 * PROMPT, 100 * ANSWER)) as host:
         serve(monkeypatch, host)
         press(client, chosen)
     report, = client.app.state.studio.reports.all()
-    assert 0 < report["asked"]["answers"] < 40 and host.billed <= most * 1.001
+    assert 0 < report["asked"]["answers"] < report["asked"]["most"] == len(most.jobs) and host.billed <= most.most * 1.001
     assert "budget" in report["asked"]["trouble"]
