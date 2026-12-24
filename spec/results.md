@@ -1,77 +1,110 @@
 # Results
 
-A verification compares a set of answers with one reference and gives one of three results.
+A verification reads a set of answers against one reference and gives one of three results.
 It needs the answers and the reference and nothing else, so other sessions change nothing.
-The studio works this way for past sessions and for live calls. `oiv replay` weighs readings
-in another way ([reading.md](reading.md)).
+The studio works this way for past sessions, for a host that is asked now and for live calls.
+
+`oiv replay` and `oiv validate` still measure the way the program did before this scale, with
+z-scores and marks, and `oiv replay` weighs what it finds in decibans with the modules under
+`src/oiv/score`. That is the older reading, which [reading.md](reading.md) describes. The
+rest of this page is about the scale of [evidence.md](evidence.md), which is what the studio
+reads with.
 
 ## The three results
 
-Each mechanism measures how far the answers lie from the reference and holds that distance
-against a mark.
-
 | Shown | When |
 |---|---|
-| Matches | at least one of the chosen mechanisms could measure, and none is over its mark |
-| Differs | at least one of them is over its mark |
-| Can't tell | none of them could measure |
+| Matches | the scale reached its upper line against one reference or more |
+| Differs | the scale reached its lower line against every reference it could be read against |
+| Can't tell | anything else, such as answers that ran out between the lines, nothing to compare, or notes alone |
 
-A mechanism that cannot run says what is missing, for example token probabilities the host
-did not report, and it does not count for either side. One mechanism over its mark is enough
-for Differs, because each one looks at another property of a host, and matching on one does
-not undo differing on another.
+The scale is the mechanism named Text audit, `text-audit` in a report. It reads the answers
+one at a time, moves a pointer measured in points and stops at the first of two lines
+([evidence.md](evidence.md)). It alone says that answers match or differ. A proof that came
+with an answer is held against that proof and nothing else, and it counts like a reading of
+the scale ([proofs.md](proofs.md)).
 
-## Marks
+A report words its result in one or two sentences, which say what was seen and accuse nobody.
 
-The marks come from the reference's own honest runs, which are further samples from the same
-source ([reference.md](reference.md)).
+```text
+These answers do not look like the maker's service. This does not say why. The host may run
+another version, another setup or another model.
+```
 
-| Mechanism | What is measured | The usual mark |
+## What one mechanism finds
+
+| In a report | Shown | When |
 |---|---|---|
+| `match` | Matches | the pointer reached the upper line, or a proof holds for the weights you trust |
+| `differs` | Differs | the pointer reached the lower line, or a proof does not hold or is about other weights |
+| `not-enough` | Too little yet | the answers ran out between the lines, or a note got less than it needs |
+| `cannot` | Can't run | nothing could be measured, and the finding says what is missing |
+| `same` | Same | a note found what the reference holds |
+| `other` | Not the same | a note found something else |
+
+The last two are what a note finds. They are no outcome, and they take no part in the result.
+A mechanism that cannot run counts for neither side. It says what is missing, for example
+token probabilities the host did not report.
+
+## Lines and marks
+
+| Mechanism | What is measured | The usual line or mark |
+|---|---|---|
+| `text-audit` | where the pointer stands, in points | 20 points either way |
 | `token-count` | the number of questions where the host counted another number of tokens than the reference | 0, so one question is enough |
 | `first-token` | the mean distance in nats between the probabilities for the first token | 3 times the largest distance an honest sample shows |
-| `text-audit` | a z-score, which is the distance between the two sets of answers in units of the spread of honest samples | 2.772 |
 
-How each distance is worked out stands in [reading.md](reading.md). The Attack page shows
-where the mark lies between honest sessions and attacked ones. A mark moved there is kept for
-that mechanism and used from then on, for past sessions and live calls.
+A line can be set between 10 and 40 points. A farther line takes more answers, and an honest
+host reaches the lower one less often ([evidence.md](evidence.md)). A number that is no line
+of this scale, such as a mark of the measure before it, is passed over and the usual line is
+used. A note finds Same while its value is at or under its mark, and Not the same over it.
 
-## Few answers
+A line or a mark that was moved on the Attack page is kept for that mechanism and used from
+then on, for past sessions and live calls. Mechanisms that share a reference share one
+reading. It goes up to the farthest of their lines, and each mechanism finds what its own
+line would have stopped at.
 
-A past test session can hold twenty answers to each question. A host that is asked now gives
-one to eight, since every question costs money. The usual yardsticks are made for many answers
-and are too narrow for a few, so they would call honest hosts different. With fewer than ten
-answers to a question, or with a reference that holds fewer than thirty, the yardstick is
-drawn for the size at hand.
+## The notes
 
-- Pretend sessions are drawn from the honest runs. Each has the same questions as the session
-  and as many answers to each. What they score shows how far an honest session of this size
-  lies from the reference by chance alone.
-- A question is judged on one answer for every 6 honest ones the reference holds, and further
-  answers are left out. Past that the pretend sessions would share too many answers with one
-  another.
-- The text audit uses 400 pretend sessions. Its z-score is the session's distance from their
-  mean in units of their spread, and the mark is the same as for many answers. It needs 2
-  answers to each of 10 questions or more.
-- First-token probabilities are judged on the first answer to each question. The value says
-  how rare each answer's distance is among honest ones, and the line is the value that 1% of
-  4,000 pretend sessions pass. It needs 10 questions or more.
+`token-count` and `first-token` compare what a host reports about itself with what the
+reference holds, and [reading.md](reading.md) says how each distance is worked out. A host
+can report any number it likes, so a note never counts toward Matches
+([evidence.md](evidence.md)).
+
+The notes read the answers the scale looked at, and the scale reads one answer to each
+question before a second to any. With fewer than ten answers to a question, or with a
+reference that holds fewer than thirty, first-token probabilities are judged on the first
+answer to each question.
+
+- The value says how rare each answer's distance is among the honest answers to the same
+  question.
+- The line is the value that 1% of 4,000 pretend sessions pass. A pretend session is drawn
+  from the reference's honest runs and has the same questions.
+- It takes 10 questions or more, each with 6 honest answers or more.
+- A reference whose honest runs hold less than that is read with the usual yardstick, which
+  needs two answers to a question.
 
 ## What a host is asked
 
 A session that holds no answer to a question of the reference says nothing about its host, so
 the host is asked. The questions go to that one host through the router, each on a connection
-of its own, without a system prompt and with reasoning off.
+of its own and without a system prompt. Reasoning is as the reference was made, which is off
+where the trusted source has such a reference.
 
-| For | Asked |
+| For | Asked at most |
 |---|---|
-| the text audit | 25 questions, each up to 8 times, the ones the reference itself answers in the most ways |
+| the text audit | 240 answers, spread over up to 120 questions, those first that the reference itself answers in the most ways |
 | first-token probabilities | 40 questions in all, once each, when the host reports probabilities |
 | the token count alone | 10 questions, once each |
 
-The button says how many requests that makes and what they cost at most. The asking stops
-before it goes over that. A guarded host gets another pick of questions each time, so that it
-does not know which ones come.
+The asking stops as soon as the pointer is at a line, so a host is asked no more than the
+evidence takes. Calls that were on their way by then are paid for and kept. A question is
+asked no more often than the scale can read it, which is once for every 4 answers the
+reference holds to it.
+
+The button says how many requests that makes at most and what they cost at most. The asking
+stops before it goes over that. A guarded host gets another pick of questions each time, so
+that it does not know which ones come.
 
 ## Reports
 
@@ -79,16 +112,33 @@ Every verification leaves a report, one JSON file in the studio's data folder.
 
 | Field | What it holds |
 |---|---|
-| `format` | `oiv-report/1` |
+| `format` | `oiv-report/2` |
 | `id`, `at` | the report's name and when it was made, in seconds since 1970 |
 | `kind` | `session` or `live` |
 | `outcome` | `match`, `differs` or `unclear` |
 | `host`, `model`, `session` | whose answers were compared |
-| `answers`, `total` | how many answers were read |
+| `answers`, `total` | how many answers were read, and how many there were |
 | `reference` | for each reference its id, label, kind, model, weights, the source it came from and the hash of its answers |
-| `mechanisms` | for each method its outcome, value, mark, unit and the numbers behind it |
+| `mechanisms` | for each mechanism its `name`, `method`, `outcome`, `value`, `mark`, `unit`, `answers`, `detail` and `why` |
 | `asked` | what the host was asked for this and what that cost |
 | `seal` | the SHA-256 of everything else in the report, written with sorted keys and no spaces |
 
-A report holds no prompt and no answer. The seal shows when a file was damaged or changed by
-hand. It is no signature, because whoever changes a report can work out a new seal.
+For the text audit, `value` is where the pointer stood, `mark` is the line and `detail` holds
+the reading.
+
+| In `detail` | What it holds |
+|---|---|
+| `rule` | what was fixed before the first answer, as `line`, `share`, `shape` and `question_cap` |
+| `seed` | what fixed how equal answers were placed |
+| `outcome`, `position` | where the reading ended |
+| `read`, `questions` | how many answers were read, and to how many questions |
+| `trail` | where the pointer stood after each answer |
+| `leading`, `setups` | the honest setup the pointer stands for, and every setup that was a scale |
+| `passed` | how many answers were passed over, by the reason |
+
+A report in `oiv-report/1`, the format from before the scale, is still read and is shown in
+its own words. Every mechanism decided then, and none stopped early.
+
+A report holds no prompt and no answer, and with the rule and the seed the same answers and
+the same reference give the same trail again. The seal shows when a file was damaged or
+changed by hand. It is no signature, because whoever changes a report can work out a new seal.
