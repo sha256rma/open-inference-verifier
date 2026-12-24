@@ -53,6 +53,11 @@ VERDICTS = {
 # What a host could try that sends proofs, and what that means.
 CHEATS = {"answer": ("Another answer is sent", "One letter of the answer is changed. The proof stays the same."),
           "proof": ("The proof is forged", "One byte of the proof is changed. The answer stays the same.")}
+# How a verifier ends when it caught a change, by what was changed. Another answer is caught when the proof fails for it or
+# when it did not pass. A forged proof is caught only when the proof fails. Holds, consistent, not passed and alarm each say
+# that the verifier accepted the changed bytes as a proof, so the change got through.
+DID_NOT_PASS = (proofs.NOT_PASSED, proofs.ALARM)
+CAUGHT = {"answer": (proofs.FAILED, *DID_NOT_PASS), "proof": (proofs.FAILED,)}
 # The picture. Sideways everything is in percent of its width, so it fits any screen, and dots and text keep their size.
 LEFT, SPAN = 9, 82  # where the slider's first stop lies and how far it reaches
 DOT, ROWS, PITCH = 1.0, 15, 9  # the width of a dot in percent, the rows a lane has, and their distance in pixels
@@ -105,15 +110,29 @@ def on_proof(report: dict, library: Library) -> Mechanism | None:
     return next((known[part["mechanism"]] for part in report.get("mechanisms") or [] if part.get("method") == PROOF and part.get("mechanism") in known), None)
 
 
-def cheat(library: Library, mechanism: Mechanism, session: Session, how: str) -> proofs.Verdict:
-    """Has the verifier look at a copy in which one thing was changed, held to what the config trusts and allows."""
-    proven = proofs.load(session)
+def ended(report: dict, mechanism: Mechanism) -> str:
+    """How the unchanged original ended with a mechanism, or nothing when the report does not hold that. A report of an earlier
+    version holds no such word, and one whose proof was refused for its fingerprints says nothing about the answer."""
+    found = next(((part.get("detail") or {}).get("found") for part in report.get("mechanisms") or []
+                  if part.get("method") == PROOF and part.get("mechanism") == mechanism.id), None)
+    return found if found in (proofs.HOLDS, proofs.CONSISTENT, proofs.FAILED, *DID_NOT_PASS) else ""
+
+
+def cheat(library: Library, mechanism: Mechanism, session: Session, how: str, before: str = "") -> proofs.Verdict:
+    """Has the verifier look at a copy in which one thing was changed, held to what the config trusts and allows.
+
+    `before` is how the unchanged original ended, where a report holds that. Another answer that did not pass shows nothing
+    when the original did not pass either, so the original is verified here when no report says how it ended.
+    """
+    proven, program, terms = proofs.load(session), library.verifier(mechanism), library.terms(mechanism)
     forged = bytearray(proven.proof.read_bytes())
     forged[len(forged) // 2] ^= 1
     changed = {"answer": proofs.other_answer(proven.answer)} if how == "answer" else {"proof": bytes(forged)}
-    verdict = proofs.verify(library.verifier(mechanism), proven, **changed, **library.terms(mechanism))
+    verdict = proofs.verify(program, proven, **changed, **terms)
     if verdict.found == proofs.OTHER:  # the original is refused in the same way, so this shows nothing about the change
         raise proofs.NotVerified(f"The verifier refused the copy for its fingerprints before it looked at the change. {verdict.reason}".strip())
+    if how == "answer" and verdict.found in DID_NOT_PASS and (before or proofs.verify(program, proven, **terms).found) in DID_NOT_PASS:
+        raise proofs.NotVerified(f"The original did not pass either, so the result shows nothing about the change. {verdict.reason}".strip())
     return verdict
 
 
@@ -361,14 +380,14 @@ def add(app: FastAPI, studio: Studio) -> None:
         state = "ready" if job is None else "running" if job.busy else job.state
         return studio.page(
             request, "attack-proof.html", place="attack", title="Attack", report=card(report), cheats=CHEATS, chosen=job.view["how"] if job else "answer",
-            state=state, verdict=job.result if state == "done" else None, said=words.shown(job.result.reason) if state == "done" else "",
+            state=state, caught=state == "done" and job.result.found in CAUGHT[job.view["how"]], said=words.shown(job.result.reason) if state == "done" else "",
             trouble=words.shown(str(job.error) if isinstance(job.error, proofs.NotVerified) else failure(job.error)[1]) if state == "failed" else "")
 
     def begin_proof(now: Now, report: dict, mechanism: Mechanism, how: str) -> str:
         here, session = f"/attack?report={report['id']}", now.workspace.session((report.get("session") or {}).get("id") or "")
         if session is None or how not in CHEATS:
             return here
-        job = studio.jobs.start("attack", report["id"], lambda job: cheat(now.library, mechanism, session, how), how=how)
+        job = studio.jobs.start("attack", report["id"], lambda job: cheat(now.library, mechanism, session, how, ended(report, mechanism)), how=how)
         return f"{here}&run={job.id}"
 
     def begin(now: Now, report: dict, found: list[Target], sent) -> str:

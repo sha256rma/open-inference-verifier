@@ -189,6 +189,78 @@ def test_a_copy_that_is_consistent_got_through_as_well(client):
     assert "Got through" in words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
 
 
+@pytest.mark.parametrize("word", ["not-passed", "alarm"])
+@pytest.mark.parametrize("answer", ["A ripe pear", "A ripe plum"])  # the proof is about the first, so with the second the original did not pass either
+def test_a_forged_proof_that_the_verifier_accepts_got_through_though_the_answer_did_not_pass(client, word, answer):
+    """A forged proof is caught only when the proof fails. Not passed and alarm say that the verifier accepted the changed bytes as a proof."""
+    folder = proof_of(client).path
+    (folder / "answer.txt").write_text(answer)
+    (folder / "lax").write_text(word)
+    report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
+    said = words(page(client, finish(client, "/attack", report=report, how="proof", do="run")))
+    assert "Got through" in said and "Caught" not in said and "The attack could not run." not in said
+    assert "The verifier accepted the changed proof, so it proves nothing." in said and "the proof is accepted, the answer did not pass" in said
+
+
+def test_a_forged_proof_that_holds_got_through_in_the_same_words(client, tmp_path):
+    report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
+    program = tmp_path / "bin" / "verify"
+    program.write_text(program.read_text().replace("good = proof == answer[::-1]", "good = True"))
+    said = words(page(client, finish(client, "/attack", report=report, how="proof", do="run")))
+    assert "Got through" in said and "Caught" not in said and "The verifier accepted the changed proof, so it proves nothing." in said
+
+
+@pytest.mark.parametrize("first, then", [("not-passed", "not-passed"), ("alarm", "alarm"), ("not-passed", "alarm"), ("alarm", "not-passed")])
+def test_another_answer_shows_nothing_when_the_original_did_not_pass_either(client, first, then):
+    """The report holds how the original ended, so the verifier is not run for the original again."""
+    folder = proof_of(client).path
+    (folder / "answer.txt").write_text("A ripe plum")  # not the answer the proof is about
+    (folder / "lax").write_text(first)
+    report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
+    (folder / "lax").write_text(then)
+    said = words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
+    assert "The attack could not run." in said and "Caught" not in said and "Got through" not in said
+    assert "The original did not pass either, so the result shows nothing about the change." in said
+    assert "--answer" in json.loads((folder / "called").read_text()), "the last call was for the changed copy"
+
+
+@pytest.mark.parametrize("word", ["not-passed", "alarm"])
+def test_another_answer_that_did_not_pass_is_caught_when_the_original_passed(client, word):
+    folder = proof_of(client).path
+    (folder / "lax").write_text(word)
+    report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
+    said = words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
+    assert "Caught" in said and "Got through" not in said and "The attack could not run." not in said and "the answer did not pass" in said
+    assert "--answer" in json.loads((folder / "called").read_text()), "the report says how the original ended, so it is not verified again"
+
+
+def kept_as(client, report: str, found: str | None) -> None:
+    """Rewrites in a stored report how the original ended. With no word it is taken out, since a report of an earlier version did not hold it."""
+    path = client.app.state.studio.reports.path(report)
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    for one in kept["mechanisms"]:
+        del one["detail"]["found"]
+        one["detail"].update({"found": found} if found else {})
+    path.write_text(json.dumps(kept), encoding="utf-8")
+
+
+@pytest.mark.parametrize("answer, lax, stored, shown, again", [
+    ("A ripe pear", "not-passed", None, "Caught", True), ("A ripe plum", "alarm", None, "The original did not pass either", True),
+    ("A ripe plum", "not-passed", "other", "The original did not pass either", True),  # a proof that was refused for its fingerprints says nothing about the answer
+    ("A ripe pear", None, None, "Caught", False)])
+def test_a_report_that_does_not_say_how_the_original_ended_has_it_verified_where_that_matters(client, answer, lax, stored, shown, again):
+    """Only a changed copy that did not pass is held against the original, so one whose proof fails costs no second run of the verifier."""
+    folder = proof_of(client).path
+    (folder / "answer.txt").write_text(answer)
+    if lax:
+        (folder / "lax").write_text(lax)
+    report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
+    kept_as(client, report, stored)
+    said = words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
+    assert shown in said and ("Caught" in said) == (shown == "Caught") and "Got through" not in said
+    assert ("--answer" not in json.loads((folder / "called").read_text())) == again, "the last call was for the original only where it had to be verified"
+
+
 def test_an_attack_is_held_to_what_the_config_trusts_and_allows(tmp_path, proofs_world):  # noqa: F811
     client = made(tmp_path, toys=True)
     report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
