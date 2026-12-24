@@ -45,6 +45,15 @@ def test_the_studio_only_listens_on_this_machine():
     assert studio.port == 9000 and not hasattr(studio, "host")
 
 
+def test_the_help_promises_no_more_than_a_call_that_is_not_sent(capsys):
+    for words in (["--help"], ["connect", "--help"]):
+        with pytest.raises(SystemExit):
+            cli.build_parser().parse_args(words)
+        said = " ".join(capsys.readouterr().out.split())
+        assert "refuses a call to a host that did not pass" in said, words
+        assert "paid only" not in said and "pay back" not in said, "the calls before a verification that failed were paid"
+
+
 def test_the_studio_takes_a_port_and_a_word_on_the_browser_and_nothing_else():
     assert set(vars(cli.build_parser().parse_args(["studio"]))) == {"command", "config", "port", "no_browser"}
 
