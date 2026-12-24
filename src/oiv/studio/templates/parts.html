@@ -58,7 +58,7 @@
 {# The scale. Where the pointer went between its two lines, one step for each answer. `view` comes from chart.scale. #}
 {% macro scale(view, running=false) %}
 {% if view %}
-<svg class="scale{% if running %} running{% endif %}" viewBox="0 0 {{ view.width }} {{ view.height }}" role="img" aria-label="{{ view.said }}" data-scale data-trail="{{ view.trail|join(' ') }}" data-left="{{ view.left }}" data-step="{{ view.step }}" data-top="{{ view.top }}" data-bottom="{{ view.bottom }}">
+<svg class="scale{% if running %} running{% endif %}" viewBox="0 0 {{ view.width }} {{ view.height }}" role="img" aria-label="{{ view.said }}" data-scale data-trail="{{ view.trail|join(' ') }}" data-left="{{ view.left }}" data-step="{{ view.step }}" data-top="{{ view.top }}" data-bottom="{{ view.bottom }}" data-reach="{{ view.reach }}">
   <rect class="scale-toward up" x="{{ view.left }}" y="{{ view.top }}" width="{{ view.right - view.left }}" height="{{ view.upper - view.top }}"/>
   <rect class="scale-toward down" x="{{ view.left }}" y="{{ view.lower }}" width="{{ view.right - view.left }}" height="{{ view.bottom - view.lower }}"/>
   <line class="scale-zero" x1="{{ view.left }}" x2="{{ view.right }}" y1="{{ view.zero }}" y2="{{ view.zero }}"/>

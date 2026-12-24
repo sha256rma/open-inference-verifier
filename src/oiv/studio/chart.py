@@ -10,6 +10,7 @@ import math
 from oiv.studio.words import plural, points
 
 WIDTH, HEIGHT = 320, 176
+WIDE = (640, 232)  # the size on a report's own page, where there is room
 LEFT, RIGHT, TOP, BOTTOM = 8, 48, 8, 26  # room around the plot. The pointer's number stands to the right and the count under it
 OVER = 1.35  # the picture reaches this many times as far as a line, since the pointer can come to rest beyond one
 LEAST = 10  # answers the picture is wide for at least, so a reading of a few does not fill it with one step
@@ -23,7 +24,7 @@ def _signed(line: float) -> tuple[str, str]:
     return f"+{line:g}", f"\u2212{line:g}"
 
 
-def scale(part: dict | None) -> dict | None:
+def scale(part: dict | None, width: int = WIDTH, height: int = HEIGHT) -> dict | None:
     """What a template draws for one reading of the scale. None for a finding that is no reading."""
     detail = (part or {}).get("detail")
     trail = detail.get("trail") if isinstance(detail, dict) else None
@@ -36,17 +37,17 @@ def scale(part: dict | None) -> dict | None:
         if not isinstance(position, (int, float)) or isinstance(position, bool) or not math.isfinite(position):
             break
         way.append(float(position))
-    right, bottom, reach = WIDTH - RIGHT, HEIGHT - BOTTOM, line * OVER
+    right, bottom, reach = width - RIGHT, height - BOTTOM, line * OVER
     step = (right - LEFT) / max(len(way), LEAST)
     across = lambda count: round(LEFT + count * step, 1)
     down = lambda position: round(TOP + (reach - min(reach, max(-reach, position))) / (2 * reach) * (bottom - TOP), 1)
     zero, upper, lower = down(0.0), down(line), down(-line)
     plus, minus = _signed(line)
     view = {
-        "width": WIDTH, "height": HEIGHT, "left": LEFT, "right": right, "top": TOP, "bottom": bottom, "zero": zero, "upper": upper, "lower": lower,
-        "step": round(step, 2), "line": line, "names": {"upper": f"Matches {plus}", "lower": f"Differs {minus}"},
+        "width": width, "height": height, "left": LEFT, "right": right, "top": TOP, "bottom": bottom, "zero": zero, "upper": upper, "lower": lower,
+        "step": round(step, 2), "line": line, "reach": round(reach, 2), "names": {"upper": f"Matches {plus}", "lower": f"Differs {minus}"},
         "trail": [round(position, 2) for position in way], "path": "", "area": "", "dot": None, "label": None,
-        "count": {"x": across(len(way)) if way else LEFT, "y": HEIGHT - 8, "text": plural(len(way), "answer"), "anchor": "start"},
+        "count": {"x": across(len(way)) if way else LEFT, "y": height - 8, "text": plural(len(way), "answer"), "anchor": "start"},
         "said": f"No answer was read yet. The lines are at {plus} and {minus} points.",
     }
     if not way:

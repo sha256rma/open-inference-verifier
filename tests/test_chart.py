@@ -57,6 +57,14 @@ def test_a_reading_of_a_few_answers_does_not_fill_the_picture_with_one_step():
     assert few["count"]["text"] == "3 answers" and chart.scale(part([1.0]))["count"]["text"] == "1 answer"
 
 
+def test_a_report_has_room_for_a_wider_picture_with_the_same_lines():
+    small, wide = chart.scale(part([5.0, 20.4])), chart.scale(part([5.0, 20.4]), *chart.WIDE)
+    assert (wide["width"], wide["height"]) == chart.WIDE and wide["right"] - wide["left"] > small["right"] - small["left"]
+    assert wide["names"] == small["names"] and wide["label"]["text"] == small["label"]["text"] and wide["reach"] == small["reach"] == 27.0
+    for x, y in points(wide["path"]):
+        assert 0 <= x <= wide["width"] and 0 <= y <= wide["height"]
+
+
 def test_before_the_first_answer_there_are_two_lines_and_no_way():
     view = chart.scale(part([]))
     assert view["path"] == "" and view["dot"] is None and view["label"] is None and view["count"]["text"] == "0 answers"

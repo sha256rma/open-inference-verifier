@@ -145,7 +145,8 @@ def points(value: float) -> str:
 
 def finding(part: dict) -> str:
     """What one mechanism measured, in one or two short sentences. `part` is a part of a report."""
-    if part["method"] == "text-audit" and part["value"] is not None and part["outcome"] != "cannot":
+    # An older report gives a distance for the text audit, with no unit that says points, and it is read as a distance further down.
+    if part["method"] == "text-audit" and part.get("unit") == "points" and part["value"] is not None and part["outcome"] != "cannot":
         read = plural(part["answers"], "answer")
         if part["outcome"] in ("match", "differs"):
             return f"Enough after {read}, at {points(part['value'])} points."
@@ -208,11 +209,27 @@ def conclusion(report: dict) -> str:
     if report["outcome"] == "differs":
         return (f"These answers do not look like {' or '.join(labels) or 'the real model'}. This does not say why. "
                 "The host may run another version, another setup or another model.")
-    if not decides:
+    if not decides and report["mechanisms"]:
         return "Nothing that was chosen reads the answers themselves. What a host reports about itself decides nothing."
     if any(part["outcome"] == "not-enough" for part in decides):
         return "The answers ran out before the evidence was enough."
     return "Too little could be compared."
+
+
+# Why a reading passed an answer over, by the words `oiv.evidence` has for it. Answers that came after the stop are no part of it.
+PASSED_OVER = {"failed": "that failed", "a question the reference does not hold": "to questions the reference does not hold",
+               "asked with other settings": "asked with other settings", "enough of this question": "to questions that already had their share"}
+AFTER_THE_STOP = "after the stop"
+
+
+def passed_over(passed: dict) -> str:
+    """The answers a reading did not count, as in "2 that failed and 3 asked with other settings". Nothing when it counted all it saw."""
+    return several([f"{number(count)} {PASSED_OVER.get(why, 'for another reason')}" for why, count in passed.items() if why != AFTER_THE_STOP and count])
+
+
+def chance(line: float) -> str:
+    """How often at most a host that serves what the reference holds ends beyond a line on the other side, as in "1 time in 100"."""
+    return f"1 time in {number(round(10 ** (line / 10)))}"
 
 
 def took(report: dict) -> str:

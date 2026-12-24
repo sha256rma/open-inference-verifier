@@ -1,7 +1,8 @@
 """Reports of what a verification found, one JSON file for each.
 
-A report holds the outcome, what every mechanism measured and the reference it was held
-against, so that a reader can follow how the outcome came about. It holds no prompt and no
+A report holds the outcome, what every mechanism found and the reference it was held
+against, so that a reader can follow how the outcome came about. For a reading of the scale
+it holds every position of the pointer, the rule and the seed. It holds no prompt and no
 answer. Its seal is a digest of everything else in it, which shows when a file was changed.
 """
 from __future__ import annotations
@@ -17,7 +18,9 @@ from oiv.home import Home, HomeError
 from oiv.references.model import whole
 from oiv.verify import Result
 
-FORMAT = "oiv-report/1"
+FORMAT = "oiv-report/2"
+# The formats that are read. In the first one every mechanism decided, and the text audit gave a distance where it now gives points.
+FORMATS = ("oiv-report/1", FORMAT)
 
 
 def _plain(value):
@@ -79,7 +82,7 @@ class Reports:
             report = json.loads(self.path(report_id).read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError, HomeError):
             return None
-        return report if isinstance(report, dict) and report.get("format") == FORMAT and report.get("id") == report_id else None
+        return report if isinstance(report, dict) and report.get("format") in FORMATS and report.get("id") == report_id else None
 
     def all(self) -> list[dict]:
         """Every report, newest first. A file that is no report is passed over."""

@@ -100,7 +100,7 @@ def test_a_finding_says_what_was_measured_and_what_is_allowed():
 
 
 def test_a_finding_of_the_scale_says_how_many_answers_it_took_and_where_the_pointer_stood():
-    scale = lambda outcome, value, answers, why="": words.finding({**part("text-audit", outcome, value, 20.0), "answers": answers, "why": why})
+    scale = lambda outcome, value, answers, why="": words.finding({**part("text-audit", outcome, value, 20.0), "unit": "points", "answers": answers, "why": why})
     assert scale("match", 20.13, 67) == "Enough after 67 answers, at +20.1 points."
     assert scale("differs", -24.24, 5) == "Enough after 5 answers, at \u221224.2 points."
     assert scale("not-enough", 6.18, 50, "The answers ran out before the evidence was enough.") == (
@@ -138,6 +138,32 @@ def test_a_conclusion_says_why_nothing_could_be_told():
     notes = report("unclear", ("token-count", "other", "r0"), ("first-token", "same", "r0"))
     assert words.conclusion(notes) == "Nothing that was chosen reads the answers themselves. What a host reports about itself decides nothing."
     assert words.conclusion(report("unclear", ("text-audit", "cannot", "r0"))) == "Too little could be compared."
+
+
+def test_a_report_that_names_no_mechanism_does_not_speak_of_what_was_chosen():
+    assert words.conclusion(report("unclear")) == "Too little could be compared."
+    assert words.conclusion(report("unclear", ("token-count", "same", "r0"))).startswith("Nothing that was chosen reads the answers themselves.")
+
+
+def test_a_text_audit_from_before_the_scale_keeps_its_own_words():
+    """An older report gives a distance where a newer one gives points, and the two are not to be mixed up."""
+    older = {**part("text-audit", "differs", 11.304, 2.772), "unit": "z", "answers": 40}
+    assert words.finding(older) == "Distance 11.30. Honest answers stay under 2.77."
+    assert words.finding({**older, "unit": None}) == words.finding({key: value for key, value in older.items() if key != "unit"}) == words.finding(older)
+
+
+@pytest.mark.parametrize("passed, said", [
+    ({}, ""), ({"after the stop": 380}, ""), ({"failed": 2}, "2 that failed"), ({"failed": 1, "asked with other settings": 1200, "after the stop": 3}, "1 that failed and 1,200 asked with other settings"),
+    ({"a question the reference does not hold": 4, "enough of this question": 2, "something new": 5},
+     "4 to questions the reference does not hold, 2 to questions that already had their share and 5 for another reason"),
+])
+def test_what_a_reading_passed_over_is_said_by_its_reason(passed, said):
+    assert words.passed_over(passed) == said
+
+
+@pytest.mark.parametrize("line, said", [(20.0, "1 time in 100"), (10, "1 time in 10"), (30.0, "1 time in 1,000"), (40, "1 time in 10,000"), (25.0, "1 time in 316")])
+def test_a_line_says_how_often_an_honest_host_ends_beyond_it(line, said):
+    assert words.chance(line) == said
 
 
 @pytest.mark.parametrize("outcome, read, total, said", [
