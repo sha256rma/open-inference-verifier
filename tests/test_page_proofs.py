@@ -70,6 +70,14 @@ def test_it_can_be_verified_with_its_proof_and_with_nothing_else(client):
     assert "Token count" not in said and "authenticated" not in said and "Matches" not in said and "Holds" not in said
 
 
+def test_a_config_that_names_no_fingerprints_is_told_what_to_add_before_anything_is_pressed(tmp_path, proofs_world):  # noqa: F811
+    client = made(tmp_path, trusted=None)
+    said = words(part(page(client, f"/sessions/{proof_of(client).id}"), "Verification"))
+    assert "In place of a reference No fingerprints named yet" in said and "The fingerprints of what you trust" not in said
+    assert "Name the ones you trust as trusted in your config file, from the model's maker or from somebody else you trust." in said
+    assert "Until then a proof that holds reads Can\u2019t tell." in said and "Verify inference" in said
+
+
 def test_other_sessions_are_not_offered_a_proof(client):
     other = next(s for s in client.app.state.studio.workspace.sessions if s.kind != "proof")
     assert "Example Prover" not in words(part(page(client, f"/sessions/{other.id}"), "Verification"))

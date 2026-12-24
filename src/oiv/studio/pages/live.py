@@ -90,7 +90,7 @@ def _compares(choice: Choice) -> str:
     """What a mechanism's row says. Notes cannot make a rule, so a mechanism of notes alone says that before it is chosen."""
     said = f"Compares with {words.shown(choice.reference.label)}."
     alone = all(method in NOTES for method in choice.mechanism.methods)
-    return f"{said} It decides nothing alone, so choose it beside a mechanism that reads the answers." if alone else said
+    return f"{said} It decides nothing alone." if alone else said
 
 
 def standing_of(gate: Gate, rule: Rule, library: Library) -> dict:

@@ -317,6 +317,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         last = studio.reports.last_for(session.id)
         shown = {
             "trusted": library.trusted().name if session.kind != proofs.KIND else "", "state": "ready" if can else "none" if key else "key", "run": run if job else "",
+            # A proof counts for a model only against fingerprints the config names, so the pane says when it names none.
+            "pinned": session.kind == proofs.KIND and any(library.terms(c.mechanism)["trusted"] for c in choices),
             # The mechanisms that decide come first, since the scale is what the pane is about.
             "cards": sorted((choice_view(c, c.mechanism.id in chosen if job else c.mechanism.on, found.get(c.mechanism.id)) for c in choices),
                             key=lambda card: not card["decides"]),
