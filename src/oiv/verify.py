@@ -1,11 +1,12 @@
 """Judges one set of answers against one reference.
 
-Each method measures the answers against what the reference holds and has a mark of its
-own, the line its value is held against. The marks come from the reference's own honest
-answers, so nothing but the reference and the answers is needed.
+The answers are read one at a time by the scale of evidence.py, which stops as soon as the
+evidence is enough. The scale alone says that answers match or differ.
 
-The answers differ when any method that could run says so. They match when at least one
-could run and none of them differs. Otherwise nothing can be told.
+Two more methods compare what a host reports about itself, its token counts and its token
+probabilities, with what the reference holds. They are notes beside the scale. A host can
+report any number it likes, so a note never counts toward a match, and what a note finds
+takes no part in the outcome.
 """
 from __future__ import annotations
 
@@ -15,36 +16,40 @@ from dataclasses import dataclass, field, replace
 from statistics import median
 from typing import Callable, Iterable
 
+from oiv.evidence import LINE, LINES, Evidence, Rule, in_turn, stop_at
 from oiv.mechanisms.base import DIFFERS, MATCH, NOT_ENOUGH, Reading
 from oiv.mechanisms.first_token import FACTOR, FirstToken
-from oiv.mechanisms.samples import SmallFirstToken, SmallTextAudit
+from oiv.mechanisms.samples import SmallFirstToken
 from oiv.mechanisms.stats import one_word
-from oiv.mechanisms.text_audit import MARK, TextAudit
 from oiv.mechanisms.token_count import TokenCount
 from oiv.redact import redact
 from oiv.references.model import Answer, Reference
 
 CANNOT, UNCLEAR = "cannot", "unclear"
-BUILDERS = {"token-count": TokenCount, "first-token": FirstToken, "text-audit": TextAudit}
-METHODS = tuple(BUILDERS)
-# For a few answers, or a reference that holds few, these take the place of the methods of the same name.
-SMALL = {"first-token": SmallFirstToken, "text-audit": SmallTextAudit}
+SAME, OTHER = "same", "other"  # what a note found. Neither is an outcome
+SCALE = "text-audit"  # the method that reads the answers themselves, and the only one that moves the pointer
+BUILDERS = {"token-count": TokenCount, "first-token": FirstToken}  # the notes
+NOTES = tuple(BUILDERS)
+METHODS = (*NOTES, SCALE)
+DECIDES = (SCALE, "proof")  # the methods whose finding is an outcome
+# For a few answers, or a reference that holds few, this takes the place of the method of the same name.
+SMALL = {"first-token": SmallFirstToken}
 MANY_ANSWERS, MANY_HELD = 10, 30  # to one question, in a session and in a reference
-# The line for each method. Questions that may differ, times the largest honest distance, and the combined z-score.
-DEFAULT_MARKS = {"token-count": 0, "first-token": float(FACTOR), "text-audit": MARK}
-STEPS = 40
+# The line for each method. Questions that may differ, times the largest honest distance, and the points to either line of the scale.
+DEFAULT_MARKS = {"token-count": 0, "first-token": float(FACTOR), SCALE: LINE}
 WORDS = 8  # words shown side by side for one question
 TOKENS = 5
 SAMPLES = 3
 
 REFERENCE_LACKS = {"token-count": "The reference holds no token counts.", "first-token": "The reference holds no token probabilities.",
-                    "text-audit": "The reference holds no answers this can compare."}
+                    SCALE: "The reference holds no answers this can compare."}
 _ANSWERS_LACK = {"token-count": "The host reported no token counts.", "first-token": "The host reported no token probabilities.",
-                 "text-audit": "There are no answers to compare."}
+                 SCALE: "There are no answers to compare."}
 _NEEDS_MORE = {"token-count": "It needs one answer with a token count.",
-               "first-token": "It needs two answers to the same question, both with token probabilities.",
-               "text-audit": "It needs at least two answers to the same question."}
+               "first-token": "It needs two answers to the same question, both with token probabilities."}
 NO_QUESTION = "The reference holds none of these questions."
+RAN_OUT = "The answers ran out before the evidence was enough."
+NONE_READ = "None of these answers could be compared."
 
 
 @dataclass(frozen=True)
@@ -84,26 +89,106 @@ def as_turns(answers: Iterable[Answer]) -> list[Turn]:
 
 
 def outcome_of(parts: Iterable[Part]) -> str:
-    found = {part.outcome for part in parts}
-    return DIFFERS if DIFFERS in found else MATCH if MATCH in found else UNCLEAR
+    """What several findings say together. Notes are passed over.
+
+    Each scale is held against one honest source of the model. Answers that match one of them match,
+    and they differ only when they differ from every one that could be read.
+    """
+    found = [part.outcome for part in parts if part.method in DECIDES and part.outcome != CANNOT]
+    return MATCH if MATCH in found else DIFFERS if found and set(found) == {DIFFERS} else UNCLEAR
+
+
+def line_of(marks: dict | None) -> float:
+    """The line somebody set for the scale, or the usual one. A number that is no line of this scale is passed over."""
+    line = (marks or {}).get(SCALE)
+    usable = isinstance(line, (int, float)) and not isinstance(line, bool) and LINES[0] <= line <= LINES[1]
+    return float(line) if usable else LINE
 
 
 def held(part: Part, marks: dict[str, float]) -> Part:
-    """The same measurement held against other marks. One that measured nothing stays as it is."""
+    """The same measurement held against other marks. One that measured nothing stays as it is.
+
+    A reading of the scale can be held against a nearer line than the one it was read up to, since it
+    keeps the way the pointer took. Against a farther one it stays as it was read.
+    """
     if part.value is None:
         return part
+    if part.method == SCALE:
+        line = min(line_of(marks), float(part.mark))
+        outcome, read, position = stop_at(part.detail["trail"], line)
+        return replace(part, outcome=outcome or NOT_ENOUGH, value=position, mark=line, answers=read, why="" if outcome else part.why or RAN_OUT)
     mark = marks.get(part.method, DEFAULT_MARKS[part.method])
     if part.method == "first-token":
         mark = mark * part.detail["largest_baseline"]
-    return replace(part, mark=mark, outcome=DIFFERS if part.value > mark else MATCH)
+    return replace(part, mark=mark, outcome=OTHER if part.value > mark else SAME)
 
 
 def _known(methods: Iterable[str]) -> list[str]:
     methods = list(methods)
     for method in methods:
-        if method not in BUILDERS:
+        if method not in METHODS:
             raise ValueError(f"there is no method named {method!r}. Methods are {', '.join(METHODS)}")
     return [method for method in METHODS if method in methods]
+
+
+class Reader:
+    """One reading of one set of answers. It takes them one at a time and says when it needs no more."""
+
+    def __init__(self, judge: "Judge", methods: list[str], exclude: str | None, line: float, seed: str):
+        self._judge, self._methods, self._exclude = judge, methods, exclude
+        self._seen: list = []  # every answer that was looked at before the reading was over
+        self.total = 0
+        self.meter = None
+        if SCALE in methods and not judge.usable()[SCALE]:
+            self.meter = Evidence(judge.reference, Rule(line=line), seed, exclude)
+
+    @property
+    def over(self) -> bool:
+        """True once the pointer is at a line. Answers that come after it are not read."""
+        return self.meter is not None and self.meter.outcome is not None
+
+    def add(self, turn) -> None:
+        self.total += 1
+        if self.over:
+            return
+        self._seen.append(turn)
+        if self.meter is not None:
+            self.meter.add(turn)
+
+    def _scale(self) -> Part:
+        meter, why = self.meter, self._judge.cannot(SCALE, self._seen)
+        if meter is None or (why and not meter.read):
+            return Part(SCALE, CANNOT, why=why or REFERENCE_LACKS[SCALE])
+        detail = meter.summary()
+        if not meter.read:
+            return Part(SCALE, NOT_ENOUGH, None, meter.rule.line, "points", 0, detail, NONE_READ)
+        return Part(SCALE, meter.outcome or NOT_ENOUGH, meter.position, meter.rule.line, "points", meter.read, detail, "" if meter.outcome else RAN_OUT)
+
+    def _note(self, method: str) -> Part:
+        """What a host reported about itself in the answers that were looked at, beside what the reference holds."""
+        why = self._judge.cannot(method, self._seen)
+        if why:
+            return Part(method, CANNOT, why=why)
+        state = self._judge.method(method, self._judge.few(self._seen)).new_state(exclude=self._exclude)
+        for turn in self._seen:
+            state.add(turn)
+        reading: Reading = state.result()
+        if reading.outcome == NOT_ENOUGH or reading.value is None:
+            return Part(method, NOT_ENOUGH, None, None, reading.unit, reading.answers, reading.detail, reading.detail.get("needs", _NEEDS_MORE[method]))
+        return held(Part(method, SAME, reading.value, None, reading.unit, reading.answers, reading.detail), self._judge.marks)
+
+    def result(self, done: bool = True) -> Result:
+        """What was found so far. The notes are worked out once the reading is over, since they read the same answers."""
+        parts = []
+        for method in self._methods:
+            if method == SCALE:
+                parts.append(self._scale())
+            elif done or self.over:
+                parts.append(self._note(method))
+            else:
+                parts.append(Part(method, NOT_ENOUGH, why="It is told once the reading is over."))
+        read = self.meter.read if self.meter is not None else len(self._seen)
+        return Result(outcome_of(parts), tuple(parts), read, self.total, done or self.over)
 
 
 class Judge:
@@ -117,27 +202,28 @@ class Judge:
         held = reference.run.texts()
         self._questions, self._holds = set(held), median(map(len, held.values())) if held else 0
 
-    def _method(self, name: str, small: bool = False):
+    def method(self, name: str, small: bool = False):
         small = small and name in SMALL and SMALL[name].can_use(self.reference)
         if (name, small) not in self._built:
             self._built[name, small] = (SMALL if small else BUILDERS)[name](self.reference)
         return self._built[name, small]
 
-    def _few(self, turns: list) -> bool:
+    def few(self, turns: list) -> bool:
         """True when a session or the reference holds too few answers to a question for the yardsticks that need many."""
         counts = Counter(turn.question for turn in turns if turn.ok and turn.question in self._questions)
         return self._holds < MANY_HELD or (bool(counts) and median(counts.values()) < MANY_ANSWERS)
 
     def make_ready(self, methods: Iterable[str] = METHODS) -> None:
         for name in _known(methods):
-            if not self.usable()[name]:
-                self._method(name)
+            if name in BUILDERS and not self.usable()[name]:
+                self.method(name)
 
     def usable(self) -> dict[str, str]:
         """For each method, why this reference cannot be used for it, or nothing when it can."""
-        return {name: "" if builder.can_use(self.reference) else REFERENCE_LACKS[name] for name, builder in BUILDERS.items()}
+        found = {name: "" if builder.can_use(self.reference) else REFERENCE_LACKS[name] for name, builder in BUILDERS.items()}
+        return {**found, SCALE: "" if self.reference.run.answers else REFERENCE_LACKS[SCALE]}
 
-    def _cannot(self, method: str, turns: list) -> str:
+    def cannot(self, method: str, turns: list) -> str:
         """Why a method could never run on these answers, or nothing when it could."""
         if self.usable()[method]:
             return self.usable()[method]
@@ -145,46 +231,33 @@ class Judge:
         if answered and not any(turn.question in self._questions for turn in answered):
             return NO_QUESTION
         has = {"token-count": lambda t: t.prompt_tokens is not None, "first-token": lambda t: t.first_token is not None,
-               "text-audit": lambda t: True}[method]
+               SCALE: lambda t: True}[method]
         return "" if any(has(turn) for turn in answered) else _ANSWERS_LACK[method]
 
-    def _part(self, reading: Reading) -> Part:
-        """A method's reading, held against the mark that was chosen for it."""
-        method = reading.mechanism
-        if reading.outcome == NOT_ENOUGH or reading.value is None:
-            return Part(method, NOT_ENOUGH, None, None, reading.unit, reading.answers, reading.detail, reading.detail.get("needs", _NEEDS_MORE[method]))
-        return held(Part(method, MATCH, reading.value, None, reading.unit, reading.answers, reading.detail), self.marks)
+    def reader(self, methods: Iterable[str] = METHODS, exclude: str | None = None, line: float = LINE, seed: str = "") -> Reader:
+        """A reading that takes answers as they come. `exclude` is the digest of the answers themselves, so that an honest
+        run of the reference is never held against itself. `seed` fixes how equal answers are placed."""
+        return Reader(self, _known(methods), exclude, line, seed)
 
     def judge(self, turns: Iterable, methods: Iterable[str] = METHODS, exclude: str | None = None,
-              told: Callable[[Result], None] | None = None, steps: int = STEPS) -> Result:
-        """Judges answers in the order they arrived.
-
-        `exclude` is the digest of the answers themselves, so that an honest run of the
-        reference is never held against itself. `told` hears what was found so far, at most
-        `steps` times, the last time with the result that is returned.
-        """
-        turns, chosen = list(turns), _known(methods)
-        cannot, few = {method: self._cannot(method, turns) for method in chosen}, self._few(turns)
-        states = {method: self._method(method, few).new_state(exclude=exclude) for method in chosen if not cannot[method]}
-
-        def found(count: int, done: bool) -> Result:
-            parts = tuple(self._part(states[method].result()) if method in states else Part(method, CANNOT, why=cannot[method])
-                          for method in chosen)
-            return Result(outcome_of(parts), parts, count, len(turns), done)
-
-        stops = {math.ceil(len(turns) * step / steps) for step in range(1, steps + 1)} if told else set()
-        result = None
-        for count, turn in enumerate(turns, start=1):
-            for state in states.values():
-                state.add(turn)
-            if count in stops or count == len(turns):
-                result = found(count, count == len(turns))
-                if told:
-                    told(result)
-        if result is None:
-            result = found(0, True)
-            if told:
-                told(result)
+              told: Callable[[Result], None] | None = None, line: float = LINE, seed: str = "") -> Result:
+        """Judges answers that are all there already. They are read one to each question in turn, and no further than
+        the evidence needs. `told` hears what was found after every answer that was read, the last time with the
+        result that is returned."""
+        turns = list(turns)
+        reader = self.reader(methods, exclude, line, seed)
+        reader.total = len(turns)
+        for turn in in_turn(turns) if reader.meter is not None else turns:
+            if reader.over:
+                break
+            before = reader.meter.read if reader.meter is not None else 0
+            reader.add(turn)
+            reader.total = len(turns)
+            if told and reader.meter is not None and reader.meter.read > before and not reader.over:
+                told(reader.result(done=False))
+        result = reader.result()
+        if told:
+            told(result)
         return result
 
     # one question, for a reader who wants to see for themselves ------------------------------

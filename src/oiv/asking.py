@@ -22,9 +22,9 @@ from pathlib import Path
 from oiv import ask
 from oiv.home import Home, HomeError
 from oiv.library import Library
+from oiv.evidence import HOST_PART
 from oiv.mechanisms.first_token import MIN_REQUESTS
 from oiv.mechanisms.samples import LEAST_QUESTIONS, POOL
-from oiv.mechanisms.text_audit import MIN_ANSWERS
 from oiv.pipeline import ReferenceInfo
 from oiv.prices import ROUTER, Listing
 from oiv.questions import QuestionSet, save
@@ -41,9 +41,9 @@ class Stopped(RuntimeError):
 
 @dataclass(frozen=True)
 class Size:
-    """How much a host is asked. The text audit wants several answers to a question and the first token wants many questions."""
-    texts: int = 25  # questions for the text audit
-    times: int = 8  # how often each of them is asked, at most
+    """How much a host is asked at most. The reading stops as soon as the evidence is enough, which mostly takes far fewer."""
+    answers: int = 240  # for the scale, spread over as many questions as the reference holds
+    questions: int = 120  # the most questions they are spread over
     firsts: int = 40  # questions for the first token, each asked once
     counts: int = 10  # questions when only tokens are counted
 
@@ -90,21 +90,21 @@ def surprising(names: list[str], count: int, times) -> list[str]:
 
 
 def wanted(reference: ReferenceInfo, known: dict[str, tuple], methods, probabilities: bool, size: Size, pick=best) -> dict[str, int]:
-    """How often each question is asked, by its id, for the methods that will read the answers.
+    """How often each question is asked at most, by its id, for the methods that will read the answers.
 
-    The text audit gets the questions the reference itself answers in many ways, since those tell models apart best.
-    Each is asked as often as the reference's honest answers can carry. `pick` takes a number of questions out of a list,
-    and hears how often each of them would be asked.
+    The scale reads one answer to each question in turn, so its answers are spread over many questions, those first that the
+    reference itself answers in many ways. A question is asked no more often than the scale can read it, which is a
+    part of what the reference holds for it. `pick` takes a number of questions out of a list, and hears how often
+    each of them would be asked.
     """
     each: dict[str, int] = {}
     take = lambda names, count, times: {name: times(name) for name in pick(names, count, times)}
     carried = {q: reference.honest_each.get(q, 0) // POOL for q in known}
     if "text-audit" in methods and reference.usable.get("text-audit"):
-        rich = sorted((q for q in known if carried[q] >= MIN_ANSWERS), key=lambda q: -reference.spread.get(q, 0))
-        if len(rich) >= LEAST_QUESTIONS:
-            each = take(rich, size.texts, lambda q: min(size.times, carried[q]))
-        else:  # the reference holds too few honest answers to draw a yardstick from, so the usual one is used, which wants more questions
-            each = take(_in_turns(known), size.firsts, lambda q: max(MIN_ANSWERS, size.times // 2))
+        room = {q: max(1, reference.held_each.get(q, 0) // HOST_PART) for q in known}
+        rich = sorted(known, key=lambda q: -reference.spread.get(q, 0))
+        over = min(len(rich), size.questions)
+        each = take(rich, over, lambda q: min(room[q], math.ceil(size.answers / max(1, over))))
     if "first-token" in methods and reference.usable.get("first-token") and probabilities:
         once = 1 if sum(count >= 1 for count in carried.values()) >= LEAST_QUESTIONS else MIN_REQUESTS
         each |= take(_in_turns(known, each), max(0, size.firsts - len(each)), lambda q: once)
@@ -163,7 +163,7 @@ def asker(library: Library, key: str, listing: Listing, model: str, about: dict,
         facts = {"host": listing.host, "tag": listing.tag, "model": model, "reference": reference.id, "at": time.time(), **about}
         library.home.write(place / "run.json", json.dumps(facts, indent=1, ensure_ascii=False) + "\n")
         save(planned.questions, place / "questions.json")
-        answers, total, ended = [], len(planned.jobs), {}
+        answers, total, ended, enough = [], len(planned.jobs), {}, threading.Event()
 
         def told(news: ask.Told) -> None:
             answers.append(turn_of(len(answers), news.last))
@@ -171,7 +171,7 @@ def asker(library: Library, key: str, listing: Listing, model: str, about: dict,
         def work() -> None:
             try:
                 ended["summary"] = ask.run(ask.Host(ROUTER, model, listing.tag, key, reference.reasoning), planned.jobs, place / "answers.jsonl",
-                                           told=told, stop=job.stop, budget=planned.most, price=planned.price)
+                                           told=told, stop=_Either(job.stop, enough), budget=planned.most, price=planned.price)
             except Exception as error:  # it goes on in the thread that waits for this one
                 ended["error"] = error
 
@@ -182,12 +182,25 @@ def asker(library: Library, key: str, listing: Listing, model: str, about: dict,
             worker.join(STEP)
             if len(answers) > judged:
                 judged = len(answers)
-                so_far(answers[:judged], said=f"Asking {listing.host}", answers=judged, total=total)
+                if so_far(answers[:judged], said=f"Asking {listing.host}", asked=run, most=total):
+                    enough.set()  # the calls on their way are paid for, so they are waited for and kept
         if "error" in ended:
             raise ended["error"]
         summary: ask.Summary = ended["summary"]
         if not summary.done:  # what was paid for is judged, even when the asking broke off after it
             raise Stopped(summary.trouble)
+        early = enough.is_set() and summary.stopped == "asked" and not (job.stop is not None and job.stop.is_set())
         return answers, {"run": run, "host": listing.host, "tag": listing.tag, "answers": summary.done, "failed": summary.failed,
-                         "dollars": summary.dollars, "questions": planned.questions.count, "trouble": summary.trouble}
+                         "dollars": summary.dollars, "questions": planned.questions.count, "most": total,
+                         "trouble": "" if early else summary.trouble}
     return get
+
+
+class _Either:
+    """Set once one of two signs to stop is. One of them can be missing."""
+
+    def __init__(self, *signs):
+        self._signs = [sign for sign in signs if sign is not None]
+
+    def is_set(self) -> bool:
+        return any(sign.is_set() for sign in self._signs)

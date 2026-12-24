@@ -1,12 +1,14 @@
-"""One press of the button. Gets the answers that are missing, judges all of them and keeps a report.
+"""One press of the button. Gets the answers that are missing, reads them and keeps a report.
 
 The answers are the ones a session saved. Where a session holds none that a mechanism can
 use, its host is asked the reference's questions first, which costs money and is only done
-after somebody saw the price and pressed the button. An answer that came with a proof is
-held against that proof and nothing else.
+after somebody saw the price and pressed the button. Either way the reading stops as soon
+as the evidence is enough, so a host is asked no more than it takes. An answer that came
+with a proof is held against that proof and nothing else.
 """
 from __future__ import annotations
 
+import secrets
 import time
 from dataclasses import dataclass
 
@@ -14,7 +16,7 @@ from oiv.library import PROOF, Choice, Library
 from oiv.pipeline import ReferenceInfo
 from oiv.reports import Reports, make, part_of
 from oiv.sessions import proofs
-from oiv.verify import CANNOT, DIFFERS, MATCH, METHODS, UNCLEAR, Judge, Part, Result, held, outcome_of
+from oiv.verify import CANNOT, DIFFERS, MATCH, METHODS, SCALE, UNCLEAR, Judge, Part, Result, held, line_of, outcome_of
 
 NAMES = {"token-count": "token count", "first-token": "first-token probabilities", "text-audit": "text audit"}
 
@@ -58,13 +60,19 @@ def _parts(choice: Choice, by_method: dict[str, Part]) -> list[dict]:
             for method in choice.mechanism.methods if method in by_method]
 
 
+def _seed(reference: ReferenceInfo, about: str) -> str:
+    """What fixes how equal answers are placed among each other. The same session held against the same reference is
+    always read the same way."""
+    return f"{reference.run_digest[:16]}/{about}"
+
+
 def verify(library: Library, reports: Reports, subject: Subject, choices: list[Choice], turns: list, job, exclude: str | None = None,
            ask=None) -> str:
-    """Judges a session's answers with the mechanisms that were chosen and returns the id of the report.
+    """Reads a session's answers with the mechanisms that were chosen and returns the id of the report.
 
     `job` hears how far it has come. `ask` gets answers for the choices that need them. It is
     called with a reference, the methods that will read the answers and a function that takes
-    the answers so far, and returns all of them and what they cost.
+    the answers so far and says when no more are needed. It returns all of them and what they cost.
     """
     work = rounds(choices)
     if not work:
@@ -73,36 +81,46 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
         choice.mechanism.id: [part_of(Part(method, CANNOT, why=choice.why), _named(choice, method), mechanism=choice.mechanism.id,
                                       by=choice.mechanism.source.name) for method in choice.mechanism.methods]
         for choice in choices if choice.how == "cannot"}
-    before, total, asked = 0, 0, None
+    read, total, asked = 0, 0, None
     for reference, mine in work:
         total += len(turns) if mine[0].how == "saved" else 0
     job.tell("Loading the reference", stage="loading", found=dict(found), answers=0, total=total, outcome=None, report=None)
     for reference, mine in work:
         methods = [m for m in METHODS if any(m in choice.mechanism.methods for choice in mine)]
         judge: Judge = library.judge(reference, methods)
+        # One reading serves every mechanism on this reference. It goes up to the farthest line any of them has.
+        line = max(line_of(choice.mechanism.marks) for choice in mine)
 
-        def told(result: Result) -> None:
+        def told(result: Result, said: str = "Reading the answers", stage: str = "judging", **view) -> None:
             by_method = {part.method: part for part in result.parts}
             for choice in mine:
                 found[choice.mechanism.id] = _parts(choice, by_method)
-            job.tell("Comparing the answers", stage="judging", found=dict(found), answers=before + result.answers, total=max(total, before + result.total))
+            job.tell(said, stage=stage, found=dict(found), answers=read + result.answers, total=max(total, read + result.total), **view)
 
         if mine[0].how == "ask":
-            def so_far(got: list, /, said: str = "Asking the host", **view) -> None:
-                told(judge.judge(got, methods))
-                job.tell(said, stage="asking", **view)
+            reader, fed = judge.reader(methods, None, line, _seed(reference, f"asked/{secrets.token_hex(8)}")), 0
+
+            def so_far(got: list, /, said: str = "Asking the host", **view) -> bool:
+                nonlocal fed
+                for turn in got[fed:]:
+                    reader.add(turn)
+                fed = len(got)
+                view.pop("answers", None), view.pop("total", None)
+                told(reader.result(done=False), said, "asking", asking=fed, **view)
+                return reader.over
 
             answers, asked = ask(reference, methods, so_far)
-            total += len(answers)
+            so_far(answers)  # the ones that came since the last look
+            result = reader.result()
         else:
-            answers = turns
-        told(judge.judge(answers, methods, exclude=exclude, told=told))
-        before += len(answers)
+            result = judge.judge(turns, methods, exclude=exclude, told=told, line=line, seed=_seed(reference, subject.session))
+        told(result)
+        read, total = read + result.answers, max(total, read + result.total)
     order = {choice.mechanism.id: place for place, choice in enumerate(choices)}
     parts = [part for key in sorted(found, key=order.get) for part in found[key]]
     outcome = outcome_of(Part(part["method"], part["outcome"]) for part in parts)
-    made = _keep(reports, subject, Result(outcome, (), before, total), parts, [_about(reference, library) for reference, _ in work], asked)
-    job.tell("Done", stage="done", outcome=outcome, report=made, answers=before, total=total)
+    made = _keep(reports, subject, Result(outcome, (), read, total), parts, [_about(reference, library) for reference, _ in work], asked)
+    job.tell("Done", stage="done", outcome=outcome, report=made, answers=read, total=total)
     return made
 
 

@@ -72,6 +72,7 @@ class ReferenceInfo:
     questions: tuple[str, ...] = ()  # the ids of the questions it holds answers to
     honest_each: dict = field(default_factory=dict)  # by question, how many answers its honest runs hold together
     spread: dict = field(default_factory=dict)  # by question, how much its answers differ among themselves, from 0 to 1
+    held_each: dict = field(default_factory=dict)  # by question, how many answers its own run holds
 
 
 def _fits(reference: ReferenceInfo, session: Session) -> bool:
@@ -145,7 +146,7 @@ def _held_to_its_folder(config: ReferenceConfig, folder_says: dict) -> tuple:
 def _info(config: ReferenceConfig, store: Store) -> ReferenceInfo:
     fingerprint = reference_fingerprint(config)
     kept = store.get("reference", config.id, fingerprint)
-    if kept is None or not {"run_digest", "usable", "questions", "honest_each", "spread"} <= set(kept):
+    if kept is None or not {"run_digest", "usable", "questions", "honest_each", "spread", "held_each"} <= set(kept):
         reference = load_reference(config)
         texts, honest = reference.run.texts(), Counter(answer.question for run in reference.honest for answer in run.answers)
         kept = {
@@ -154,7 +155,7 @@ def _info(config: ReferenceConfig, store: Store) -> ReferenceInfo:
             "honest_answers": [len(run.answers) for run in reference.honest],
             "label": reference.label, "kind": reference.kind, "model": reference.model,
             "weights": reference.weights, "same_service": list(reference.same_service), "usable": usable(reference),
-            "questions": list(texts), "honest_each": {q: honest[q] for q in texts},
+            "questions": list(texts), "honest_each": {q: honest[q] for q in texts}, "held_each": {q: len(answers) for q, answers in texts.items()},
             "spread": {q: round(len({a[:50] for a in answers}) / len(answers), 3) for q, answers in texts.items()},
         }
         store.put("reference", config.id, fingerprint, kept)
@@ -164,7 +165,7 @@ def _info(config: ReferenceConfig, store: Store) -> ReferenceInfo:
         label, kind, weights, same_service = _held_to_its_folder(config, kept)
     return ReferenceInfo(config.id, redact(label), kind, config.model, bool(kept["reasoning"]), same_service,
                          kept["run_digest"], tuple(kept["honest_digests"]), facts, kept["tests"], weights, fingerprint, kept["usable"],
-                         tuple(kept["questions"]), kept["honest_each"], kept["spread"])
+                         tuple(kept["questions"]), kept["honest_each"], kept["spread"], kept["held_each"])
 
 
 # replaying one session, in this process or a worker -------------------------------------
