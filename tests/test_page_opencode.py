@@ -199,7 +199,7 @@ def test_the_price_is_shown_before_the_press(known):
     client, chosen = known
     client.app.state.studio.home.save_key("openrouter", KEY)
     said = words(part(page(client, f"/sessions/{chosen}"), "Verification"))
-    found, most = re.search(r"Asks Alpha (?:up to )?(\d+) short questions\. It costs at most (\$[\d.]+)\.", said), planned(client)
+    found, most = re.search(r"Asks Alpha up to (\d+) short questions and stops when the evidence is enough\. It costs at most (\$[\d.]+)\.", said), planned(client)
     assert found and int(found[1]) == len(most.jobs) > 0 and float(found[2][1:]) == pytest.approx(most.most) and most.most > 0 and "Verify inference" in said
 
 
