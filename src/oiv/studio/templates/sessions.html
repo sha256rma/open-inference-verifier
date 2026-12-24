@@ -12,13 +12,13 @@
     {% if panel.state in ("ready", "failed") %}
     {{ ui.switch("mechanism", card.id, card.on, "Use " ~ card.name, disabled=card.how == "cannot") }}
     {% elif card.parts|length == 1 and panel.state == "done" %}
-    {{ ui.outcome(card.parts[0].outcome) }}
+    {{ ui.outcome(card.parts[0].outcome, proof=card.how == "proof") }}
     {% endif %}
   </div>
   {% if card.parts %}
   {% for part in card.parts %}
   <div class="finding">
-    {% if card.parts|length > 1 %}<p class="finding-name">{{ part.name.split(", ")|last }}{% if panel.state == "done" %} {{ ui.outcome(part.outcome) }}{% endif %}</p>{% endif %}
+    {% if card.parts|length > 1 %}<p class="finding-name">{{ part.name.split(", ")|last }}{% if panel.state == "done" %} {{ ui.outcome(part.outcome, proof=card.how == "proof") }}{% endif %}</p>{% endif %}
     {{ ui.track(part.gauge, part.outcome) }}
     <p class="finding-said">{{ part.said }}</p>
   </div>
@@ -133,7 +133,7 @@
     <form class="pane-body" method="post" action="/sessions/{{ session.id }}/verify"{% if panel.state == "running" %} data-live{% endif %}>
       {% if panel.state == "done" %}
       <div class="result" data-outcome="{{ panel.result.outcome }}" role="status">
-        {{ ui.outcome(panel.result.outcome, big=true) }}
+        {{ ui.outcome(panel.result.outcome, big=true, proof=session.kind == "proof") }}
         <p>{{ panel.result.said }}</p>
         <div class="result-acts"><a class="button" href="/reports/{{ panel.result.report }}">Open the report</a><a class="button" href="/attack?report={{ panel.result.report }}">Attack this result</a></div>
       </div>
@@ -143,7 +143,7 @@
       {% if panel.trusted %}
       <div class="trusted"><span class="soft">Trusted source</span><strong>{{ panel.trusted }}</strong><a href="/mechanisms">Change</a></div>
       {% else %}
-      <div class="trusted"><span class="soft">Reference</span><strong>None needed</strong></div>
+      <div class="trusted"><span class="soft">In place of a reference</span><strong>The fingerprints of what you trust</strong><span class="soft">From the model's maker or from somebody else you trust.</span></div>
       {% endif %}
       {% if panel.state == "key" %}
       <div class="nothing"><p>{{ panel.ask.host }} has to be asked a few short questions, and that needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>

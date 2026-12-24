@@ -438,10 +438,39 @@ def test_the_example_proof_in_the_spec_is_read_as_a_session(tmp_path):
     assert (proven.made_with, proven.note) == (about["made_with"], about["note"])
     table = part(text, "`about.json`")
     assert all(f"`{field}`" in table for field in about)
-    code = inspect.getsource(proofs.verify)
-    assert all(f'"{field}"' in code and f"| `{field}` |" in part(text, "The verifier") for field in ("verified", "reason", "model", "proof_ms"))
-    (entry,) = tomllib.loads(fenced(text, "toml")[0])["source"]
-    assert entry["adapter"] == "proofs" and (ROOT / "verifiers" / Path(entry["verifier"]).name).is_file()
+    code, called = inspect.getsource(proofs.verify), part(text, "The verifier")
+    assert all(f'"{field}"' in code and f"| `{field}` |" in called for field in ("verified", "reason", "found", "pins", "weak", "lines", "model", "proof_ms"))
+    assert "<verifier> <folder> [--answer <file>] [--proof <file>] [--trusted <file>] [--toys]" in called and '"--toys"' in code
+    assert all(f"| `{word}` |" in called for word in (proofs.CONSISTENT, proofs.OTHER, proofs.NOT_PASSED, proofs.ALARM))
+    assert f'`"pins": "{proofs.BUYER}"`' in called and f"`{proofs.HOST}`" in called
+    (tmp_path / "config.toml").write_text(fenced(text, "toml")[0], encoding="utf-8")
+    (entry,) = load_config(tmp_path / "config.toml").sources
+    assert entry.adapter == "proofs" and (ROOT / "verifiers" / entry.verifier.name).is_file() and entry.trusted["weights"] and entry.toys is False
+
+
+def test_the_proof_spec_says_what_the_program_for_flashprove_2_does_and_where_it_stops():
+    import runpy
+    program = runpy.run_path(str(ROOT / "verifiers" / "flashprove-2"), run_name="read")
+    text, section = " ".join(doc("spec/proofs.md").split()), " ".join(part(doc("spec/proofs.md"), "FlashProve 2").split())
+    assert f"a group of {program['GROUP']} answers" in section and f"a group of {program['GROUP']} answers" in program["ENDS"][6][3]
+    assert all(f"`{phrase}`" in section for phrase in (*program["WEAK"], program["SAMPLED"], *program["LINES"]))
+    assert set(studio_words.PROOF_WEAK) <= {*program["WEAK"], program["SAMPLED"]}, "a sentence for a weak point that no verifier here names"
+    assert set(studio_words.PROOF_LACKS) == {proofs.HOST, proofs.UNUSED, proofs.OTHER, proofs.CONSISTENT, proofs.NOT_PASSED, proofs.ALARM}
+    for status, (word, _, found, _) in program["ENDS"].items():
+        assert f"| {status} and `{word}`" in section, status
+        assert not found or found in (proofs.CONSISTENT, proofs.NOT_PASSED, proofs.ALARM) and f"`found` is `{found}`" in section, status
+    for limit in ("does not yet tie them to a text you sent", "ends as consistent at best", "is not handed to the client yet", "The host sees the text it proves",
+                  "from somebody other than the host", "a fixed-point form of the weights", '`"pins": "host"`'):
+        assert limit in section, limit
+    for gone in ("exactly", "cannot have another fingerprint reported", "has to be one that the client's own list names", '"toy": true', "No reference is needed"):
+        assert gone not in text, gone
+    results = part(doc("spec/proofs.md"), "What a proof says")
+    assert all(f"| {studio_words.PROOF_OUTCOMES[shown].replace(chr(0x2019), chr(39))} |" in results for shown in ("match", "differs", "unclear"))
+    assert "not proved for the weights you trust" in results and "says nothing about other answers of the same host" in text
+    readme = " ".join(doc("README.md").split())
+    assert "no reference is needed" not in readme and "enough for that system's own example" not in readme and "Holds, Does not hold or Can't tell" in readme
+    for name in ("README.md", "spec/proofs.md"):
+        assert "from the model's maker or from somebody else you trust" in " ".join(doc(name).split()), name
 
 
 # live calls -------------------------------------------------------------------------------
@@ -503,6 +532,7 @@ def test_the_docs_name_every_setting_the_config_takes_and_say_that_others_are_re
         assert all(re.search(rf"^#?{name} = ", example, re.M) for name in settings._ONCE[section]), section
     assert all(f"[display.{name}]" in example for name in settings._ONCE["display"])
     assert all(re.search(rf"^#?{name} = ", example, re.M) for name in settings._EACH["validation"][0])
+    assert all(re.search(rf"^#?{name} = ", example, re.M) for name in ("verifier", "trusted", "toys")) and "fingerprint = " not in example
     readme = " ".join(doc("README.md").split())
     assert "a section or a setting the program does not know" in readme and "is refused" in readme
     said = " ".join(reference.split())

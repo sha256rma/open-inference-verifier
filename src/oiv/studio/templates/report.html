@@ -11,7 +11,7 @@
   {% endcall %}
 
   <section class="verdict" data-outcome="{{ r.outcome }}" aria-label="Result">
-    {{ ui.outcome(r.outcome, big=true) }}
+    {{ ui.outcome(r.outcome, big=true, proof=r.proofs) }}
     <p>{{ r.said }}</p>
     {% if r.changed %}
     <p class="sealed" data-changed>{{ ui.icon("cross", 16) }}This report was changed after it was made, so do not rely on it.</p>
@@ -29,7 +29,7 @@
         <th scope="row">{{ part.name }}{% if part.what %}{{ ui.info(part.what) }}{% endif %}{% if part.against %}<span class="cell-sub">Held against {{ part.against }}</span>{% endif %}</th>
         <td{% if part.expected %} data-name="What the real model does"{% endif %}>{{ part.expected }}</td>
         <td data-name="What this host did">{{ part.seen }}</td>
-        <td>{{ ui.outcome(part.outcome) }}</td>
+        <td>{{ ui.outcome(part.outcome, proof=part.proof) }}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -54,12 +54,14 @@
       {% for proof in r.proofs %}
       <dl class="facts">
         {% if proof.made_with %}<div><dt>Proof by</dt><dd>{{ proof.made_with }}</dd></div>{% endif %}
-        {% if proof.model %}<div><dt>Model {{ ui.info("A hash over the weights the proof is about. Compare it with the one the model's maker or somebody else you trust gives, not with one from the host.") }}</dt><dd><code>{{ proof.model[:12] }}</code> <button class="icon-button small" type="button" data-copy="{{ proof.model }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
+        {% if proof.pins %}<div><dt>Held against</dt><dd>{% if proof.pins == "host" %}The fingerprints the host sent with it{% elif proof.trusted %}<code>{{ proof.trusted }}</code> from your config{% else %}The fingerprints your config names{% endif %}</dd></div>{% endif %}
+        {% for name, line in proof.lines %}<div><dt>{{ name }}</dt><dd>{{ line }}</dd></div>{% endfor %}
+        {% if proof.model and not proof.lines %}<div><dt>Model {{ ui.info("A hash over the weights the proof is about. Compare it with the one the model's maker or somebody else you trust gives, not with one from the host.") }}</dt><dd><code>{{ proof.model[:12] }}</code> <button class="icon-button small" type="button" data-copy="{{ proof.model }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
       </dl>
       {% if proof.note %}<p class="soft">{{ proof.note }}</p>{% endif %}
       {% endfor %}
       {% endif %}
-      <p class="soft">{% if r.session and r.session.proven %}A proof needs no reference.{% else %}This report names no reference.{% endif %}</p>
+      <p class="soft">{% if r.session and r.session.proven %}A proof needs the fingerprints of what you trust in place of a reference, from the model's maker or from somebody else you trust.{% else %}This report names no reference.{% endif %}</p>
       {% endfor %}
     </section>
     <section class="box" aria-label="Which session">
@@ -81,12 +83,21 @@
 
   <details class="box how" data-prints>
     <summary>How to read this{{ ui.icon("down", 18) }}</summary>
+    {% if r.proofs %}
+    <dl class="facts">
+      <div><dt>{{ ui.outcome("match", proof=true) }}</dt><dd>The proof holds against the fingerprints you trust, and its verifier named nothing weak.</dd></div>
+      <div><dt>{{ ui.outcome("differs", proof=true) }}</dt><dd>The proof itself failed for this answer. It does not say why.</dd></div>
+      <div><dt>{{ ui.outcome("unclear", proof=true) }}</dt><dd>The proof does not count for the model, for the reason given at the top.</dd></div>
+    </dl>
+    <p>The verifier's own line in the table names what it took on trust.</p>
+    {% else %}
     <dl class="facts">
       <div><dt>{{ ui.outcome("match") }}</dt><dd>The answers look like the real model's, which does not show that nothing was changed.</dd></div>
       <div><dt>{{ ui.outcome("differs") }}</dt><dd>At least one mechanism found more difference than the real model shows with itself. It does not say why.</dd></div>
       <div><dt>{{ ui.outcome("unclear") }}</dt><dd>Too little could be compared.</dd></div>
     </dl>
     <p>Honest hosts are flagged now and then, so verify another session before you act on one result.</p>
+    {% endif %}
   </details>
 </div>
 {% endblock %}

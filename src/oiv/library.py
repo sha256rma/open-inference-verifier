@@ -6,7 +6,7 @@ program, or another source that was added in the studio.
 
 A mechanism is a way to verify a session. The trusted source's mechanisms use whichever of
 its references is for the session's model. A mechanism built here rests on one reference. A
-proof rests on none, since the host sent it along with its answer.
+proof rests on none. The fingerprints the config trusts take a reference's place there.
 """
 from __future__ import annotations
 
@@ -228,7 +228,7 @@ class Library:
             for method, (name, what, needs) in STANDARD.items()]
         for source in self._proof_sources():
             name = proof_id(source.name)
-            found.append(Mechanism(name, "Proof", "Verifies the proof a host sent with its answer. It needs no reference.", "A proof, which few hosts send yet",
+            found.append(Mechanism(name, "Proof", "Verifies the proof a host sent with its answer. In place of a reference it needs the fingerprints of what you trust.", "A proof, which few hosts send yet",
                                    (PROOF,), Trusted(name, redact(source.name), PROOF), name not in off))
         own = next(s for s in self.sources() if s.id == OWN)
         models = {held.id: held.model for held in self.references()}
@@ -246,9 +246,11 @@ class Library:
         """The program that verifies the proofs a mechanism is for."""
         return next(source.verifier for source in self._proof_sources() if proof_id(source.name) == mechanism.id)
 
-    def fingerprint(self, mechanism: Mechanism) -> str:
-        """The fingerprint of the weights the config trusts for the proofs a mechanism is for. Empty when it names none."""
-        return next(source.fingerprint for source in self._proof_sources() if proof_id(source.name) == mechanism.id)
+    def terms(self, mechanism: Mechanism) -> dict:
+        """What the config holds the proofs to that a mechanism is for, as `proofs.verify` takes it: what its owner trusts, and toys
+        where they are allowed."""
+        source = next(source for source in self._proof_sources() if proof_id(source.name) == mechanism.id)
+        return {"trusted": dict(source.trusted), "toys": source.toys}
 
     def _known(self, mechanism_id: str) -> None:
         if mechanism_id not in {*STANDARD, *(proof_id(source.name) for source in self._proof_sources()), *(m["id"] for m in self._chosen()["mechanisms"])}:

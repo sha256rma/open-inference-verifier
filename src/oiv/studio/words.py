@@ -8,6 +8,7 @@ from pathlib import Path
 from oiv.redact import redact
 
 OUTCOMES = {"match": "Matches", "differs": "Differs", "unclear": "Can\u2019t tell", "not-enough": "Too little yet", "cannot": "Can\u2019t run"}
+PROOF_OUTCOMES = {**OUTCOMES, "match": "Holds", "differs": "Does not hold"}  # a proof holds or does not, where answers match or differ
 
 
 def number(value) -> str:
@@ -135,8 +136,6 @@ def distance(value: float) -> str:
 
 def finding(part: dict) -> str:
     """What one mechanism measured, in one or two short sentences. `part` is a part of a report."""
-    if part["method"] == "proof" and part["detail"].get("weights") in WEIGHTS_IN_SHORT:
-        return f"{part['why'].rstrip('. ')}. {WEIGHTS_IN_SHORT[part['detail']['weights']]}"  # the verifier's own words, then whose weights
     if part["outcome"] in ("cannot", "not-enough") or part["value"] is None:
         return part["why"]  # a proof's verifier speaks for itself here
     if part["method"] == "token-count":
@@ -151,22 +150,34 @@ def finding(part: dict) -> str:
     return f"Distance {distance(part['value'])}. Honest answers stay under {distance(part['mark'])}."
 
 
-# What a proof that holds says about the model, by whose weights it is about (`proofs.weights`).
-ABOUT_WEIGHTS = {
-    "trusted": "It is about the weights your config names for this model.",
-    "other": "They are other weights than the ones your config names for this model.",
-    "unnamed": "The verifier did not say which weights they are, so the model is not confirmed.",
-    "unvouched": ("Which model they are is not confirmed, since your config names no fingerprint for this source. "
-                  "Take one from the model's maker or from somebody else you trust, and never from the host."),
+# What keeps a proof from counting for a model, by the words `proofs.lacks` has for it. Each says what was found and what is missing.
+PROOF_LACKS = {
+    "host": "The proof holds, but only against the fingerprints the host sent with it, since your config names none that you trust.",
+    "unused": "The proof holds, but its verifier did not say that it held it against the fingerprints you trust.",
+    "other": "The proof is about other fingerprints than the ones you trust, so this answer is not proved for the weights you trust.",
+    "consistent": "The answer is consistent with what the proof commits to, but one answer is too few to judge.",
+    "not-passed": "The proof is accepted, but the answer did not pass, which accuses nobody.",
+    "alarm": "The proof is accepted, but the answer lies far past the bar its verifier sets.",
 }
+PROOF_WEAK = {"toys allowed": "The proof holds with toys allowed, and a toy never counts for a model."}  # by what a verifier calls weak
+ONE_ANSWER = "A proof speaks for this one answer and says nothing about other answers of the same host."
 
 
-WEIGHTS_IN_SHORT = {
-    "trusted": "It is about the weights you trust.",
-    "other": "It is about other weights than the ones you trust.",
-    "unnamed": "Its weights are not named.",
-    "unvouched": "No fingerprint you trust is there to compare its weights with.",
-}
+def proved(part: dict, outcome: str) -> str:
+    """What a proof says of one answer, and what it does not say. `part` is the proof's part of a report."""
+    lacks, weak = part["detail"].get("lacks"), part["detail"].get("weak")
+    if outcome == "differs":
+        said = ["The proof does not hold for this answer. This does not say why."]
+    elif not isinstance(lacks, list):  # a report from before a proof was held against what its owner trusts
+        said = ["The proof held, and this report does not say what it was held against." if outcome == "match" else
+                "This report does not say what kept the proof from counting."]
+    elif outcome == "match":
+        said = ["The proof holds against the fingerprints you trust, so this answer fits what they commit to, within the limits its verifier names."]
+    else:
+        said = [PROOF_LACKS[one] for one in lacks if one in PROOF_LACKS]
+        said += [PROOF_WEAK.get(one) or f"The proof holds, but its verifier names a limit that keeps it from counting, which is {one.rstrip('. ')}."
+                 for one in (weak if isinstance(weak, list) else []) if isinstance(one, str)]
+    return " ".join([*said, ONE_ANSWER])
 
 
 def conclusion(report: dict) -> str:
@@ -174,12 +185,7 @@ def conclusion(report: dict) -> str:
     Where a report rests on more than one reference, it names those the outcome comes from."""
     proof = next((part for part in report["mechanisms"] if part["method"] == "proof"), None)
     if proof is not None:
-        fits = "The proof fits this answer. The weights it is about gave exactly this answer to exactly this question."
-        about = proof["detail"].get("weights")
-        if about in ABOUT_WEIGHTS:
-            return f"{fits} {ABOUT_WEIGHTS[about]}"
-        return ("The proof fits this answer. The model it names gave exactly this answer to exactly this question." if report["outcome"] == "match" else
-                "The proof does not fit this answer. The answer, the question or the proof was changed, or another model gave the answer.")
+        return proved(proof, report["outcome"])
     seen = {part.get("reference") for part in report["mechanisms"] if part["outcome"] == report["outcome"]}
     labels = dict.fromkeys(shown(held["label"]) for held in [r for r in report["reference"] if r["id"] in seen] or report["reference"])
     if report["outcome"] == "match":
