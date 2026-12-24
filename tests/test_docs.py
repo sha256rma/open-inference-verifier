@@ -1,27 +1,35 @@
 """The docs are held to the code. Examples in them have to load, and names in them have to exist."""
 import argparse
+import hashlib
 import inspect
 import json
+import math
 import re
 import tomllib
+from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
-from helpers import make_reference
-from oiv import asking, cli, config as settings, fetch, gate, home, library, reports
+import pytest
+
+from helpers import WIDE, Source as Sampler, make_reference, turns, wide_reference
+from oiv import ask, asking, cli, config as settings, evidence, fetch, gate, home, library, pipeline, reports, verify, verifying
 from oiv.config import DEFAULT_PORT, Config, Source, load_config
+from oiv.evidence import Evidence, Rule
 from oiv.mechanisms import first_token, samples, text_audit, token_count
 from oiv.references import folder
-from oiv.references.model import KINDS, STATISTIC_KEYS
+from oiv.references.model import KINDS, STATISTIC_KEYS, Answer
 from oiv.rules.model import MECHANISMS, RESULT_KEYS, RULE_KEYS, WHEN_KEYS, load_rules, parse_rules
-from oiv.score import decibans, wording
+from oiv.score import calibrate, decibans, result as score_result, wording
 from oiv.sessions import probe_runs, proofs, proxy_db
 from oiv.sessions.probe_runs import discover, load_turns
-from oiv.verify import MANY_ANSWERS, MANY_HELD, Result
+from oiv.verify import DEFAULT_MARKS, MANY_ANSWERS, MANY_HELD, METHODS, NOTES, SCALE, Judge, Result
 from oiv.studio import words as studio_words
 from oiv.studio.records import LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ["README.md", "spec/results.md", "spec/reference.md", "spec/proofs.md", "spec/live.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
+DOCS = ["README.md", "spec/evidence.md", "spec/results.md", "spec/threats.md", "spec/reference.md", "spec/proofs.md", "spec/live.md",
+        "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
 PATH_KEYS = {"runs", "questions", "routes", "proxy_db", "path", "reference_run", "honest_runs", "rules", "cache", "data", "database", "verifier",
              "text_audit", "text_audit_honest", "first_token", "token_file"}
 SERVICE = "References from a reference service"
@@ -56,6 +64,26 @@ def part(text: str, heading: str) -> str:
             kept.append(line)
     assert kept, f"no section named {heading}"
     return "\n".join(kept) + "\n"
+
+
+def table(text: str, first: str) -> dict[str, list[str]]:
+    """The rows of the table whose first column is headed `first`. Each row is known by its first cell, without backticks."""
+    rows, inside = {}, False
+    for line in text.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else None
+        if cells is None:
+            inside = False
+        elif cells[0] == first:
+            inside = True
+        elif inside and not set(line) <= set("|-: "):
+            rows[cells[0].strip("`")] = cells[1:]
+    assert rows, f"no table headed {first}"
+    return rows
+
+
+def flat(text: str) -> str:
+    """A doc as one line, so that a sentence is found wherever its lines break."""
+    return " ".join(text.split())
 
 
 def named_files(text: str) -> dict[str, str]:
@@ -396,30 +424,222 @@ def test_the_reading_spec_shows_the_figure_with_its_words():
     assert f'src="../docs/figures/decibans.svg" width="100%" alt="{label}"' in doc("spec/reading.md")
 
 
+# the scale --------------------------------------------------------------------------------
+NUMBERS = ("LINE", "LINES", "SHARE", "SHAPE", "QUESTION_CAP", "HOST_PART", "SETUP_LEAST", "WIDTH")
+
+
+def test_the_evidence_spec_gives_every_number_of_the_scale_the_value_the_code_has():
+    listed = table(doc("spec/evidence.md"), "Name in the code")
+    number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+    held = {name: value for name, value in vars(evidence).items()
+            if name.isupper() and (number(value) or (isinstance(value, tuple) and all(map(number, value))))}
+    assert tuple(listed) == tuple(held) == NUMBERS, "every number the scale is built on, in the order the code has them"
+    for name, value in held.items():
+        said = " to ".join(f"{one:g}" for one in value) if isinstance(value, tuple) else f"{value:g}"
+        assert listed[name][0] == said and listed[name][1], name
+
+
+def test_the_formula_in_the_evidence_spec_is_the_one_the_code_works_out():
+    text = doc("spec/evidence.md")
+    (formula,) = [block.strip() for block in fenced(text, "text") if block.startswith("points = ")]
+    (factor,) = set(re.findall(r"`(\(1 - SHARE\)[^`]+)`", text))  # what an answer multiplies the odds for "differs" by
+    assert factor in formula and "`Rule.points`" in text
+    known = {"log10": math.log10, "SHARE": evidence.SHARE, "SHAPE": evidence.SHAPE}
+    for place in (1.0, 0.5, 0.2, 0.01, 0.001):
+        points = eval(formula.partition(" = ")[2], {"__builtins__": {}}, {**known, "place": place})
+        assert points == pytest.approx(Rule().points(place)), place
+        assert eval(factor, {"__builtins__": {}}, {**known, "place": place}) == pytest.approx(10 ** (-points / 10)), place
+
+
+def test_the_evidence_spec_states_what_follows_from_the_numbers_as_the_code_gives_it():
+    text, rule = doc("spec/evidence.md"), Rule()
+    said = flat(text)
+    shown = table(text, "Place")
+    assert len(shown) >= 4 and all(cells[0] == f"{rule.points(float(place)):+.1f}" for place, cells in shown.items())
+    turning = evidence.SHAPE ** (1 / (1 - evidence.SHAPE))  # the place at which an answer adds nothing
+    assert rule.points(turning) == pytest.approx(0, abs=1e-9) and f"while its place is over about {turning:.1f} " in said
+    assert f"in fewer than {math.ceil(rule.line / rule.points(1.0))} answers" in said
+    steps = 200_000
+    mean = sum(rule.points((n + 0.5) / steps) for n in range(steps)) / steps  # over a place that is spread evenly
+    assert f"an answer adds {mean:.2f} points on average" in said and f"about {round(rule.line / mean)} answers away" in said
+    assert f"it takes {math.ceil(rule.line / rule.question_cap)} questions or more" in said
+    assert f"A reference with 20 answers to a question reads {20 // evidence.HOST_PART} of the host's" in said
+    lines = (evidence.LINES[0], evidence.LINE, evidence.LINES[1])
+    assert {line: cells[0] for line, cells in table(text, "Line").items()} == {f"{line:g}": f"at most {100 * 10 ** (-line / 10):g}%" for line in lines}
+    assert "`10 ** (-L / 10)`" in text and f"a chance of at most {10 ** (-evidence.LINE / 10):.0%}" in said
+    assert 10 ** (evidence.LINE / 10) == 100 and "odds of 100 to 1" in said
+    assert "ever reaches 100 is at most 1 in 100" in said and "as many as 1 in 100 can read Differs at the usual line" in said
+    assert all(rule.points(n / 1000) <= rule.points(1.0) for n in range(1, 1001)) and "No answer adds more than the most usual one" in said
+    assert f"an unusual answer {evidence.SHARE * 10:g} times in 10 (`SHARE`)" in said
+    assert "`tests/test_evidence.py`" in text and (ROOT / "tests" / "test_evidence.py").exists()
+
+
+def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_spec_says():
+    text = flat(doc("spec/evidence.md"))
+    assert ("the share of the answers to that question that are less usual than it is, plus a part of the share that are as usual as it is, "
+            "with the new answer counted among those") in text
+    # one word. Pear is held twice and Apple once, so a new word is as usual as Apple, and no answer is less usual
+    assert evidence._Words(["Pear", "Pear", "Apple"]).add("Fig") == (0.0, 0.5)
+    assert evidence._Words(["Pear", "Pear", "Apple"]).add(" pear.") == (0.25, 1.0) and "without case and without punctuation at its edges" in text
+    # longer answers, place by place over the first characters and no further
+    assert evidence._Texts(["ab", "ab", "zz"]).add("\n ab") == (0.25, 1.0) and "after any white space at its start" in text
+    same = "a" * evidence.WIDTH
+    assert evidence._Texts([same + "x", same + "y"]).add(same + "z") == (0.0, 1.0)
+    assert f"over its first {evidence.WIDTH} characters" in text and f"each of the {evidence.WIDTH} places" in text
+    # the draw
+    seed, question = "0123456789abcdef/session-1", WIDE[0]
+    whole = int.from_bytes(hashlib.sha256(f"{seed}\n{question}\n3".encode()).digest()[:8], "big")
+    assert evidence.drawn(seed, question, 3) == (whole + 1) / 2 ** 64
+    assert ("The three are joined by line breaks, the first 8 bytes of the hash are read as a whole number, "
+            "and that number plus 1 is divided by 2 to the power of 64") in text
+    # it says where in the stretch of its equals an answer lands, and the place gives the points
+    reference, rule = wide_reference(), Rule()
+    assert "one-word" in reference.tests[question.split("-")[0]]["statistics"]
+    held = reference.run.texts()[question]
+    usual = Counter(held).most_common(1)[0][0]
+    low, high = evidence._Words(held).add(usual)
+    reading = Evidence(reference, seed=seed)
+    assert reading.add(turns([Answer(question, usual)])[0]) and low < high
+    points = rule.points(low + evidence.drawn(seed, question, 0) * (high - low))
+    assert reading.trail == [pytest.approx(max(points, -rule.question_cap))]
+
+
+def test_the_evidence_spec_names_the_reasons_the_findings_and_the_notes_as_the_code_does():
+    text = doc("spec/evidence.md")
+    passed = table(part(text, "What is passed over and counted"), "Counted as")
+    assert list(passed) == [evidence.FAILED, evidence.UNKNOWN, evidence.OTHER_SETTINGS, evidence.ENOUGH, evidence.AFTER]
+    assert all(f"`{name}`" in passed[evidence.OTHER_SETTINGS][0] for name in evidence.COMPARED)
+    stops = table(part(text, "When it stops"), "Where the pointer is")
+    assert {(cells[0].strip("`"), cells[1]) for cells in stops.values()} == {
+        (found, studio_words.OUTCOMES[found]) for found in ("match", "differs", "not-enough")}
+    notes = part(text, "The two notes and why they decide nothing")
+    assert tuple(table(notes, "Mechanism")) == NOTES and SCALE not in NOTES
+    for found in (verify.SAME, verify.OTHER):
+        assert f"`{found}`" in notes and studio_words.OUTCOMES[found] in flat(notes), found
+    setups = part(text, "Several references and honest setups")
+    assert f"`{evidence.ELSEWHERE}`" in setups and "`SETUP_LEAST`" in setups
+    for name, owner in (("drawn", evidence), ("in_turn", evidence), ("stop_at", evidence), ("outcome_of", verify)):
+        assert f"`{name}`" in text and callable(getattr(owner, name)), name
+    kept = Evidence(wide_reference(), seed="a").summary()
+    for name in ("seed", "trail", "passed", "leading", "setups"):
+        assert name in kept and f"`{name}`" in text, name
+
+
+def test_a_reading_is_made_the_way_the_evidence_spec_says():
+    text = flat(doc("spec/evidence.md"))
+    # the seed of a stored session, and of a host that is asked now
+    assert "the start of the hash of the reference's answers, a slash and the session's id" in text
+    assert verifying._seed(SimpleNamespace(run_digest="0123456789abcdef" * 4), "session-1") == "0123456789abcdef/session-1"
+    code = inspect.getsource(verifying.verify)
+    assert "_seed(reference, subject.session)" in code and 'f"asked/{secrets.token_hex(8)}"' in code
+    assert "a random number made before the first question goes out" in text
+    # the order
+    order = [Answer("t1-w00", "a"), Answer("t1-w00", "b"), Answer("t1-w01", "c")]
+    assert [turn.answer for turn in evidence.in_turn(turns(order))] == ["a", "c", "b"] and "then the second to each" in text
+    assert inspect.signature(ask.run).parameters["workers"].default > 1 and "several calls are on their way at a time" in text
+    # a reading that stops looks at nothing after it
+    result = Judge(wide_reference()).judge(turns(Sampler(taste=2).answers(8, seed=5)), [SCALE], seed="a")
+    (found,) = result.parts
+    assert found.outcome == "differs" and found.detail["passed"] == {} and result.answers < result.total == 8 * len(WIDE)
+    assert "its report counts none under the last reason" in text
+
+
+def test_the_evidence_spec_names_its_sources_and_the_older_text_audit_names_its_own():
+    (sources,) = fenced(part(doc("spec/evidence.md"), "Sources"), "text")
+    for words in ("Vladimir Vovk, Ilia Nouretdinov and Alex Gammerman", "Testing Exchangeability On-Line", "ICML 2003", "Jean Ville", "1939",
+                  "Irena Gao, Percy Liang and Carlos Guestrin", "Model Equality Testing: Which Model Is This API Serving?"):
+        assert words in flat(sources), words
+    said = flat(doc("spec/evidence.md"))
+    for cited in ("(Vovk, Nouretdinov and Gammerman, 2003)", "(Ville, 1939)", "(Gao, Liang and Guestrin, 2025)"):
+        assert cited in said, cited
+    assert "(Gao, Liang and Guestrin, 2025)" in flat(part(doc("spec/reading.md"), "Text audit")) and "(evidence.md#sources)" in doc("spec/reading.md")
+
+
+def test_the_new_specs_accuse_nobody_and_give_no_chance_that_a_host_is_honest():
+    for name in ("spec/evidence.md", "spec/threats.md"):
+        text = flat(doc(name).lower())
+        for claim in ("verified", "same weights", "cheat", "fraud", "fake", "dishonest", "liar"):
+            assert claim not in text, (name, claim)
+    said = flat(doc("spec/evidence.md"))
+    assert "none is a statement about a host's honesty" in said and "They are not the chance that either description is true" in said
+    assert "The upper line carries no such bound for every changed host" in said
+
+
 # results ----------------------------------------------------------------------------------
 def test_the_result_spec_states_every_number_as_the_code_has_it():
-    text = " ".join(doc("spec/results.md").split())
-    few = part(doc("spec/results.md"), "Few answers")
-    assert str(text_audit.MARK) in text and f"{first_token.FACTOR} times the largest distance" in text
-    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "With fewer than ten answers to a question" in text and "fewer than thirty" in text
-    for number in (samples.POOL, samples.LEAST_QUESTIONS, samples.DRAWS, samples.FIRST_DRAWS):
-        assert f"{number:,}" in few, number
-    assert f"{samples.LEVEL:.0%}" in few and f"{samples.MIN_ANSWERS} answers to each of {samples.LEAST_QUESTIONS} questions" in " ".join(few.split())
+    text = flat(doc("spec/results.md"))
+    marks = table(part(doc("spec/results.md"), "Lines and marks"), "Mechanism")
+    assert sorted(marks) == sorted(METHODS) == sorted(MECHANISMS)
+    assert marks[SCALE][1] == f"{DEFAULT_MARKS[SCALE]:g} points either way" and DEFAULT_MARKS[SCALE] == evidence.LINE
+    assert marks["token-count"][1].startswith(f"{DEFAULT_MARKS['token-count']},")
+    assert marks["first-token"][1].startswith(f"{first_token.FACTOR} times the largest distance") and DEFAULT_MARKS["first-token"] == first_token.FACTOR
+    assert f"between {evidence.LINES[0]:g} and {evidence.LINES[1]:g} points" in text
+    notes = flat(part(doc("spec/results.md"), "The notes"))
+    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "With fewer than ten answers to a question" in notes and "fewer than thirty" in notes
+    assert f"{samples.LEVEL:.0%} of {samples.FIRST_DRAWS:,} pretend sessions" in notes
+    assert f"{samples.LEAST_QUESTIONS} questions or more, each with {samples.POOL} honest answers or more" in notes
+    assert first_token.MIN_REQUESTS == 2 and "two answers to a question" in notes
     size = asking.Size()
-    asked = part(doc("spec/results.md"), "What a host is asked")
-    assert f"{size.texts} questions, each up to {size.times} times" in asked and f"{size.firsts} questions in all" in asked and f"{size.counts} questions, once each" in asked
+    asked = flat(part(doc("spec/results.md"), "What a host is asked"))
+    assert f"{size.answers} answers, spread over up to {size.questions} questions" in asked
+    assert f"{size.firsts} questions in all, once each" in asked and f"{size.counts} questions, once each" in asked
+    assert f"once for every {evidence.HOST_PART} answers the reference holds" in asked
+    assert str(text_audit.MARK) not in text, "the mark of the measure before the scale"
 
 
-def test_the_result_spec_names_the_results_the_mechanisms_and_the_parts_of_a_report():
+def test_the_result_spec_names_the_results_the_findings_and_the_parts_of_a_report():
     text = doc("spec/results.md")
+    plain = lambda shown: shown.replace(chr(0x2019), chr(39))
     for shown in ("match", "differs", "unclear"):
-        assert f"| {studio_words.OUTCOMES[shown].replace(chr(0x2019), chr(39))} |" in part(text, "The three results"), shown
-    assert all(f"| `{name}` |" in part(text, "Marks") for name in MECHANISMS)
+        assert f"| {plain(studio_words.OUTCOMES[shown])} |" in part(text, "The three results"), shown
+    findings = table(part(text, "What one mechanism finds"), "In a report")
+    assert {name: cells[0] for name, cells in findings.items()} == {
+        name: plain(shown) for name, shown in studio_words.OUTCOMES.items() if name != "unclear"}
     report = reports.make(Result("match", (), 8, 8), at=1_800_000_000.0, host="Alpha", model="model-x", session=None, kind="session", names={}, reference=[], asked=None)
     listed = part(text, "Reports")
     assert f"`{reports.FORMAT}`" in listed
-    for field in report:
+    for field in (*report, "id", "seal", *reports.part_of(verify.Part(SCALE, "match"), "Text audit")):
         assert f"`{field}`" in listed, field
+    kept = Evidence(wide_reference(), seed="a").summary()
+    named = {name.strip("` ") for row in table(listed, "In `detail`") for name in row.split(",")}
+    assert named == set(kept) and all(f"`{name}`" in listed for name in kept["rule"])
+
+
+def test_the_result_spec_words_a_difference_as_a_report_does():
+    (shown,) = fenced(part(doc("spec/results.md"), "The three results"), "text")
+    report = {"outcome": "differs", "reference": [{"id": "r", "label": "the maker's service"}],
+              "mechanisms": [{"method": SCALE, "outcome": "differs", "reference": "r"}]}
+    assert flat(shown) == studio_words.conclusion(report)
+
+
+# the older reading ------------------------------------------------------------------------
+def test_the_docs_mark_what_the_replay_command_still_uses_as_the_older_reading():
+    for name in ("spec/results.md", "spec/reading.md", "spec/rules.md", "README.md"):
+        text = flat(doc(name))
+        assert "older reading" in text and "`oiv replay`" in text, name
+    for name in ("spec/results.md", "spec/reading.md", "spec/rules.md"):
+        assert "](evidence.md)" in doc(name), name
+    assert "`src/oiv/score`" in doc("spec/results.md") and "`src/oiv/score`" in doc("spec/reading.md")
+    # and it is so. The replay measures and weighs with the modules of the older reading, and none of them reads the scale
+    older = [pipeline, calibrate, decibans, score_result, wording, text_audit]
+    assert "from oiv.score" in inspect.getsource(pipeline) and "TextAudit" in inspect.getsource(pipeline)
+    assert not any("oiv.evidence" in inspect.getsource(module) for module in older)
+    assert "from oiv.evidence import" in inspect.getsource(verify), "what the studio reads with"
+
+
+# threats ----------------------------------------------------------------------------------
+def test_the_threats_page_covers_every_case_and_sends_the_reader_on():
+    text = doc("spec/threats.md")
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in text.splitlines() if line.startswith("| ")][1:]
+    assert len(rows) == 6 and all(len(cells) == 4 and all(cells) for cells in rows)
+    for who in ("a host", "a reference", "a router", "the buyer's machine", "a proof"):
+        assert any(who in cells[0] for cells in rows), who
+    for target in ("evidence.md", "results.md", "reference.md", "live.md", "proofs.md"):
+        assert f"]({target})" in text, target
+    said = flat(text)
+    assert f"fewer than {evidence.SHARE * 10:g} answers in 10 unusual" in said
+    assert f"in at most 1 reading in {10 ** (evidence.LINE / 10):g} at the usual line" in said
+    assert part(text, "What stays out of scope").count("\n- ") >= 5
 
 
 # proofs -----------------------------------------------------------------------------------
@@ -546,9 +766,40 @@ def test_the_readme_speaks_of_no_part_of_the_studio_that_is_gone():
 
 
 def test_the_readme_words_results_as_the_studio_does():
-    table = part(doc("README.md"), "What a result means")
+    shown = part(doc("README.md"), "What a result means")
     for outcome in ("match", "differs", "unclear"):
-        assert f"| {studio_words.OUTCOMES[outcome].replace(chr(0x2019), chr(39))} |" in table, outcome
+        assert f"| {studio_words.OUTCOMES[outcome].replace(chr(0x2019), chr(39))} |" in shown, outcome
+
+
+def test_the_readme_states_the_outcome_rule_as_the_scale_has_it():
+    readme = doc("README.md")
+    section = flat(part(readme, "What a result means"))
+    assert 10 ** (evidence.LINE / 10) == 100 and "odds of 100 to 1" in section
+    assert f"a chance of at most {10 ** (-evidence.LINE / 10):.0%}" in section and "in at most 1 reading in 100 at the usual line" in section
+    assert f"an unusual answer {evidence.SHARE * 10:g} times in 10" in section
+    for gone in ("over its mark", "more difference than the real model shows with itself", "z-score", "as distributions"):
+        assert gone not in flat(readme), gone
+    decides = table(part(readme, "Verification mechanisms"), "Mechanism")
+    names = {method: name for method, (name, _, _) in library.STANDARD.items()}
+    assert all("note" in decides[names[method]][1] for method in NOTES)
+    assert all(decides[name][1] == "Matches or Differs" for name in (names[SCALE], "Proof"))
+
+
+def test_the_readme_links_every_spec_and_these_tests_read_every_spec():
+    readme = doc("README.md")
+    specs = sorted(f"spec/{path.name}" for path in (ROOT / "spec").glob("*.md"))
+    assert specs == sorted(name for name in DOCS if name.startswith("spec/")) and {"spec/evidence.md", "spec/threats.md"} <= set(specs)
+    for name in specs:
+        assert f"]({name})" in readme, name
+
+
+def test_the_example_config_says_what_the_scale_makes_of_an_honest_run_and_what_still_uses_the_older_reading():
+    comments = flat(" ".join(line[2:] for line in doc("config.example.toml").splitlines() if line.startswith("# ")))
+    assert f"One that holds {evidence.SETUP_LEAST} answers to a question or more, in the median, is a scale of its own" in comments
+    assert "which still uses the older reading (spec/rules.md)" in comments and "made with the older reading (spec/reading.md)" in comments
+    assert "so a result repeats from run to run" not in comments, "the seed of a reference is no longer what fixes a reading"
+    for target in re.findall(r"spec/[\w.-]+\.md", comments):
+        assert (ROOT / target).exists(), target
 
 
 def test_the_readme_names_the_mechanisms_and_the_adapters_there_are():

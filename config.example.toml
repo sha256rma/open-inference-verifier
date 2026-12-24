@@ -4,20 +4,22 @@
 # OpenCode saves on this machine. Everything else in it is optional, and every path is made
 # up. Your files are read where they are and are never changed.
 #
-# A line that starts with # and no space is an optional setting. Remove the # to switch it on.
+# A line that starts with # and no space is an optional setting, and removing the # switches
+# it on.
 
 [studio]
-# The port the studio listens on. It listens on this machine only.
+# The port the studio listens on, which it does on this machine only.
 port = 8740
 # Where the studio keeps what you make in it, which is keys, references, reports and receipts.
 #data = "~/.local/share/oiv"
 # Where a summary of each session and each measurement is kept, so they are worked out once.
 #cache = "~/.cache/oiv"
-# A rules file for the replay command (spec/rules.md). Left out, the rules that ship with the
-# program run.
+# A rules file for the replay command, which still uses the older reading (spec/rules.md).
+# Left out, the rules that ship with the program run.
 #rules = "~/.config/oiv/rules.toml"
 
-# Sessions of open models that OpenCode saved. It opens OpenCode's database read-only.
+# Sessions of open models that OpenCode saved, read from its database, which is opened
+# read-only.
 [[source]]
 name = "opencode"
 adapter = "opencode"
@@ -76,11 +78,16 @@ adapter = "opencode"
 #model = "model-name"
 #adapter = "probe-runs"
 #reference_run = "/path/to/sessions/runs/ref/maker.jsonl"
+# Honest runs are further samples of the same source. One that holds 30 answers to a question
+# or more, in the median, is a scale of its own (spec/evidence.md).
 #honest_runs = ["/path/to/sessions/runs/self1/maker.jsonl", "/path/to/sessions/runs/self2/maker.jsonl"]
 #questions = "/path/to/sessions/questions.json"
-# Providers known to be the reference's own source, as sessions report them.
+# Providers known to be the reference's own source, as sessions report them. The replay
+# command weighs its readings by this list.
 #same_service = ["generic:api.example.com", "openrouter:Example"]
-# The seed fixes how the reference is split in halves, so a result repeats from run to run.
+# The seed fixes how the reference is split in halves, for the first-token note and for the
+# replay command. The scale places equal answers by a seed of its own, which every report
+# keeps (spec/evidence.md).
 #seed = 1
 # A mechanism can split with a seed of its own.
 #seeds = { first-token = 1 }
@@ -98,7 +105,7 @@ adapter = "opencode"
 #weights = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 #same_service = ["own-machine"]
 
-# Names shown on screen. A response reports its provider as "router:Name", as "generic:host"
+# Names shown on screen. A response reports its provider as `router:Name`, as `generic:host`
 # or as a bare name. These tables give each part the name a person reads.
 #[display.routers]
 #router = "Router"
@@ -109,8 +116,9 @@ adapter = "opencode"
 #[display.providers]
 #example = "Example"
 
-# Score files an earlier scoring run left behind. The validate command scores the same
-# sessions again, with the same number of answers per test, and lists every difference.
+# Score files an earlier scoring run left behind, made with the older reading
+# (spec/reading.md). The validate command scores the same sessions again, with the same
+# number of answers per test, and lists every difference.
 #[[validation]]
 #reference = "model-name.maker-api"
 #source = "past-sessions"

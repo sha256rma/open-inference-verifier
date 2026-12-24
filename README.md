@@ -13,10 +13,11 @@ lower-precision copy or different software under the same name, and the buyer ca
 it from the answers.
 
 Open Inference Verifier (`oiv`) weighs the evidence that a session was served the way a
-trusted reference for the same model is served. It is a local studio in your browser that
-lists the sessions you had with open models, verifies the ones you pick, and can stand
-between OpenCode and OpenRouter so that a host is paid only while it passes. This is early
-work.
+trusted reference for the same model is served. It reads a host's answers one at a time and
+stops as soon as the evidence is enough for Matches or for Differs. It is a local studio in
+your browser that lists the sessions you had with open models, verifies the ones you pick,
+and can stand between OpenCode and OpenRouter so that a host is paid only while it passes.
+The program is early work, and [spec/threats.md](spec/threats.md) says what it leaves open.
 
 <p align="center">
   <img src="docs/figures/studio-session.png" width="100%" alt="A session open in the studio after it was verified. The list of sessions is on the left, the questions of the open session are in the middle, and the result with one card for each mechanism is on the right.">
@@ -29,7 +30,7 @@ work.
 | | In the studio | What happens |
 |---|---|---|
 | Attest | Verification mechanisms | You build a reference for a model from a host you trust. Its card shows a fingerprint of the answers and one hash over the weight files the model's maker published. |
-| Audit | Sessions | You open a past session, pick the mechanisms and press Verify inference. The answers are compared with the reference while you watch. |
+| Audit | Sessions | You open a past session, pick the mechanisms and press Verify inference. The answers are read against the reference one at a time while you watch, until the evidence is enough. |
 | Prove | Sessions | When a host sent a proof with its answer, the proof is verified on your machine and no reference is needed. It counts for a model only when it is about the weights you named as that model's. |
 | Pay | Live calls | OpenCode's calls to a host go out only while that host passes. A call that is held back is never sent, so nothing is paid for it. |
 | Attack | Attack | You swap some answers for another model's and see if a mechanism is too strict or too loose. |
@@ -55,11 +56,12 @@ uv run oiv studio
 
 `studio` serves local pages on port 8740 and opens them in a browser.
 
-1. Sessions holds one card for each past session, newest first. Press a card to open it.
+1. Sessions holds one card for each past session, newest first, and a press on a card opens
+   it.
 2. The questions or messages of the session unfold when you press them. Nothing is measured
    yet.
 3. Pick the mechanisms on the right and press Verify inference. Each one shows what it finds
-   while the answers are compared.
+   while the answers are read.
 4. The result reads Matches, Differs or Can't tell. From there you can open its report or
    attack it.
 
@@ -80,20 +82,24 @@ OpenRouter key that you add under Keys.
 - OpenCode does not save which host answered. The studio reads OpenRouter's public price list
   and finds the host whose price fits what each call cost. When several hosts ask the same
   price it says so and names none.
-- The page says how many short questions the host gets and what they cost at most before you
-  press the button. Nothing of your session is in them.
+- The page says how many short questions the host gets at most and what they cost at most
+  before you press the button. The asking stops as soon as the evidence is enough, and nothing
+  of your session is in the questions.
 
 ## Verification mechanisms
 
-A mechanism compares one thing a host reports with what the real model reports for the same
+A mechanism holds one thing a host sends against what the real model sends for the same
 question.
 
-| Mechanism | What it compares |
-|---|---|
-| Token count | how many tokens the host counted in each question |
-| First-token probabilities | how likely the host's model found each first word |
-| Text audit | the host's answers with the real model's answers, as distributions |
-| Proof | nothing, since it verifies the proof a host sent along |
+| Mechanism | What it compares | What it decides |
+|---|---|---|
+| Text audit | the host's answers with the real model's answers, one at a time on a scale | Matches or Differs |
+| Token count | how many tokens the host counted in each question | nothing, it is a note |
+| First-token probabilities | how likely the host's model found each first word | nothing, it is a note |
+| Proof | nothing, since it verifies the proof a host sent along | Matches or Differs |
+
+A host can report any token count and any probability it likes, so those two are notes beside
+the result and never count toward a match ([spec/evidence.md](spec/evidence.md)).
 
 The first three need a reference, a set of answers known to come from the real model. You
 choose who gives you references, one trusted source at a time. It can be a reference service,
@@ -101,13 +107,14 @@ somebody else's service that you add on the page, or yourself.
 
 Press Add a mechanism to build one of your own in four steps.
 
-1. Choose what it compares.
+1. Choose what the new mechanism compares with the reference.
 2. Choose whose answers count as the real model's. That can be a host on OpenRouter, a server
    of your own, a past session with many answers to each question, or a reference you have.
-3. Choose what is asked. The model can write new questions, so that no host can have prepared
-   for them.
-4. See what it costs at most and start. Every question is asked many times. The first answers
-   are the reference, and the later ones show how far the same model is from itself.
+3. Choose what is asked, where the model can write new questions so that no host can have
+   prepared for them.
+4. See what it costs at most and start the run, in which every question is asked many times.
+   The first answers are the reference, and the later ones show how far the same model is
+   from itself.
 
 The new mechanism then works on past sessions and on live calls like the others.
 
@@ -121,11 +128,11 @@ Live calls stands between a program on your machine and OpenRouter.
 
 1. Choose the model, the one host that may answer, the mechanisms, and how many calls may
    pass until the host is verified again.
-2. Press Connect OpenCode. This writes one address into OpenCode's config file, and
-   Disconnect puts back what was there.
-3. Use OpenCode as before. The first call waits while the host is asked and judged. When the
-   host passes, the call goes out and the host is paid. When it does not, OpenCode shows why
-   and the call is never sent.
+2. Press Connect OpenCode, which writes one address into OpenCode's config file. Disconnect
+   puts back what was there.
+3. Use OpenCode as before, and the first call waits while the host is asked and judged. When
+   the host passes, the call goes out and the host is paid. When it does not, OpenCode shows
+   why and the call is never sent.
 
 Every call leaves a receipt with its host, its tokens, what was paid and the report that
 allowed it. Calls for other models pass through as they are.
@@ -146,24 +153,31 @@ uv run oiv disconnect
 
 ## What a result means
 
+Each answer moves a pointer toward Matches or toward Differs, and the reading stops at the
+first of two lines. The lines stand at odds of 100 to 1 unless you set others.
+
 | Result | What it means |
 |---|---|
-| Matches | at least one mechanism could compare the answers, and none found more difference than the real model shows with itself |
-| Differs | at least one mechanism found more difference than that |
-| Can't tell | too little could be compared |
+| Matches | the pointer reached the upper line, so no difference was found against a host that gives an unusual answer 3 times in 10 |
+| Differs | the pointer reached the lower line, which a host that serves what the reference's source serves reaches with a chance of at most 1% |
+| Can't tell | the answers ran out between the lines, or too little could be compared |
 
-[spec/results.md](spec/results.md) says how each mechanism measures and where its mark comes
-from.
+[spec/evidence.md](spec/evidence.md) says where the points come from and why the 1% holds.
+[spec/results.md](spec/results.md) lists the lines, the notes, what a host is asked and what a
+report keeps.
 
 ### What a result cannot say
 
-- A match is evidence that a host serves what the reference's source serves. A difference is a
-  measured distance from the reference. Neither one is a statement about a host's honesty.
+- No result says why, and none is a statement about a host's honesty. A host that differs
+  may run another version, another setup or another model.
+- A host that changed less than the scale looks for, or only where no question looks, can
+  still read Matches.
 - A result is only as good as its reference. One made from a host's answers shows how close
   others are to that host, and not which weights it runs.
 - A host can differ from the maker's own service because of the software around the same
-  weights. A mark that is too strict for you can be moved on the Attack page.
-- Honest hosts are flagged now and then, more often when few answers were compared. Verify
+  weights. A reference can hold answers from such honest setups, and answers that match one
+  of them match.
+- An honest host reads Differs in at most 1 reading in 100 at the usual line. Ask the host
   again before you act on one result.
 - A proof shows that weights with a certain fingerprint gave the answer. You have to know from
   somebody other than the host that this fingerprint is the model's, and name it in the config.
@@ -180,7 +194,7 @@ from.
 | `uv run oiv fetch` | downloads references from the service the config names |
 | `uv run oiv fetch --only model-name.maker-api` | downloads the references with the ids you name |
 | `uv run oiv fetch --into /path/to/references` | writes the folders there, where the default is `references` in the cache folder |
-| `uv run oiv replay` | runs every past session through a rules file and prints how many got each result |
+| `uv run oiv replay` | runs every past session through a rules file, with the older reading, and prints how many got each result |
 | `uv run oiv replay --json` | prints every session's result as JSON |
 | `uv run oiv replay --workers 0` | replays inside the command's own process, where the default is up to 10 worker processes |
 | `uv run oiv validate` | scores sessions again and lists every difference from score files an earlier scoring run left behind |
@@ -223,10 +237,11 @@ studio's own data folder, and needs no entry in the config.
 
 ## Replaying every session
 
-`oiv replay` is for work on many sessions at once. It runs each past session through a rules
-file that says which mechanism runs on which answers and how often, and weighs each reading in
-decibans by how common it is among your other sessions ([spec/reading.md](spec/reading.md)).
-The studio does not use these rules.
+`oiv replay` is for work on many sessions at once, and it still uses the older reading and
+not the scale. It runs each past session through a rules file that says which mechanism runs
+on which answers and how often, and weighs each reading in decibans by how common it is among
+your other sessions ([spec/reading.md](spec/reading.md)). The studio uses neither the rules
+nor these weights.
 
 ```toml
 [[rule]]
@@ -346,9 +361,9 @@ uv run pytest
 ```
 
 The tests run on made-up data and on a stand-in for the router on this machine, and they send
-nothing anywhere. They cover the readers with decoy secrets next to the data, redaction, each
-mechanism, building a reference, the live gate, attacks, reports, every page, odd and broken
-files, these docs, and rules the repository keeps for itself.
+nothing anywhere. They cover the readers with decoy secrets next to the data, redaction, the
+scale and each mechanism, building a reference, the live gate, attacks, reports, every page,
+odd and broken files, these docs, and rules the repository keeps for itself.
 
 ## License
 

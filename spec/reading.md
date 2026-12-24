@@ -1,10 +1,15 @@
 # Readings
 
+This page describes the older reading, which is how the program measured before the scale
+of [evidence.md](evidence.md). `oiv replay` still uses all of it, with the weights in
+decibans that the modules under `src/oiv/score` work out, and `oiv validate` uses its
+mechanisms. The studio reads answers on the scale and weighs nothing in decibans. Of the
+mechanisms on this page it keeps the token count and the first-token probabilities, as notes
+beside the scale ([results.md](results.md)).
+
 A reading is one measurement of a session against a reference. A rule produces one each
 time it fires ([rules.md](rules.md)). `oiv replay` runs the rules on every past session,
 weighs each reading in decibans, and takes a session's result from its weighed readings.
-The studio gives a result from the reference alone and weighs nothing
-([results.md](results.md)). Both measure with the same mechanisms, which are explained here.
 
 <p align="center">
   <img src="../docs/figures/decibans.svg" width="100%" alt="A reading is weighed in decibans. At minus 3 dB or lower the session differs from the reference, at plus 3 dB or higher it matches, and in between there are not enough answers yet. One reading counts for 20 dB at most.">
@@ -41,6 +46,9 @@ count the reference reported most often. The value is the number of questions wh
 two differ, and the mark is 0, so one differing question makes the reading `differs`. A
 prompt whose host reported no count is passed over.
 
+In the studio the same count is a note, which is shown as Same or Not the same and decides
+nothing.
+
 ## First-token probabilities
 
 For a fixed prompt the probabilities of the first answer token do not depend on sampling,
@@ -60,11 +68,18 @@ numbers with an answer, and a rule can ask for the answers that came with them.
   run cut to the session's number of requests per question. When no honest run is left,
   20 samples of the same size drawn from the splits stand in for them.
 
+In the studio this distance is a note as well, and [results.md](results.md) says how it is
+judged on a few answers.
+
 ## Text audit
 
-Each question is asked many times, of the reference and of the session. `text-audit`
-measures how far the session's answers to a question are from the reference's answers to
-it, as two samples, and sets that against how far apart honest samples land.
+Under `oiv replay` and `oiv validate` the name `text-audit` stands for the measure that the
+scale took the place of. Each question is asked many times, of the reference and of the
+session. `text-audit` measures how far the session's answers to a question are from the
+reference's answers to it, as two samples, and sets that against how far apart honest samples
+land. Testing two samples of answers with the maximum mean discrepancy under a string kernel
+follows Model Equality Testing (Gao, Liang and Guestrin, 2025), which stands among the
+[sources of evidence.md](evidence.md#sources).
 
 1. The reference's answers to each question are split in half 20 times, by a generator
    started from the reference's seed.
@@ -164,6 +179,8 @@ The result gets a label once it reaches `label_at` decibans in either direction,
 3 dB unless the rules file sets another value.
 
 ## How a result is worded
+
+`oiv replay` words the result of a session in one of these ways.
 
 | Shown | When |
 |---|---|
