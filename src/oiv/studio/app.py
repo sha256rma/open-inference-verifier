@@ -13,12 +13,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from oiv.home import HomeError
 from oiv.store import CacheError
 from oiv.studio.core import FAILED, HERE, Studio
-from oiv.studio.pages import attack, building, live, mechanisms, reports, sessions, settings
+from oiv.studio.pages import attack, building, live, mechanisms, reports, sessions, settings, standing
 
 HOSTS = ["127.0.0.1", "localhost"]
 POLICY = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "
           "form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
-PAGES = (sessions, building, mechanisms, live, attack, reports, settings)  # an address under /mechanisms/new is matched before the one of any mechanism
+PAGES = (sessions, building, mechanisms, live, standing, attack, reports, settings)  # an address under /mechanisms/new is matched before the one of any mechanism
 
 
 class Guard:

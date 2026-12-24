@@ -1,0 +1,74 @@
+"""What a program on this machine is told about the guarded host. It is no page, and a program reads it.
+
+The plugin for OpenCode asks this address before it lets a call go, and while a call is on its
+way. The answer says that this studio is there, how the guarded host stands in one sentence,
+and gives a stamp that changes when there is something new to tell. It holds no prompt, no
+answer and no key.
+"""
+from __future__ import annotations
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from oiv.gate import Gate, Rule, Standing
+from oiv.library import Library
+from oiv.reports import Reports
+from oiv.studio import words
+from oiv.studio.core import Studio
+from oiv.verify import DIFFERS, MATCH
+
+ADDRESS = "/live/standing"
+MARK = 1  # tells a program that this studio answers, and in this form
+STARTING = {"state": "starting", "kind": "info", "stamp": "starting", "said": "The studio is still reading its files."}
+
+
+def told(gate: Gate, library: Library, page: str) -> dict:
+    """How the guarded host stands: a state, the kind of notice it is worth, a stamp and one sentence."""
+    rule = gate.rule
+    if rule is None:
+        return {"state": "off", "kind": "info", "stamp": "off", "said": f"No host is guarded, so every call passes through. Open {page} to choose one."}
+    standing, listing = gate.standing, gate.listing(rule)
+    host = words.shown(listing.host if listing else rule.tag)
+    state, kind, said = _now(rule, standing, gate.verifying is not None, host, page, library)
+    # a call that went through changes the count and is no news, so the count is no part of the stamp
+    return {"state": state, "kind": kind, "stamp": "|".join((rule.model, rule.tag, state, standing.report, str(standing.at or ""))), "said": said}
+
+
+def _now(rule: Rule, standing: Standing, asked: bool, host: str, page: str, library: Library) -> tuple[str, str, str]:
+    """The state, the kind of notice and the sentence. They follow what the gate does with the next call."""
+    failed = bool(standing.outcome) and standing.outcome != MATCH and not standing.allowed
+    why = f"{host} did not pass" if standing.outcome == DIFFERS else f"{host} could not be verified"
+    if asked:
+        waits = rule.hold and (not standing.outcome or standing.trouble) and not standing.allowed
+        again = " again" if standing.outcome else ""
+        return "verifying", "info", (f"{host} is being asked. A call that comes now waits for the result." if waits else
+                                     f"{host} is being asked again. Its calls stay held back until it passes." if failed and rule.hold else
+                                     f"{host} is being asked{again}. Calls go on in the meantime.")
+    if standing.allowed:
+        return "allowed", "warning", f"You let {host} through until its next verification."
+    if not standing.outcome:
+        return "none", "info", (f"{host} is asked before it is paid. The first call waits for the result." if rule.hold else
+                                f"{host} is asked with the first call. Calls go on in the meantime.")
+    if standing.outcome == MATCH:
+        return "passed", "success", f"{host} passes.{_seen(library, standing.report)}"
+    if not rule.hold:
+        return "told", "warning", f"{why}. Its calls still go through, since you chose to be told only."
+    trouble = f" {words.shown(standing.trouble)}" if standing.trouble else ""
+    return "held", "error", f"{why}, so its calls are held back.{trouble} Open {page} to see why."
+
+
+def _seen(library: Library, report_id: str) -> str:
+    """What the report behind a result saw, in its own words, or nothing when the report is gone."""
+    report = Reports(library.home).load(report_id) if report_id else None
+    try:
+        return f" {words.conclusion(report)}" if report else ""
+    except (KeyError, TypeError, AttributeError):  # a report that somebody changed by hand
+        return ""
+
+
+def add(app: FastAPI, studio: Studio) -> None:
+    @app.get(ADDRESS)
+    def standing(request: Request) -> JSONResponse:
+        page = f"{request.base_url}live"
+        library = studio.library
+        return JSONResponse({"oiv": MARK, "page": page, **(told(request.app.state.gate, library, page) if library is not None else STARTING)})
