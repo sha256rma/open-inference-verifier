@@ -1,4 +1,4 @@
-/* Moves the mark of a note on the Attack page and counts again at once. Without it the slider's form is sent and the server counts. */
+/* Moves the mark on the Attack page and counts again at once. Without it the slider's form is sent and the server counts. */
 (function () {
   "use strict";
 
@@ -19,7 +19,7 @@
     each(["honest", "attacked"], function (lane) {
       bad[lane] = 100 * wrong[lane] > allowed * all[lane];
       box.querySelector('[data-count="' + lane + '"]').textContent = wrong[lane];
-      box.querySelector('[data-tile="' + lane + '"]').toggleAttribute("data-wrong", bad[lane]);
+      box.querySelector('[data-tile="' + lane + '"]').setAttribute("data-outcome", bad[lane] ? "differs" : "match");
     });
     var name = bad.honest && bad.attacked ? "both" : bad.honest ? "strict" : bad.attacked ? "loose" : "holds";
     each(box.querySelectorAll("[data-verdict]"), function (one) { one.hidden = one.dataset.verdict !== name; });

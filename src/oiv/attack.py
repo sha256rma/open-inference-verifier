@@ -28,7 +28,14 @@ no more about how a service changes over time than the few runs they were taken 
 that goes wrong here does not mean that none ever will.
 
 A reference without honest runs is split, and one part is held against the other. Both parts
-were answered at the same time, so the count then says nothing about other times.
+were answered at the same time, so the count then says nothing about other times. A note gets
+halves. The scale reads at most a quarter as many answers to a question as the reference
+holds, so its sessions are a fifth of the answers, picked anew for each pair of sessions, and
+the rest is what they are held against. Then a reading here gets about as far as a real one.
+
+A note may work its mark out from the honest runs, and then it measures nothing in the only
+one a reference holds, as in a reference built in the studio. That run cannot be a session
+too. So the reference is split for such a note as well, and the honest run stays its yardstick.
 
 Attacked sessions are honest ones of the same length in which a share of the calls was
 answered by something else.
@@ -112,16 +119,39 @@ def _by_question(answers: Iterable[Answer]) -> dict[str, list[Answer]]:
     return found
 
 
-def _donors(judge: Judge, method: str) -> tuple[list[tuple[Judge, Run]], int]:
-    """Honest runs, each with a judge that can hold it against something else, and how many the reference had."""
+def _honest(judge: Judge, method: str) -> list[Run]:
+    """The honest runs a method can measure with the run itself left out.
+
+    The scale needs no honest run, so it reads every one of them. A note is tried on each, since
+    one that works its mark out from the honest runs may have too little left without it.
+    """
     reference, sees = judge.reference, NEEDS[method][0]
     runs = [*reference.honest, *(run for run in _altered(reference) if kind_of(run.name) == ELSEWHERE)]
     runs = [run for run in runs if any(map(sees, run.answers))]
+    return runs if method == SCALE else [run for run in runs if _kept(judge, method, run.answers, run.digest, run.name) is not None]
+
+
+def _split(judge: Judge, share: int, rng: np.random.Generator) -> tuple[Judge, Run]:
+    """The reference's own answers in two parts. One in `share` of the answers to each question is taken out to make
+    sessions from, and a judge holds them against the rest. The honest runs stay with that judge."""
+    kept, taken = [], []
+    for answers in _by_question(judge.reference.run.answers).values():
+        out = set(rng.permutation(len(answers))[:max(1, len(answers) // share) if len(answers) > 1 else 0].tolist())
+        for position, answer in enumerate(answers):
+            (taken if position in out else kept).append(answer)
+    return Judge(replace(judge.reference, run=Run("kept", kept)), judge.marks), Run("taken", taken)
+
+
+def _donors(judge: Judge, method: str, seed: int) -> tuple[Callable[[int], tuple[Judge, Run]], int]:
+    """For each pair of sessions, the answers they are taken from and a judge that holds them against something else.
+    And how many honest runs these are, or none when the reference was split."""
+    runs, rng = _honest(judge, method), np.random.default_rng([seed, 2])
     if runs:
-        return [(judge, run) for run in runs], len(runs)
-    parts = _by_question(reference.run.answers).values()
-    kept, taken = ([answer for answers in parts for answer in answers[start::2]] for start in (0, 1))
-    return [(Judge(replace(reference, run=Run("kept", kept)), judge.marks), Run("taken", taken))], 0
+        return lambda number: (judge, runs[number % len(runs)]), len(runs)
+    if method == SCALE:
+        return lambda number: _split(judge, evidence.HOST_PART + 1, rng), 0
+    halves = _split(judge, 2, rng)  # making a note ready for a reference takes a while, so one split serves every session
+    return lambda number: halves, 0
 
 
 # sessions ---------------------------------------------------------------------------------
@@ -198,15 +228,15 @@ def run(judge: Judge, method: str, other: Iterable[Answer] | None, share: float 
     # Each kind has its own random numbers, so the honest sessions are the same ones for every attack.
     draws = {lane: np.random.default_rng([seed, number]) for number, lane in enumerate(("honest", "attacked"))}
     other = None if other is None else list(other)
-    donors, runs = _donors(judge, method)
     profile = _usable(judge, method, judge.reference.run.answers if other is None else other, profile)
+    donors, runs = _donors(judge, method, seed)
     lanes: dict[str, list] = {"honest": [], "attacked": []}
     for number in range(sessions):
-        held_by, donor = donors[number % len(donors)]
+        held_by, donor = donors(number)
         for lane in ("honest", "attacked") if honest else ("attacked",):
             rng = draws[lane]
             if lane == "honest":
-                answers = donor.answers if number < len(donors) else _drawn(donor, profile, method != SCALE, rng)
+                answers = donor.answers if number < max(1, runs) else _drawn(donor, profile, method != SCALE, rng)
             else:
                 answers = _drawn(donor, profile, False, rng)
                 answers = repeated(answers, rng) if other is None else swapped(answers, other, share, rng)

@@ -3,7 +3,7 @@
 <script src="/static/attack.js?v={{ version }}" defer></script>{% endblock %}
 
 {# Where the honest sessions come from. `picked` says how the ones after the whole runs were made. #}
-{% macro whence(runs, picked) %}{{ ui.info(("These sessions come from " ~ words.plural(runs, "honest run") ~ ", first whole, then " ~ picked ~ ". None is held against itself. So few runs cannot show all that changes over time.") if runs else "The reference holds no honest run, so these are parts of its own answers.") }}{% endmacro %}
+{% macro whence(runs, picked) %}{{ ui.info(("These sessions come from " ~ words.plural(runs, "honest run") ~ ", first whole, then " ~ picked ~ ". None is held against itself. So few runs cannot show all that changes over time.") if runs else "No honest run could be used for these sessions, so they are parts of the reference itself, each held against the rest of it. All of it was answered at the same time, so they show nothing of what changes over time.") }}{% endmacro %}
 
 {# A note. Its sessions on one line, with the mark across it. #}
 {% macro sheet(r, busy) %}
@@ -85,8 +85,7 @@
       {% elif table %}
       <form method="post" action="/attack" class="mark-form">
         <input type="hidden" name="report" value="{{ report.id }}"><input type="hidden" name="run" value="{{ job.id }}">
-        {% if refused %}<div class="trouble" role="alert"><p>{{ refused }}</p></div>{% endif %}
-        <div class="table-wrap"><table class="lines">
+        <div class="table-wrap"><table class="by-line">
           <thead>
             <tr><th scope="col" rowspan="2">Line {{ ui.info("How far the pointer has to move, either way, before a reading stops.") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.honest, "honest session") }} {{ whence(table.runs, "as random picks of their answers") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.attacked, "attacked session") }}</th></tr>
             <tr>{% for side in ("honest", "attacked") %}<th scope="col" class="number">{{ words.OUTCOMES.match }}</th><th scope="col" class="number">{{ words.OUTCOMES.differs }}</th><th scope="col" class="number">{{ words.OUTCOMES.unclear }}</th><th scope="col" class="number">Answers {{ ui.info("How many answers half of the readings needed at most, and how many the longest one took.") }}</th>{% endfor %}</tr>
@@ -100,6 +99,7 @@
         <div class="mark-acts">
           <button class="button main" type="submit" name="do" value="save">Use this line</button>
           {% if table.own_line %}<button class="button" type="submit" name="do" value="usual">Back to the usual line</button>{% endif %}
+          {% if refused %}<div class="trouble" role="alert"><p>{{ refused }}</p></div>{% endif %}
         </div>
       </form>
       {% elif result %}
@@ -109,8 +109,8 @@
         <p class="slider-ends small soft"><span>Stricter</span><span>Drag to move the mark</span><span>Looser</span></p>
         <p class="mark-now">{{ result.unit[0] }} {{ ui.info(result.unit[1]) }} <strong data-mark-now>{{ result.mark }}</strong> <span class="soft" data-usual="{{ result.usual_at }}"{% if result.at == result.usual_at %} hidden{% endif %}>{% if result.stops|length > 1 %}Usually {{ result.usual }}{% endif %}</span></p>
         <div class="tiles two">
-          <p class="tile" data-tile="honest"{% if result.flagged * 100 > result.allowed * result.honest %} data-wrong{% endif %}><span class="tile-number"><span data-count="honest">{{ result.flagged }}</span></span><span class="tile-name">of {{ result.honest }} honest sessions would be found not the same</span></p>
-          <p class="tile" data-tile="attacked"{% if result.through * 100 > result.allowed * result.attacked %} data-wrong{% endif %}><span class="tile-number"><span data-count="attacked">{{ result.through }}</span></span><span class="tile-name">of {{ result.attacked }} attacked sessions would be found the same</span></p>
+          <p class="tile" data-tile="honest" data-outcome="{{ "differs" if result.flagged * 100 > result.allowed * result.honest else "match" }}"><span class="tile-number"><span data-count="honest">{{ result.flagged }}</span></span><span class="tile-name">of {{ result.honest }} honest sessions would be found not the same</span></p>
+          <p class="tile" data-tile="attacked" data-outcome="{{ "differs" if result.through * 100 > result.allowed * result.attacked else "match" }}"><span class="tile-number"><span data-count="attacked">{{ result.through }}</span></span><span class="tile-name">of {{ result.attacked }} attacked sessions would be found the same</span></p>
         </div>
         <div class="verdicts" role="status">
           {% for v in result.verdicts %}

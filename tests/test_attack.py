@@ -14,6 +14,8 @@ EIGHT = {question: 8 for question in QUESTIONS}
 OTHER = Maker(tilt=0.3, prompt_tokens=13).answers(20, seed=5)
 ANOTHER = Source(taste=2, prompt_tokens=13).answers(20, seed=5)  # another model, on the wider questions
 LONG = {question: 8 for question in WIDE}  # a verified session with 400 answers, which is enough to reach any line
+BUILT = {"each": 20, "honest_each": 6}  # a reference as the studio builds one, which holds one short honest run at most
+FIVE = {question: 5 for question in WIDE}  # as many answers as a reading takes against 20 to each question
 USUAL, FARTHEST = evidence.LINE, evidence.LINES[1]
 
 
@@ -190,18 +192,18 @@ def test_a_saved_answer_is_one_real_answer_given_every_time():
     assert all(found <= {a.text for a in honest if a.question == q} for q, found in texts.items())
 
 
-def sizes_of(monkeypatch, judge, method, **more):
-    """How many answers to each question every session held that was read."""
+def sizes_of(monkeypatch, judge, method, sessions=30, **more):
+    """How many answers to each question every session held that was read, and the same for what was read before the first one."""
     sizes, real = [], Judge.judge
     monkeypatch.setattr(Judge, "judge", lambda self, turns, *a, **k: sizes.append(Counter(t.question for t in turns)) or real(self, turns, *a, **k))
-    run(judge, method, **more)
+    run(judge, method, sessions=sessions, **more)
     monkeypatch.undo()
-    return sizes
+    return sizes[-2 * sessions:], sizes[:-2 * sessions]
 
 
 @pytest.mark.parametrize("method", [SCALE, "token-count"])
 def test_sessions_are_as_long_as_the_one_that_was_verified(judge, monkeypatch, method):
-    sizes = sizes_of(monkeypatch, judge, method, profile={"t1-fruit": 3, "t3-rivers": 2, "elsewhere": 5}, sessions=8)
+    sizes, _ = sizes_of(monkeypatch, judge, method, profile={"t1-fruit": 3, "t3-rivers": 2, "elsewhere": 5}, sessions=8)
     drawn = [size for size in sizes if size["t1-fruit"] != 8]
     assert drawn and all(size == {"t1-fruit": 3, "t3-rivers": 2} for size in drawn)
 
@@ -210,9 +212,12 @@ def test_the_scale_gets_whole_sessions_and_a_note_gets_halves_of_the_honest_runs
     """The scale reads the answers in another order each time. A note makes nothing of the order, so a pick as long as the run
     would measure what the run measures."""
     for method, each in ((SCALE, 8), ("token-count", 4)):
-        honest = sizes_of(monkeypatch, judge, method, sessions=8)[0::2]
+        sizes, before = sizes_of(monkeypatch, judge, method, sessions=8)
+        honest = sizes[0::2]
         assert all(size == EIGHT for size in honest[:5]), "first each honest run as it is"
         assert all(size == {question: each for question in QUESTIONS} for size in honest[5:]), method
+        # A note may need the honest runs for its own mark, so each run is tried with itself left out before it gives sessions.
+        assert before == ([] if method == SCALE else [EIGHT] * 5), method
     found = run(judge, sessions=8)
     assert len(set(found.honest)) == 8, "and no two of them are read alike"
 
@@ -225,16 +230,82 @@ def test_honest_runs_on_other_software_count_as_honest_and_never_as_an_attack():
     assert run(Judge(reference)).runs == 6
 
 
+def said(answers):
+    """Each answer by its question and its words, with how often it comes."""
+    return Counter((answer.question, getattr(answer, "text", None) or getattr(answer, "answer", None)) for answer in answers)
+
+
 def test_a_reference_with_no_honest_run_is_split_and_never_held_against_itself(monkeypatch):
+    """The scale reads at most a quarter as many answers to a question as the reference holds. So a session is a fifth of the
+    reference's answers, all of which can be read against the other four fifths. Each pair of sessions has a split of its own."""
     whole, seen, real = Judge(wide_reference(each=60)), [], Judge.judge
-    monkeypatch.setattr(Judge, "judge", lambda self, turns, *a, **k: seen.append((len(self.reference.run.answers), len(turns))) or real(self, turns, *a, **k))
+    monkeypatch.setattr(Judge, "judge", lambda self, turns, *a, **k: seen.append((self.reference.run, list(turns))) or real(self, turns, *a, **k))
     found = attack.run(whole, SCALE, ANOTHER, profile=LONG, sessions=30)
-    half = len(whole.reference.run.answers) // 2
-    assert seen[0] == (half, half), "one half of its answers is the first session, and it is held against the other half"
-    assert all(held == half for held, _ in seen) and all(size == 8 * len(WIDE) for _, size in seen[1:])
+    monkeypatch.undo()
+    every = len(whole.reference.run.answers)
+    assert [len(held.answers) for held, _ in seen] == [every * 4 // 5] * 60
+    assert len(seen[0][1]) == every // 5, "the first session is all that was taken out"
+    assert all(len(turns) == 8 * len(WIDE) for _, turns in seen[1:]), "the others are as long as the session that was verified"
+    for (held, honest), (again, _) in zip(seen[0::2], seen[1::2]):
+        assert held is again, "an honest session and an attacked one share a split"
+        assert not (said(held.answers) + said(honest)) - said(whole.reference.run.answers), "what a session holds was taken out of what it is held against"
+    assert len({held.digest for held, _ in seen}) == 30
     assert found.runs == 0 and len(found.honest) == 30
     honest, attacked = attack.ends(found.honest, USUAL), attack.ends(found.attacked, USUAL)
     assert honest.differs <= 1 and honest.match >= 28 and attacked.differs == 30
+
+
+def test_the_parts_of_a_split_reference_end_about_as_fresh_honest_sessions_do():
+    """A reference built in the studio may hold no honest run. Its parts then stand for honest sessions, so they have to get
+    about as far as a session the real model answers anew, also where the line is far."""
+    judge = Judge(wide_reference(each=BUILT["each"]))
+    found = attack.run(judge, SCALE, ANOTHER, profile=FIVE, sessions=30)
+    fresh = [tuple(judge.judge(as_turns(Source().answers(5, seed=1000 + number)), [SCALE], line=FARTHEST, seed=str(number)).parts[0].detail["trail"])
+             for number in range(30)]
+    for line in attack.LINES:
+        parts, real = attack.ends(found.honest, line), attack.ends(fresh, line)
+        assert abs(parts.match - real.match) <= 3 and parts.differs <= 1, (line, parts, real)
+    assert attack.ends(found.attacked, FARTHEST).differs == 30
+
+
+@pytest.mark.parametrize("method", NOTES)
+def test_a_note_reads_halves_of_a_reference_with_no_honest_run(method, monkeypatch):
+    whole, seen, real = Judge(wide_reference(each=BUILT["each"])), [], Judge.judge
+    monkeypatch.setattr(Judge, "judge", lambda self, turns, *a, **k: seen.append(self.reference.run) or real(self, turns, *a, **k))
+    found = attack.run(whole, method, ANOTHER, sessions=30)
+    monkeypatch.undo()
+    assert len({held.digest for held in seen}) == 1 and len(seen[0].answers) == len(whole.reference.run.answers) // 2, "one split serves every session"
+    assert found.runs == 0 and len(found.honest) == len(found.attacked) == 30
+    assert attack.through(found.attacked, DEFAULT_MARKS[method]) == 0 and attack.flagged(found.honest, DEFAULT_MARKS[method]) <= 1
+
+
+# a reference as the studio builds one -----------------------------------------------------------
+def test_a_note_that_needs_the_only_honest_run_for_its_mark_takes_its_sessions_from_the_reference(monkeypatch):
+    """The first-token note places an answer among the honest answers to the same question. With the only honest run left out
+    it has none to place it among, so that run cannot be a session as well."""
+    reference = wide_reference(honest=1, **BUILT)
+    (alone,), judge, seen, real = reference.honest, Judge(reference), [], Judge.judge
+    assert judge.judge(as_turns(alone.answers), ["first-token"], exclude=alone.digest).parts[0].value is None
+    monkeypatch.setattr(Judge, "judge", lambda self, turns, *a, **k: seen.append((self.reference, k.get("exclude"))) or real(self, turns, *a, **k))
+    found = attack.run(judge, "first-token", ANOTHER, sessions=30)
+    monkeypatch.undo()
+    assert found.runs == 0 and len(found.honest) == len(found.attacked) == 30
+    sessions = [(held, left_out) for held, left_out in seen if held is not reference]
+    assert len(sessions) == 60 and all(len(held.run.answers) == len(reference.run.answers) // 2 for held, _ in sessions)
+    assert all(held.honest == [alone] and left_out != alone.digest for held, left_out in sessions), "the honest run stays what the note works its mark out from"
+    mark = DEFAULT_MARKS["first-token"]
+    assert attack.through(found.attacked, mark) == 0 and attack.flagged(found.honest, mark) <= 1
+
+
+@pytest.mark.parametrize("method", [SCALE, "token-count"])
+def test_one_short_honest_run_gives_the_sessions_where_the_mechanism_needs_no_honest_run_for_itself(method):
+    found = attack.run(Judge(wide_reference(honest=1, **BUILT)), method, ANOTHER, profile=FIVE, sessions=30)
+    assert found.runs == 1 and len(found.honest) == len(found.attacked) == 30
+    if method == SCALE:
+        honest, attacked = attack.ends(found.honest, USUAL), attack.ends(found.attacked, USUAL)
+        assert honest.match >= 28 and honest.differs <= 1 and attacked.differs == 30
+    else:
+        assert attack.flagged(found.honest, 0) == 0 and attack.through(found.attacked, 0) == 0
 
 
 def test_the_honest_sessions_are_the_same_for_every_attack(judge):

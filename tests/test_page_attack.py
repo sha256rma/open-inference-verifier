@@ -16,7 +16,8 @@ from studio_kit import page, session_id, start, words
 TEXT, TOKENS, FIRST = "text-audit:text-audit", "token-count:token-count", "first-token:first-token"
 LINES = ["10", "15", "20", "25", "30", "40"]
 NOTE = "What a host reports about itself decides nothing, so this mark changes no outcome."
-NO_LINE = "A line can be set between 10 and 40 points."
+NO_LINE = "The line can be set between 10 and 40 points."
+PARTS = "No honest run could be used for these sessions, so they are parts of the reference itself, each held against the rest of it."
 
 
 def answered_by_another(root, name="delta", count=16, questions=None):
@@ -436,6 +437,15 @@ def test_no_line_is_offered_while_the_sessions_are_still_read(own, monkeypatch):
     assert "<table" not in text and 'name="line"' not in text and "Use this line" not in words(text)
 
 
+@pytest.mark.parametrize("on, found", [(TEXT, attack.Found(((1.0, 21.0),), ((-25.0,),), 0)), (FIRST, attack.Found((0.4,), (90.0,), 0))])
+def test_sessions_that_are_parts_of_the_reference_are_called_that(own, monkeypatch, on, found):
+    """A reference built in the studio holds one honest run at most, and a note may need that one for its own mark."""
+    client, report = own
+    monkeypatch.setattr(attack, "run", lambda *given, **more: found)
+    said = words(page(client, send(client, report=report, on=on, how="other", other=other_model(client), do="run")))
+    assert PARTS in said and "honest runs" not in said
+
+
 # a note and its mark ------------------------------------------------------------------------
 @pytest.mark.parametrize("on", [TOKENS, FIRST])
 def test_the_result_of_a_note_shows_both_kinds_the_session_and_the_mark(attacked, on):
@@ -467,7 +477,8 @@ def test_the_counts_are_what_the_mark_makes_of_the_values(attacked):
         assert count(text, "honest") == attack.flagged(values["honest"], mark) and count(text, "attacked") == attack.through(values["attacked"], mark)
         assert verdict(text) == attack.verdict(values["honest"], values["attacked"], mark)
         assert sum("data-wrong" in dot for dot in dots(text, "honest")) == count(text, "honest")
-        assert bool(re.search(r'data-tile="attacked" data-wrong', text)) == (100 * count(text, "attacked") > attack.ALLOWED * 100)
+        too_many = 100 * count(text, "attacked") > attack.ALLOWED * 100
+        assert re.search(r'data-tile="attacked" data-outcome="(\w+)"', text).group(1) == ("differs" if too_many else "match")
     assert "No mark brings" not in words(base) and "Move the mark to the left." in words(base)
     assert verdict(page(client, f"{led[FIRST]}&at=0")) == "strict" and verdict(page(client, f"{led[FIRST]}&at={len(stops) - 1}")) == "loose"
 

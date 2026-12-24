@@ -26,9 +26,9 @@ from types import SimpleNamespace
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import RedirectResponse
 
-from oiv import asking, attack, evidence
+from oiv import asking, attack
 from oiv.config import ConfigError
-from oiv.library import PROOF, Held, Library, Mechanism
+from oiv.library import PROOF, Held, Library, Mechanism, NotALine
 from oiv.pipeline import _model
 from oiv.references.model import Answer
 from oiv.sessions import proofs
@@ -56,7 +56,6 @@ VERDICTS = {
     "loose": ("Too loose", "It finds too many attacked sessions the same.", "Move the mark to the left."),
     "both": ("Too strict and too loose", "It finds the real model not the same and still finds this attack the same.", ""),
 }
-NO_LINE = f"A line can be set between {evidence.LINES[0]:g} and {evidence.LINES[1]:g} points."
 # What a host could try that sends proofs, and what that means.
 CHEATS = {"answer": ("Another answer is sent", "One letter of the answer is changed. The proof stays the same."),
           "proof": ("The proof is forged", "One byte of the proof is changed. The answer stays the same.")}
@@ -303,13 +302,13 @@ def picture(line: Line, found: attack.Found, own: float, mark: float) -> dict:
     return {**lanes, "own": line.at(own), "mark": line.stop(line.stops.index(mark)), "middle": MIDDLE, "height": HEIGHT}
 
 
-def a_line(text: str) -> float | None:
-    """The line a form names, or nothing when it names none that the scale can have."""
+def a_line(text: str) -> float:
+    """The line a form names. Text that is no number comes back as no number, and the library refuses that as it refuses a
+    line the scale does not have."""
     try:
-        line = float(text)
+        return float(text)
     except ValueError:
-        return None
-    return line if evidence.LINES[0] <= line <= evidence.LINES[1] else None
+        return math.nan
 
 
 def lines(target: Target, found: attack.Found) -> dict:
@@ -477,10 +476,11 @@ def add(app: FastAPI, studio: Studio) -> None:
             return RedirectResponse(here, status_code=303)
         if target.method == SCALE:
             line = a_line(sent.get("line", ""))
-            if sent.get("do") == "save" and line is None:
-                return draw(request, now, report, found, job.id, refused=NO_LINE)
-            if sent.get("do") == "save":
-                now.library.set_mark(target.mechanism.id, SCALE, None if line == DEFAULT_MARKS[SCALE] else line)
+            try:
+                if sent.get("do") == "save":
+                    now.library.set_mark(target.mechanism.id, SCALE, None if line == DEFAULT_MARKS[SCALE] else line)
+            except NotALine as refused:
+                return draw(request, now, report, found, job.id, refused=str(refused))
             return RedirectResponse(here, status_code=303)
         if sent.get("do") == "save":
             stops = result(target, job.view, at)["stops"]
