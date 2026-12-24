@@ -234,6 +234,17 @@ def test_another_answer_that_did_not_pass_is_caught_when_the_original_passed(cli
     assert "--answer" in json.loads((folder / "called").read_text()), "the report says how the original ended, so it is not verified again"
 
 
+@pytest.mark.parametrize("how", ["answer", "proof"])
+def test_a_change_shows_nothing_when_the_proof_of_the_original_does_not_hold_either(client, how):
+    """A verifier that refuses the original refuses a changed copy as well, so its no is no catch."""
+    folder = proof_of(client).path
+    (folder / "answer.txt").write_text("A ripe plum")  # not the answer the proof is about, so the proof fails for the original
+    report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
+    said = words(page(client, finish(client, "/attack", report=report, how=how, do="run")))
+    assert "The attack could not run." in said and "Caught" not in said and "Got through" not in said
+    assert "The proof of the original does not hold either, so the result shows nothing about the change." in said
+
+
 def kept_as(client, report: str, found: str | None) -> None:
     """Rewrites in a stored report how the original ended. With no word it is taken out, since a report of an earlier version did not hold it."""
     path = client.app.state.studio.reports.path(report)
@@ -282,3 +293,15 @@ def test_a_session_that_is_gone_cannot_be_attacked(client):
     report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
     shutil.rmtree(proof_of(client).path)
     assert "not there any more" in words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
+
+
+def test_a_report_of_an_earlier_version_that_differs_says_that_the_proof_of_the_original_did_not_hold(client):
+    """Such a report holds no word for how the original ended, and its result says as much. The verifier is not run for the original again."""
+    folder = proof_of(client).path
+    (folder / "answer.txt").write_text("A ripe plum")
+    report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
+    kept_as(client, report, None)
+    said = words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
+    assert "The attack could not run." in said and "Caught" not in said
+    assert "The proof of the original does not hold either" in said
+    assert "--answer" in json.loads((folder / "called").read_text()), "the last call was for the changed copy"

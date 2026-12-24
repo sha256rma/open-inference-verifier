@@ -114,9 +114,9 @@ Press Add a mechanism to build one of your own in four steps.
 3. Choose what is asked, where the model can write new questions so that they stand in no
    list a host could have learned from. A host that is verified often sees all of them in
    time, and what it cannot know is which of them come next.
-4. See what it costs at most and start the run, in which every question is asked many times.
-   These answers are the reference. Where token probabilities are compared as well, a few
-   more answers show how much the numbers of the same model vary.
+4. See what it costs at most and start the run, in which every question is asked many times
+   and the answers become the reference. Where token probabilities are compared as well, a
+   few more answers show how much the numbers of the same model vary.
 
 The new mechanism then works on past sessions and on live calls like the others.
 
