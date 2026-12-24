@@ -50,7 +50,7 @@
       </form>
     {% elif rule %}
       <section class="box standing" aria-label="The guarded host" data-outcome="{{ 'busy' if guarded.progress else guarded.outcome or 'none' }}">
-        <div class="standing-top"><h2>{{ guarded.host }}</h2>{% if guarded.progress %}<span class="pill violet">Verifying</span>{% elif guarded.outcome %}{{ ui.outcome(guarded.outcome) }}{% else %}<span class="pill">Not verified yet</span>{% endif %}<span class="soft">{{ guarded.model }}</span></div>
+        <div class="standing-top"><h2>{{ guarded.host }}</h2>{% if guarded.progress %}<span class="pill">Verifying</span>{% elif guarded.outcome %}{{ ui.outcome(guarded.outcome) }}{% else %}<span class="pill">Not verified yet</span>{% endif %}<span class="soft">{{ guarded.model }}</span></div>
         <p role="status">{{ guarded.said }}{% if guarded.trouble and not guarded.progress %} {{ guarded.trouble }}{% endif %}</p>
         {% if guarded.progress %}{{ ui.progress(guarded.progress.done, guarded.progress.total, "Answers so far") }}<p class="small soft">{{ guarded.progress.said }}{% if guarded.progress.total %}, {{ words.number(guarded.progress.done) }} of {{ words.number(guarded.progress.total) }}{% endif %}</p>{% endif %}
         <dl class="facts">{% for name, value in guarded.facts %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>

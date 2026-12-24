@@ -12,6 +12,17 @@
 .mechanism-table td:nth-child(5), .mechanism-table td:last-child, .cell-open { width: 1%; white-space: nowrap; }
 .mechanism-table tr, .table-wrap table { font-size: 14.5px; }
 .table-wrap:has(.menu) { overflow: visible; }
+/* On a narrow window a mechanism is a block of its own: the name and what it does, then what it is for, then the switch and the menu. */
+@media (max-width: 720px) {
+  .mechanism-table, .mechanism-table tbody { display: block; }
+  .mechanism-table thead { display: none; }
+  .mechanism-table tr { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 12px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .mechanism-table tr:last-child { border-bottom: 0; }
+  .mechanism-table td, .mechanism-table td:first-child, .mechanism-table td:nth-child(2) { width: auto; padding: 0; border: 0; }
+  .mechanism-table td:first-child, .mechanism-table td:nth-child(2) { grid-column: 1 / -1; }
+  .mechanism-table td:nth-child(3) { grid-column: 1 / -1; }
+  .mechanism-table td:nth-child(4) { grid-column: 1; color: var(--ink-2); }
+}
 .cell-open a { display: inline-grid; place-items: center; width: 32px; height: 32px; color: var(--ink-2); }
 .page.narrow { max-width: 900px; }
 .page.narrow .page-head { margin-top: 10px; }
