@@ -317,7 +317,8 @@ def test_a_press_ends_in_one_plain_result(pressed):
 
 def test_a_result_says_how_few_answers_it_took(pressed):
     client, led = pressed
-    took = {route: int(re.search(r"Enough after (\d+) of 44[02] answers\.", verification(client, led[route]))[1]) for route in led}
+    # One session holds 441 answers and a prompt that failed, which is none of the answers there were.
+    took = {route: int(re.search(r"Enough after (\d+) of 44[01] answers\.", verification(client, led[route]))[1]) for route in led}
     assert took["fp8_other2"] < 20 and took["wl_node_same1"] < 200 and took["wl_node_same0"] < 200
     report = client.app.state.studio.reports.last_for(session_id(client, "audit1", "fp8_other2"))
     assert report["answers"] == took["fp8_other2"] and report["total"] == 440

@@ -47,6 +47,11 @@ STANDARD = {
 }
 
 
+def _needs(methods) -> str:
+    """What a host has to send for a mechanism of one's own. One thing is named as the table names it, several are sentences."""
+    return STANDARD[methods[0]][2] if len(methods) == 1 else " ".join(f"{STANDARD[m][2]}." for m in methods)
+
+
 class NotALine(ValueError):
     """A line the scale does not have. The message is a sentence for a reader."""
 
@@ -242,7 +247,7 @@ class Library:
         for made in settings["mechanisms"]:
             methods = tuple(m for m in METHODS if m in made["methods"])
             found.append(Mechanism(
-                made["id"], redact(made["name"]), " ".join(STANDARD[m][1] for m in methods), " ".join(f"{STANDARD[m][2]}." for m in methods), methods, own,
+                made["id"], redact(made["name"]), " ".join(STANDARD[m][1] for m in methods), _needs(methods), methods, own,
                 made["id"] not in off, marks.get(made["id"], {}), made["reference"], models.get(made["reference"]), made.get("made")))
         return found
 

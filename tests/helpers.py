@@ -51,6 +51,13 @@ class Maker:
         return {o.split()[0]: math.log(w) + jitter() for o, w in zip(options, self.weights)}
 
     def answers(self, per_question: int, seed: int, order_seed: int | None = None, questions: list[str] | None = None) -> list[Answer]:
+        """So many answers to each question, in a shuffled order.
+
+        The order and the answers come from one seed unless `order_seed` is given, so the answers to one question are no
+        independent draws, and a sample can miss a thing the model says one time in ten altogether. A host that draws its
+        answers on its own can look unusual against such a sample. A test that needs a host to match for sure reads against
+        `wide_reference`, whose answers are independent.
+        """
         rng = random.Random(seed)
         asked = [q for q in questions or QUESTIONS for _ in range(per_question)]
         random.Random(seed if order_seed is None else order_seed).shuffle(asked)

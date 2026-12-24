@@ -89,7 +89,7 @@ def test_questions_the_reference_does_not_hold_are_no_match(judge):
 def test_failed_prompts_are_counted_and_never_read(judge):
     result = judge.judge(turns(Source().answers(8, seed=5), failed_at=tuple(range(50))), [SCALE], seed="a")
     scale = result.parts[0]
-    assert result.total == 400 and result.outcome == "match"
+    assert result.total == 350 and result.outcome == "match", "a prompt that failed gave no answer, so it is none of the answers there were"
     assert scale.detail["passed"] == {"failed": 50} and scale.answers == scale.detail["read"]
 
 
@@ -241,6 +241,8 @@ def test_answers_can_be_handed_over_one_at_a_time(judge):
     assert reader.result().parts == whole.parts and reader.total == count == whole.answers
     reader.add(ANOTHER[0])
     assert reader.total == count + 1 and reader.result().parts == whole.parts, "what comes after the stop is counted and not read"
+    reader.add(replace(ANOTHER[1], ok=False, answer=None, status=502, error="bad gateway"))
+    assert reader.total == count + 1, "a call that failed brought no answer"
 
 
 def test_a_method_nobody_knows_is_refused(judge):

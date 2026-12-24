@@ -103,8 +103,9 @@ asked no more often than the scale can read it, which is once for every 4 answer
 reference holds to it.
 
 The button says how many requests that makes at most and what they cost at most. The asking
-stops before it goes over that. A guarded host gets another pick of questions each time, so
-that it does not know which ones come.
+stops before it goes over that. A guarded host is asked in an order that is drawn anew each time, and
+with another pick of questions where the reference holds more than a run asks, so that it
+does not know which ones come next.
 
 ## Reports
 
@@ -117,7 +118,7 @@ Every verification leaves a report, one JSON file in the studio's data folder.
 | `kind` | `session` or `live` |
 | `outcome` | `match`, `differs` or `unclear` |
 | `host`, `model`, `session` | whose answers were compared |
-| `answers`, `total` | how many answers were read, and how many there were |
+| `answers`, `total` | how many answers were read, and how many there were. A session's answers count once however many references read them, and `answers` is then what the reading took that needed the most. Answers a host was asked for add up over the references |
 | `reference` | for each reference its id, label, kind, model, weights, the source it came from and the hash of its answers |
 | `mechanisms` | for each mechanism its `name`, `method`, `outcome`, `value`, `mark`, `unit`, `answers`, `detail` and `why` |
 | `asked` | what the host was asked for this and what that cost |

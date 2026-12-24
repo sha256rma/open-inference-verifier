@@ -16,7 +16,7 @@ import random
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from oiv import ask
@@ -85,8 +85,15 @@ def best(names: list[str], count: int, times) -> list[str]:
 
 
 def surprising(names: list[str], count: int, times) -> list[str]:
-    """Other ones each time, so that a host that is asked often never knows which questions come."""
-    return random.SystemRandom().sample(names[:2 * count], min(count, len(names)))
+    """Other ones each time, drawn from every question the reference can carry for the method.
+
+    The pool is fixed by the reference. A host that is asked often has seen all of it after a while, and can keep an answer
+    ready for each question. The pick is not fixed. It is drawn anew each time from the system's own source of chance, and
+    the draw sets the order of asking as well. So a host cannot know which of the questions come next, or which of them
+    come at all before the evidence is enough and the asking stops. A pool with no more questions than are asked is planned
+    whole each time. Then the order alone is open, which hides nothing from a host that keeps an answer ready for each.
+    """
+    return random.SystemRandom().sample(names, min(count, len(names)))
 
 
 def wanted(reference: ReferenceInfo, known: dict[str, tuple], methods, probabilities: bool, size: Size, pick=best) -> dict[str, int]:
@@ -124,12 +131,28 @@ def plan(library: Library, reference: ReferenceInfo, listing: Listing, model: st
 
 
 def dearest(library: Library, reference: ReferenceInfo, listing: Listing, model: str, methods=METHODS) -> Plan:
-    """The most that any pick of questions can cost, for a host that gets other ones each time."""
+    """The most that any pick of questions can come to, for a host that gets other ones each time.
+
+    The requests, the tokens and the dollars of its estimate are each the most that a pick can reach, and no one pick has to
+    reach all of them, since the dearest questions need not be the ones that are asked most often. Each step of `wanted`
+    takes as many questions as it can get, whatever the pick. So a step can come to no more than its dearest questions do,
+    out of the ones it is offered and the ones an earlier step took, which another pick would have left to it.
+    """
     known, price = library.questions_of(reference), ask.Price(listing.prompt, listing.completion)
-    alone = {name: ask.estimate([ask.jobs(QuestionSet("", {test: {**spec, "questions": [{"id": name, "text": text}]}}), 1)[0]], price).dollars
+    alone = {name: ask.estimate([ask.jobs(QuestionSet("", {test: {**spec, "questions": [{"id": name, "text": text}]}}), 1)[0]], price)
              for name, (test, text, spec) in known.items()}
-    return plan(library, reference, listing, model, methods,
-                lambda names, count, times: sorted(names, key=lambda name: alone[name] * times(name), reverse=True)[:count])
+    steps, taken = [], []
+
+    def pick(names, count, times):
+        chosen = sorted(names, key=lambda name: alone[name].dollars * times(name), reverse=True)[:count]
+        steps.append(([*names, *taken], len(chosen), times))
+        taken.extend(chosen)
+        return chosen
+
+    planned = plan(library, reference, listing, model, methods, pick)
+    most = lambda worth: sum(sum(sorted((getattr(alone[name], worth) * times(name) for name in names), reverse=True)[:count])
+                             for names, count, times in steps)
+    return replace(planned, estimate=ask.Estimate(most("requests"), most("tokens_in"), most("tokens_out"), most("dollars")))
 
 
 def folder(home: Home, run: str) -> Path:
@@ -154,8 +177,13 @@ def answers_of(home: Home, run: str) -> list:
     return load_turns(session) if session else []
 
 
-def asker(library: Library, key: str, listing: Listing, model: str, about: dict, job, pick=best):
-    """What `verifying.verify` calls to get answers for a reference. `about` says in the run's own file what it was made for."""
+def asker(library: Library, key: str, listing: Listing, model: str, about: dict, job, pick=best, paid=None):
+    """What `verifying.verify` calls to get answers for a reference. `about` says in the run's own file what it was made for.
+
+    `paid` hears once what a run of questions can have cost, however that run ends. That is what the router reported, and for
+    a call whose bill never came the most it can have cost. A run that broke and left no figure counts as the most it was
+    planned to cost. An asking that sent nothing tells nothing.
+    """
     def get(reference: ReferenceInfo, methods, so_far) -> tuple[list, dict]:
         planned = plan(library, reference, listing, model, methods, pick)
         run = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
@@ -178,12 +206,20 @@ def asker(library: Library, key: str, listing: Listing, model: str, about: dict,
         job.tell(f"Asking {listing.host}", stage="asking", asked=run, answers=0, total=total)
         worker, judged = threading.Thread(target=work, name="oiv-asking", daemon=True), 0
         worker.start()
-        while worker.is_alive():
-            worker.join(STEP)
-            if len(answers) > judged:
-                judged = len(answers)
-                if so_far(answers[:judged], said=f"Asking {listing.host}", asked=run, most=total):
-                    enough.set()  # the calls on their way are paid for, so they are waited for and kept
+        try:
+            while worker.is_alive():
+                worker.join(STEP)
+                if len(answers) > judged:
+                    judged = len(answers)
+                    if so_far(answers[:judged], said=f"Asking {listing.host}", asked=run, most=total):
+                        enough.set()  # the calls on their way are paid for, so they are waited for and kept
+        except BaseException:  # the reading broke. No more is asked, and the calls on their way are waited for as well
+            enough.set()
+            worker.join()
+            raise
+        finally:
+            if paid is not None:
+                paid(ended["summary"].dollars + ended["summary"].unsure if "summary" in ended else planned.most)
         if "error" in ended:
             raise ended["error"]
         summary: ask.Summary = ended["summary"]

@@ -90,7 +90,8 @@ def main() -> None:
         end(None, "FlashProve 2's client needs Node, which was not found.", 3)
     folder = args.folder.resolve()
     about = json.loads((folder / "about.json").read_text(encoding="utf-8"))
-    pins = args.trusted or (folder / "ids" if (folder / "ids").is_file() else None)
+    # The client runs in a folder of its own, so it gets whole paths.
+    pins = args.trusted.resolve() if args.trusted else (folder / "ids" if (folder / "ids").is_file() else None)
     said = {"pins": "buyer" if args.trusted else "host"}
     with tempfile.TemporaryDirectory(prefix="oiv-") as made:
         given, requests = folder / "given", folder / "requests"

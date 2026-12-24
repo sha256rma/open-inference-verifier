@@ -84,11 +84,6 @@
 {% endif %}
 {% endmacro %}
 
-{# Where a value lies against its mark. #}
-{% macro track(gauge, outcome) %}
-{% if gauge %}<svg class="track" data-outcome="{{ outcome }}" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="track-bed" width="100" height="6"/><rect class="track-fill" width="{{ gauge.fill }}" height="6"/><rect class="track-mark" x="{{ gauge.mark }}" width=".8" height="6"/></svg>{% endif %}
-{% endmacro %}
-
 {# The head of a page with a title. #}
 {% macro head(title, text="", step="", step_icon="") %}
 <header class="page-head"><div class="page-words">{% if step %}<p class="step-word">{{ icon(step_icon, 17) }}{{ step }}</p>{% endif %}<h1>{{ title }}</h1>{% if text %}<p class="lede">{{ text }}</p>{% endif %}</div>{% if caller is defined %}<div class="page-acts">{{ caller() }}</div>{% endif %}</header>
@@ -98,5 +93,5 @@
 {% macro copied(text, label) %}<span class="copied"><code>{{ text }}</code><button class="icon-button small" type="button" data-copy="{{ text }}" aria-label="{{ label }}" title="{{ label }}">{{ icon("copy", 16) }}</button></span>{% endmacro %}
 
 {% macro progress(done, total, label) %}
-<div class="progress" role="progressbar" aria-label="{{ label }}" aria-valuemin="0" aria-valuemax="{{ total }}" aria-valuenow="{{ done }}"><svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="track-bed" width="100" height="4"/><rect class="progress-fill" width="{{ (100 * done / total)|round(1) if total else 0 }}" height="4"/></svg></div>
+<div class="progress" role="progressbar" aria-label="{{ label }}" aria-valuemin="0" aria-valuemax="{{ total }}" aria-valuenow="{{ done }}"><svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="progress-bed" width="100" height="4"/><rect class="progress-fill" width="{{ (100 * done / total)|round(1) if total else 0 }}" height="4"/></svg></div>
 {% endmacro %}

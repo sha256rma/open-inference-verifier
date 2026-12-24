@@ -88,6 +88,11 @@ def as_turns(answers: Iterable[Answer]) -> list[Turn]:
     return [Turn(a.question, a.text, a.prompt_tokens, a.first_token) for a in answers]
 
 
+def came(turns: Iterable) -> int:
+    """How many answers there are. A prompt that failed brought none."""
+    return sum(1 for turn in turns if getattr(turn, "ok", True))
+
+
 def outcome_of(parts: Iterable[Part]) -> str:
     """What several findings say together. Notes are passed over.
 
@@ -148,7 +153,7 @@ class Reader:
         return self.meter is not None and self.meter.outcome is not None
 
     def add(self, turn) -> None:
-        self.total += 1
+        self.total += 1 if getattr(turn, "ok", True) else 0  # a prompt that failed brought no answer
         if self.over:
             return
         self._seen.append(turn)
@@ -245,14 +250,14 @@ class Judge:
         the evidence needs. `told` hears what was found after every answer that was read, the last time with the
         result that is returned."""
         turns = list(turns)
-        reader = self.reader(methods, exclude, line, seed)
-        reader.total = len(turns)
+        reader, there = self.reader(methods, exclude, line, seed), came(turns)
+        reader.total = there
         for turn in in_turn(turns) if reader.meter is not None else turns:
             if reader.over:
                 break
             before = reader.meter.read if reader.meter is not None else 0
             reader.add(turn)
-            reader.total = len(turns)
+            reader.total = there
             if told and reader.meter is not None and reader.meter.read > before and not reader.over:
                 told(reader.result(done=False))
         result = reader.result()

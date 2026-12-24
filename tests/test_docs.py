@@ -5,6 +5,7 @@ import inspect
 import json
 import math
 import re
+import runpy
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -24,7 +25,7 @@ from oiv.score import calibrate, decibans, result as score_result, wording
 from oiv.sessions import probe_runs, proofs, proxy_db
 from oiv.sessions.probe_runs import discover, load_turns
 from oiv.verify import DEFAULT_MARKS, MANY_ANSWERS, MANY_HELD, METHODS, NOTES, SCALE, Judge, Result
-from oiv.studio import words as studio_words
+from oiv.studio import chart, words as studio_words
 from oiv.studio.records import LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -705,6 +706,25 @@ def test_the_live_spec_says_what_the_gate_does_as_the_code_has_it():
         assert f"`{state}`" in text, state
 
 
+def test_the_docs_say_what_a_hold_is_and_what_verifying_may_cost_as_the_code_has_it():
+    spec, readme = " ".join(doc("spec/live.md").split()), " ".join(doc("README.md").split())
+    usual = gate.Rule("", "", ())
+    first, *more = (seconds // 60 for seconds in gate.WAITS)
+    assert all(seconds % 60 == 0 for seconds in gate.WAITS) and gate.HOUR == 3600
+    waits = f"after {first} minute, and after {', '.join(str(n) for n in more[:-1])} and {more[-1]} minutes when that happens again in a row"
+    assert waits in spec and waits in readme and f"from then on every {more[-1]} minutes" in spec
+    amount = lambda dollars: f"${dollars:g}"
+    assert f"{', '.join(amount(cap) for cap in gate.CAPS[:-1])} or {amount(gate.CAPS[-1])}, and {amount(usual.cap)} unless you choose another amount" in spec
+    assert f"which is {amount(usual.cap)} unless you choose another amount" in readme and usual.cap == gate.CAP and gate.CAP in gate.CAPS
+    for text in (spec, readme):
+        assert "A hold stops the next call and nothing more." in text
+        assert f"{usual.every} unless you choose another number" in text or f"at most {usual.every} calls between two verifications" in text
+        assert "You pay the router" in text and "what the router reported" in text and "while the host is asked again come on top" in text
+        assert "A host can tell the questions of a verification from the calls of a program" in text or "it can tell the two apart" in text
+    for said in (gate.__doc__, readme, spec):
+        assert "paid only" not in said and "pay back" not in said, "no more is promised than a call that is not sent"
+
+
 def test_the_file_the_live_spec_shows_is_the_one_that_connects_opencode(tmp_path, monkeypatch):
     from oiv import opencode_config
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
@@ -810,7 +830,7 @@ def test_the_docs_say_what_is_masked():
 
 
 def test_no_doc_speaks_of_a_switch_a_page_or_a_result_that_is_gone():
-    for name in (*DOCS, "config.example.toml", "docs/figures/make_figures.py", "docs/figures/how-it-works.svg"):
+    for name in (*DOCS, "config.example.toml", "docs/figures/make_figures.py", "docs/figures/how-it-works.svg", "docs/figures/scale.svg"):
         text = " ".join(doc(name).lower().split())
         for gone in ("presenting", "host names hidden", "rules page", "rules tab", "not replayed yet", "no reference loaded for this model",
                      "for every session, a replay"):
@@ -878,13 +898,92 @@ def test_the_readme_names_the_mechanisms_and_the_adapters_there_are():
     assert all(f"| `{adapter}` |" in part(text, "Sessions") for adapter in settings.ADAPTERS["source"])
 
 
-def test_the_figures_are_the_ones_their_script_draws_and_the_readme_says_what_they_show():
-    import runpy
-    drawn = runpy.run_path(str(ROOT / "docs/figures/make_figures.py"))
-    assert doc("docs/figures/how-it-works.svg") == drawn["how_it_works"]()
-    assert doc("docs/figures/decibans.svg") == drawn["scale"]()
-    label = re.search(r"<title>([^<]+)</title>", doc("docs/figures/how-it-works.svg"))[1]
-    assert f'src="docs/figures/how-it-works.svg" width="100%" alt="{label}"' in doc("README.md")
+# the figures ------------------------------------------------------------------------------
+SHOWN = {"how-it-works.svg": ("README.md",), "scale.svg": ("README.md", "spec/evidence.md"), "decibans.svg": ("spec/reading.md",)}
+NEW_LOOK = ("how-it-works.svg", "scale.svg")  # decibans.svg belongs to the older reading and keeps the look it was drawn in
+
+
+def script() -> dict:
+    """Everything the script that draws the figures holds, by name."""
+    return runpy.run_path(str(ROOT / "docs/figures/make_figures.py"))
+
+
+def figure(name: str) -> tuple[str, str, str]:
+    """A figure as it is stored, its title and the words drawn in it."""
+    svg = doc(f"docs/figures/{name}")
+    return svg, re.search(r"<title>([^<]+)</title>", svg)[1], " ".join(re.findall(r"<text[^>]*>([^<]+)</text>", svg))
+
+
+def test_the_figures_are_the_ones_their_script_draws_and_each_doc_says_what_its_figure_shows():
+    drawn = script()["FIGURES"]
+    assert set(drawn) == set(SHOWN) == {path.name for path in (ROOT / "docs/figures").glob("*.svg")}
+    for name, pages in SHOWN.items():
+        svg, label, _ = figure(name)
+        assert svg == drawn[name](), name
+        for page in pages:
+            up = "" if page == "README.md" else "../"
+            assert doc(page).count(f'src="{up}docs/figures/{name}" width="100%" alt="{label}"') == 1, (name, page)
+    assert "docs/figures/scale.svg" in part(doc("README.md"), "What a result means")
+    assert "docs/figures/scale.svg" in doc("spec/evidence.md").split("\n\n")[2], "it comes after the first paragraph"
+
+
+def test_the_first_figure_tells_four_things_in_order_and_words_the_results_as_the_studio_does():
+    svg, label, words = figure("how-it-works.svg")
+    told = ("A reference is made once for each model, from a source you trust", "answers are read against it, one at a time",
+            "answer moves a pointer on one scale", "stops at the first of two lines", "the result goes into a report")
+    for said in (label, words):
+        places = [said.index(one) for one in told]
+        assert places == sorted(places), said
+    assert re.findall(r">(\d)</text>", svg) == ["1", "2", "3", "4"], "the order is the point, so each step has a plain numeral"
+    plain = lambda shown: shown.replace(chr(0x2019), chr(39))
+    for outcome in ("match", "differs", "unclear"):
+        assert studio_words.OUTCOMES[outcome] in words and plain(studio_words.OUTCOMES[outcome]) in label, outcome
+    runs_out = f"{studio_words.OUTCOMES['unclear']} when the answers run out between the lines"
+    assert runs_out in words and plain(runs_out) in label
+    assert "how far the answers lie" not in label, "that was the measure before the scale"
+
+
+def test_the_two_readings_in_the_scale_figure_are_what_the_scale_makes_of_made_up_answers():
+    drawn, (_, label, words) = script(), figure("scale.svg")
+    assert drawn["LINE"] == evidence.LINE
+    reference = wide_reference()
+    for name, taste, outcome in (("MATCHES", 1, "match"), ("DIFFERS", 2, "differs")):
+        reading = Evidence(reference, seed="a")
+        for turn in evidence.in_turn(turns(Sampler(taste=taste).answers(8, seed=5))):
+            reading.add(turn)
+        trail = drawn[name]
+        assert reading.outcome == outcome and trail == [round(position, 2) for position in reading.trail], name
+        assert evidence.stop_at(trail, evidence.LINE) == (outcome, len(trail), trail[-1]), "it stopped at the first answer that reached a line"
+        took = rf"(?<!\d){studio_words.plural(len(trail), 'answer')}"  # 5 answers are not found inside 115 answers
+        assert re.search(took, words) and re.search(took, label) and studio_words.points(trail[-1]) in words, name
+    assert "made-up answers" in words and "made-up answers" in label
+
+
+def test_the_scale_figure_draws_a_reading_the_way_the_studio_does():
+    drawn, (svg, label, _) = script(), figure("scale.svg")
+    dots = {(float(x), float(y)) for x, y in re.findall(r'<circle cx="([\d.]+)" cy="([\d.]+)"', svg)}
+    for trail in (drawn["MATCHES"], drawn["DIFFERS"]):
+        view = chart.scale({"method": SCALE, "mark": evidence.LINE, "detail": {"trail": trail}}, *drawn["CHART"])
+        assert f'd="{view["path"]}"' in svg, "the way the pointer took"
+        assert (view["dot"]["x"], view["dot"]["y"]) in dots, "the dot at the end"
+        for said in (*view["names"].values(), view["label"]["text"], view["count"]["text"]):
+            assert f">{said}</text>" in svg, said
+        assert all(name in label for name in view["names"].values())
+    assert svg.count("stroke-dasharray") == 4, "two dotted lines for each reading"
+
+
+def test_the_new_figures_wear_the_look_of_the_studio_and_keep_the_writing_rules():
+    light = dict(re.findall(r"--([\w-]+): light-dark\((#[0-9a-f]{6}),", doc("src/oiv/studio/static/studio.css")))
+    grays = {light[name] for name in ("page", "surface", "ink", "ink-2", "ink-3", "line", "line-strong")}
+    sides = {light["toward-match"], light["toward-differ"]}
+    for name in NEW_LOOK:
+        svg, label, words = figure(name)
+        assert sides <= set(re.findall(r"#[0-9a-fA-F]{3,8}\b", svg)) <= grays | sides, name
+        assert not re.search(rf'<text[^>]* fill="(?:{"|".join(sides)})"', svg), "a word is ink, and a disc or a wash beside it carries the side"
+        assert f'fill="{light["surface"]}" stroke="{light["line"]}"' in svg and 'rx="10"' in svg, "a paper sheet of its own, for a light and a dark page"
+        for outside in ("<style", "<script", "<image", "<use", "href", "url(", "@import", "font-face", "Gradient", "<filter"):
+            assert outside not in svg, (name, outside)
+        assert not re.search(r"whether|\bcheck|[:;\u2013\u2014]|\b(?:verified|cheat|honest)", f"{label} {words}", re.I), name
 
 
 # what the docs say about files that cannot be read and commands that stop ------------------

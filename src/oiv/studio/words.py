@@ -242,16 +242,3 @@ def took(report: dict) -> str:
     if report["outcome"] in ("match", "differs"):
         return f"Enough after {number(read)} of {plural(total, 'answer')}."
     return f"Read {'all ' if read == total and total > 1 else ''}{plural(read, 'answer')}." if read == total else f"Read {number(read)} of {plural(total, 'answer')}."
-
-
-def gauge(part: dict) -> dict | None:
-    """Where a value lies on a track, in percent, with the mark at 60. None when nothing was measured."""
-    if part["value"] is None or part["outcome"] in ("cannot", "not-enough"):
-        return None
-    value, mark = float(part["value"]), float(part["mark"] or 0)
-    if part["method"] == "token-count":
-        compared = max(1, part["detail"].get("compared", 1))
-        if not mark:  # any difference at all is over the line, so the line stands at the start
-            return {"fill": round(100 * min(1.0, value / compared), 1), "mark": 0}
-    fill = 60 * value / mark if mark > 0 else (100 if value > mark else 0)
-    return {"fill": round(min(100.0, max(2.0, fill)), 1), "mark": 60}
