@@ -21,7 +21,7 @@ pass. The program is early work, and [spec/threats.md](spec/threats.md) says wha
 open.
 
 <p align="center">
-  <img src="docs/figures/studio-session.png" width="100%" alt="A session open in the studio after it was verified. The list of sessions is on the left, the questions of the open session are in the middle, and the result with one card for each mechanism is on the right.">
+  <img src="docs/figures/studio-session.png" width="100%" alt="A session open in the studio after it was verified. The list of sessions is on the left and the questions of the open session are in the middle. On the right the result reads Matches, enough after 56 of 440 answers, over a scale that shows the way the pointer took to the upper line, with two notes under it.">
 </p>
 
 <sub>A session that was verified, on made-up data.</sub>
