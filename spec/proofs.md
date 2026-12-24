@@ -127,6 +127,13 @@ The studio then shows its words and makes no report.
 It ends with status 0 when the proof holds and with another status when it does not. A proof
 counts as good only when both agree. A program that takes longer than 120 seconds is stopped.
 
+The Attack page reads a result by what was changed. A changed proof is caught only when
+`verified` is `false`. With a `verified` of `true` and with `consistent`, `not-passed` or
+`alarm` the verifier accepted the changed bytes as a proof, so the change got through. A
+changed answer is caught when `verified` is `false`. It is caught as well when `found` is
+`not-passed` or `alarm`, unless the unchanged answer ended in one of these two. That case and
+`other` show nothing about the change, so the page then says that the attack could not run.
+
 ## FlashProve 2
 
 `verifiers/flashprove-2` calls the client of FlashProve 2, a proof system whose code is at
