@@ -185,10 +185,13 @@ def _studio(args, path: Path) -> int:
         import threading
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{port}/")).start()
-    uvicorn.run(app, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)  # a call that goes on would keep it waiting
-    left = opencode_config.at_the_end(f"http://{HOST}:{port}/v1")
-    if left:
-        print(left)
+    print(f"The studio is at http://{HOST}:{port}. Stop it with Ctrl-C.", flush=True)
+    try:
+        uvicorn.run(app, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)  # a call that goes on would keep it waiting
+    finally:  # the server hands a stop from the keyboard back once it has closed, so every ending comes through here
+        left = opencode_config.at_the_end(f"http://{HOST}:{port}/v1")
+        if left:
+            print(left, flush=True)
     return 0
 
 
@@ -306,7 +309,7 @@ def _fetch(args, path: Path) -> int:
 def _first_config(path: Path) -> None:
     """Writes the example config where there is none, so that a first start needs no file copied by hand."""
     write_private(path, shipped.place("config.example.toml").read_text(encoding="utf-8"))
-    print(f"There was no config yet, so the example was written to {path}. It lists the sessions OpenCode saves on this machine.")
+    print(f"There was no config yet, so the example was written to {path}. It lists the sessions OpenCode saves on this machine.", flush=True)
 
 
 def _without_config(args, path: Path) -> str:

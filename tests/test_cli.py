@@ -132,6 +132,12 @@ def free_port() -> int:
         return free.getsockname()[1]
 
 
+@pytest.fixture(autouse=True)
+def opencode_of_the_test(monkeypatch):
+    """OpenCode's config folder is looked up under the home of the test, whatever the person who runs the tests has set."""
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
+
 @pytest.fixture
 def nobody(tmp_path, monkeypatch):
     """Somebody who installed the program a moment ago. There is no config and OpenCode knows nothing of the studio."""
@@ -260,6 +266,27 @@ def test_a_studio_that_stops_says_what_opencode_does_without_it(person, monkeypa
     capsys.readouterr()
     assert cli.main(["studio", "--no-browser", "--config", str(person)]) == 0
     assert "OpenCode" not in capsys.readouterr().out
+
+
+def test_a_studio_that_is_stopped_from_the_keyboard_says_it_too(person, monkeypatch, capsys):
+    def stopped(*_, **__):
+        raise KeyboardInterrupt  # the server hands a stop from the keyboard back once it has closed
+
+    monkeypatch.setattr("uvicorn.run", stopped)
+    port = free_port()
+    opencode_config.connect(f"http://127.0.0.1:{port}/v1", Home(person.parent / "data"))
+    assert cli.main(["studio", "--no-browser", "--port", str(port), "--config", str(person)]) == 130
+    printed = capsys.readouterr()
+    assert "While the studio is off, OpenCode says so and sends nothing." in printed.out and "oiv disconnect opencode" in printed.out
+    assert printed.err == "Stopped.\n"
+
+
+def test_a_studio_says_where_it_is_and_how_to_stop_it(person, monkeypatch, capsys):
+    served = []
+    monkeypatch.setattr("uvicorn.run", lambda *_, **named: served.append(capsys.readouterr().out))
+    port = free_port()
+    assert cli.main(["studio", "--no-browser", "--port", str(port), "--config", str(person)]) == 0
+    assert served == [f"The studio is at http://127.0.0.1:{port}. Stop it with Ctrl-C.\n"], "it is said before the first page is served"
 
 
 def test_a_studio_that_starts_brings_the_plugin_and_its_side_of_the_secret_up_to_date(person, monkeypatch, capsys):
