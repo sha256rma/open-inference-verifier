@@ -81,10 +81,19 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
         choice.mechanism.id: [part_of(Part(method, CANNOT, why=choice.why), _named(choice, method), mechanism=choice.mechanism.id,
                                       by=choice.mechanism.source.name) for method in choice.mechanism.methods]
         for choice in choices if choice.how == "cannot"}
-    read, total, asked = 0, 0, None
-    for reference, mine in work:
-        total += came(turns) if mine[0].how == "saved" else 0
-    job.tell("Loading the reference", stage="loading", found=dict(found), answers=0, total=total, outcome=None, report=None)
+    # A session's answers are there once, however many references read them, and a verification took as many of them as the
+    # reading that needed the most. Answers a host is asked for come on top, since each reference asks for its own.
+    there = came(turns) if any(mine[0].how == "saved" for _, mine in work) else 0
+    took, asked = {"saved": 0, "asked": 0, "planned": 0}, None
+
+    def counted(result: Result | None = None, how: str = "saved") -> tuple[int, int]:
+        """How many answers the verification took and how many there are, with a reading that is still going on."""
+        mine, planned = (result.answers, result.total) if result is not None else (0, 0)
+        if how == "saved":
+            return max(took["saved"], mine) + took["asked"], there + took["planned"]
+        return took["saved"] + took["asked"] + mine, there + took["planned"] + planned
+
+    job.tell("Loading the reference", stage="loading", found=dict(found), answers=0, total=there, outcome=None, report=None)
     for reference, mine in work:
         methods = [m for m in METHODS if any(m in choice.mechanism.methods for choice in mine)]
         judge: Judge = library.judge(reference, methods)
@@ -95,7 +104,8 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
             by_method = {part.method: part for part in result.parts}
             for choice in mine:
                 found[choice.mechanism.id] = _parts(choice, by_method)
-            job.tell(said, stage=stage, found=dict(found), answers=read + result.answers, total=max(total, read + result.total), **view)
+            answers, total = counted(result, mine[0].how)
+            job.tell(said, stage=stage, found=dict(found), answers=answers, total=total, **view)
 
         if mine[0].how == "ask":
             reader, fed = judge.reader(methods, None, line, _seed(reference, f"asked/{secrets.token_hex(8)}")), 0
@@ -115,7 +125,11 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
         else:
             result = judge.judge(turns, methods, exclude=exclude, told=told, line=line, seed=_seed(reference, subject.session))
         told(result)
-        read, total = read + result.answers, max(total, read + result.total)
+        if mine[0].how == "ask":
+            took["asked"], took["planned"] = took["asked"] + result.answers, took["planned"] + result.total
+        else:
+            took["saved"] = max(took["saved"], result.answers)
+    read, total = counted()
     order = {choice.mechanism.id: place for place, choice in enumerate(choices)}
     parts = [part for key in sorted(found, key=order.get) for part in found[key]]
     outcome = outcome_of(Part(part["method"], part["outcome"]) for part in parts)

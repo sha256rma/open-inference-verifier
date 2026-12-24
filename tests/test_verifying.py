@@ -169,10 +169,10 @@ def test_two_references_in_one_press(world):
         ("Token count", "Example Lab"), ("First-token probabilities", "Example Lab"), ("Text audit", "Example Lab"),
         ("Mine, token count", "Yourself"), ("Mine, text audit", "Yourself")]
     assert [r["id"] for r in report["reference"]] == ["model-x.maker", "mine"]
-    assert report["outcome"] == "differs" and report["total"] == 800
-    assert report["answers"] == scale(report, 0)["answers"] + scale(report, 1)["answers"]
+    assert report["outcome"] == "differs" and report["total"] == 400, "a session's answers are there once, however many references read them"
+    assert report["answers"] == max(scale(report, 0)["answers"], scale(report, 1)["answers"]), "as many as the reading took that needed the most"
     counts = [view["answers"] for _, view in job.heard if view.get("stage") == "judging"]
-    assert counts == sorted(counts) and counts[-1] == report["answers"] and job.view["total"] == 800, "both rounds count as one stretch of work"
+    assert counts == sorted(counts) and counts[-1] == report["answers"] and all(view["total"] == 400 for _, view in job.heard)
 
 
 def test_answers_that_match_one_honest_source_of_the_model_match(world):
