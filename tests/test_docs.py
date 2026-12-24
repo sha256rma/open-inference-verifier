@@ -705,12 +705,39 @@ def test_the_live_spec_says_what_the_gate_does_as_the_code_has_it():
         assert f"`{state}`" in text, state
 
 
-def test_the_setting_the_live_spec_shows_is_the_one_that_connects_opencode(tmp_path, monkeypatch):
+def test_the_file_the_live_spec_shows_is_the_one_that_connects_opencode(tmp_path, monkeypatch):
     from oiv import opencode_config
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    opencode_config.connect("http://127.0.0.1:8740/v1")
-    written = json.loads((tmp_path / "opencode" / "opencode.json").read_text(encoding="utf-8"))
-    assert written in [json.loads(block) for block in fenced(part(doc("spec/live.md"), "OpenCode"), "json")]
+    opencode_config.connect("http://127.0.0.1:8740/v1", home.Home(tmp_path / "data"))
+    made = tmp_path / "opencode" / "plugins" / "oiv"
+    written = json.loads((made / "oiv.json").read_text(encoding="utf-8"))
+    section = part(doc("spec/live.md"), "OpenCode")
+    shown, = [json.loads(block) for block in fenced(section, "json")]
+    assert re.fullmatch(r"[0-9a-f]{64}", written["secret"]) and not re.search(r"[0-9a-f]{16}", shown["secret"]), "the spec shows no secret"
+    assert {**written, "secret": shown["secret"]} == shown and "`plugins/oiv`" in section
+    assert sorted(path.name for path in made.iterdir()) == ["oiv.json", "server.js", "tui.js"] and all(f"`{path.name}`" in section for path in made.iterdir())
+    assert not (tmp_path / "opencode" / "opencode.json").exists() and "is not read and not changed" in " ".join(section.split())
+
+
+def test_the_live_spec_says_how_the_plugin_knows_the_studio_as_the_code_has_it(tmp_path, monkeypatch):
+    from oiv import opencode_config
+    from oiv.studio.pages import standing
+    section = " ".join(part(doc("spec/live.md"), "OpenCode").split())
+    assert f"`{standing.ADDRESS}`" in section and "HMAC-SHA256" in section and "hashlib.sha256" in inspect.getsource(opencode_config.proof)
+    assert "32 random bytes" in section and "secrets.token_hex(32)" in inspect.getsource(opencode_config.connect)
+    assert "is never sent" in section and "only their owner can read" in section
+    assert "takes the studio's port while the studio is off" in section, "what it guards against"
+    assert "the short time between that answer and the call" in section, "what stays open"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    kept = home.Home(tmp_path / "data")
+    opencode_config.connect("http://127.0.0.1:8740/v1", kept)
+    for name in ("server.js", "tui.js"):
+        part_of_it = (tmp_path / "opencode" / "plugins" / "oiv" / name).read_text(encoding="utf-8")
+        assert standing.ADDRESS in part_of_it and "createHmac(\"sha256\"" in part_of_it, name
+    plugin = (tmp_path / "opencode" / "plugins" / "oiv" / "server.js").read_text(encoding="utf-8")
+    status, said = re.search(r"status: (\d+), headers", plugin).group(1), re.search(r'const off = \(kept\) => `(.+?)`', plugin).group(1)
+    assert f"status {status}" in section and "`x-should-retry: false`" in section
+    assert said.split("${")[0].strip() in section, "the sentence OpenCode shows while the studio is off"
 
 
 def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_config_may_set():
