@@ -11,22 +11,18 @@
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; }
 .pair .field { align-content: start; }
 .paces { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; }
-.standing { display: grid; gap: 12px; border-color: color-mix(in srgb, var(--violet) 45%, var(--line)); }
-.standing[data-outcome="match"] { border-color: color-mix(in srgb, var(--good) 55%, transparent); }
-.standing[data-outcome="differs"] { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
-.standing[data-outcome="unclear"] { border-color: color-mix(in srgb, var(--odd) 55%, transparent); }
+.standing { display: grid; gap: 12px; }
 .standing-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .standing-top h2 { font-size: 22px; }
 .standing-acts { flex-wrap: wrap; margin-top: 6px; }
 .program { display: grid; gap: 12px; justify-items: start; }
 .program > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .connected { display: flex; align-items: center; gap: 8px; }
-.connected .icon { color: var(--good); }
 .lines { position: relative; width: 100%; }
-.lines pre { padding: 12px 40px 12px 14px; overflow-x: auto; border: 1px solid var(--line); border-radius: 9px; background: var(--well); }
+.lines pre { padding: 12px 40px 12px 14px; overflow-x: auto; border-radius: var(--round); background: var(--sunk); }
 .lines .icon-button { position: absolute; top: 6px; right: 6px; }
-.other { width: 100%; padding-top: 12px; border-top: 1px solid var(--line-soft); }
-.other summary { color: var(--soft); font-size: 14px; font-weight: 550; cursor: pointer; }
+.other { width: 100%; padding-top: 12px; border-top: 1px solid var(--line); }
+.other summary { color: var(--ink-2); font-size: 14px; font-weight: 600; cursor: pointer; }
 .other p { margin: 8px 0; }
 .receipts-name { margin-bottom: 12px; }
 .receipts { font-size: 14.5px; }
