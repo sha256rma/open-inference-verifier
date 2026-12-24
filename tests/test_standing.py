@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from conftest import build_audit_world
 from oiv import hosts, opencode_config
-from oiv.gate import KIND, SESSION, Rule, Standing
+from oiv.gate import KIND, SESSION, SPENT, Rule, Standing
 from oiv.home import Home
 from oiv.reports import FORMAT, Reports
 from oiv.studio.app import create_app
@@ -141,9 +141,75 @@ def test_a_host_the_list_does_not_name_any_more_goes_by_its_tag(studio):
 
 
 def test_it_holds_no_key_and_nothing_of_a_call(studio):
-    studio.app.state.gate.key = "sk-or-v1-made-up-0123456789"
     said = json.dumps(told(studio, outcome="unclear", at=2000.0, trouble="The key sk-or-v1-made-up-0123456789 was refused."))
     assert "made-up-0123456789" not in said
+
+
+# the waits and the most that verifying may cost -----------------------------------------------
+@pytest.fixture
+def costly(studio):
+    """The verifications of the last hour cost what the rule allows, so the gate starts no other one for now."""
+    home = studio.app.state.gate.home
+    home.set(SPENT, [{"at": time.time(), "model": MODEL, "tag": "alpha/us", "dollars": RULE.cap}])
+    yield lambda **found: studio.app.state.gate.not_before(RULE, Standing(**found))
+    home.set(SPENT, None)
+
+
+def test_a_host_that_could_not_be_asked_is_told_with_the_time_it_is_asked_again(studio):
+    found = {"outcome": "unclear", "at": time.time(), "trouble": "The router refused the key.", "troubles": 1}
+    said = told(studio, **found)
+    wait = studio.app.state.gate.not_before(RULE, Standing(**found))
+    assert wait.startswith("The host is asked again with the first call after "), "the gate's own sentence, which a refused call gets too"
+    assert (said["state"], said["kind"]) == ("held", "error")
+    assert said["said"] == f"Alpha could not be verified, so its calls are held back. The router refused the key. {wait} Open {PAGE} to see why."
+
+
+def test_a_host_that_passed_is_held_back_once_its_next_verification_may_not_start(studio, costly):
+    found = {"outcome": "match", "report": report(studio, "match"), "at": 2000.0, "since": RULE.every}
+    said, wait = told(studio, **found), costly(**found)
+    assert "reaches the $1.00 you allow" in wait, "the gate's own sentence, which a refused call gets too"
+    assert (said["state"], said["kind"]) == ("held", "error")
+    assert said["said"] == f"Alpha could not be verified again, so its calls are held back. {wait} Open {PAGE} to see why."
+    assert said["stamp"] != told(studio, **{**found, "since": 1})["stamp"], "which is news"
+    assert told(studio, **{**found, "since": 1})["said"] == "Alpha passes. These answers look like My model X.", "no verification is due yet"
+    through = told(studio, outcome="differs", at=2000.0, allowed=True, since=RULE.every)  # let through until a verification that may not start
+    assert (through["state"], through["said"]) == ("held", f"Alpha did not pass, so its calls are held back. {wait} Open {PAGE} to see why.")
+    assert told(studio, outcome="differs", at=2000.0, allowed=True, since=1)["state"] == "allowed"
+
+
+@pytest.mark.parametrize("found, why", [
+    ({"outcome": "match", "report": "gone", "at": 2000.0, "since": RULE.every}, "Alpha could not be verified again"),
+    ({"outcome": "differs", "at": 2000.0, "allowed": True, "since": RULE.every}, "Alpha did not pass"),
+    ({}, "Alpha could not be verified"),
+    ({"outcome": "unclear", "at": 2000.0, "trouble": "The router refused the key.", "troubles": 2}, "Alpha could not be verified"),
+])
+def test_the_notice_and_the_refusal_of_a_call_say_the_same(studio, costly, found, why):
+    said, wait = told(studio, **found), costly(**found)
+    refused = studio.post("/v1/chat/completions", json={"model": MODEL, "messages": [{"role": "user", "content": "Hello"}]},
+                          headers={"authorization": "Bearer sk-or-v1-made-up"})
+    assert refused.status_code == 422, "the gate held the call back, so nobody was asked or paid"
+    heard = refused.json()["error"]["message"]
+    more = "".join(f" {one}" for one in (found.get("trouble"), wait) if one)
+    assert wait and heard.startswith(f"{why}: this call was not sent and nothing was paid for it.{more} Open the Live calls page")
+    assert said["state"] == "held" and said["said"] == f"{why}, so its calls are held back.{more} Open {PAGE} to see why."
+
+
+def test_a_host_nobody_asked_yet_is_held_back_while_no_verification_may_start(studio, costly):
+    said, wait = told(studio), costly()
+    assert (said["state"], said["kind"]) == ("held", "error")
+    assert said["said"] == f"Alpha could not be verified, so its calls are held back. {wait} Open {PAGE} to see why."
+
+
+def test_somebody_who_chose_to_be_told_only_keeps_the_calls_while_no_verification_may_start(studio, costly):
+    only_told = Rule(MODEL, "alpha/us", ("text-audit",), 5, False)
+    said = told(studio, only_told, outcome="match", report="gone", at=2000.0, since=RULE.every)
+    assert (said["state"], said["said"]) == ("passed", "Alpha passes.")
+    assert told(studio, only_told)["said"] == "Alpha is asked with the first call. Calls go on in the meantime."
+
+
+def test_a_host_that_did_not_pass_is_told_the_same_whatever_verifying_cost(studio, costly):
+    said = told(studio, outcome="differs", report=report(studio, "differs"), at=2000.0, since=RULE.every)
+    assert said["said"] == f"Alpha did not pass, so its calls are held back. Open {PAGE} to see why."
 
 
 

@@ -34,34 +34,44 @@ def told(gate: Gate, library: Library, page: str) -> dict:
     rule = gate.rule
     if rule is None:
         return {"state": "off", "kind": "info", "stamp": "off", "said": f"No host is guarded, so every call passes through. Open {page} to choose one."}
-    standing, listing = gate.standing, gate.listing(rule)
+    standing, listing, asked = gate.standing, gate.listing(rule), gate.verifying is not None
     host = words.shown(listing.host if listing else rule.tag)
-    state, kind, said = _now(rule, standing, gate.verifying is not None, host, page, library)
+    state, kind, said = _now(rule, standing, asked, "" if asked else _wait(gate, rule, standing), host, page, library)
     # a call that went through changes the count and is no news, so the count is no part of the stamp
     return {"state": state, "kind": kind, "stamp": "|".join((rule.model, rule.tag, state, standing.report, str(standing.at or ""))), "said": said}
 
 
-def _now(rule: Rule, standing: Standing, asked: bool, host: str, page: str, library: Library) -> tuple[str, str, str]:
+def _wait(gate: Gate, rule: Rule, standing: Standing) -> str:
+    """The gate's own sentence on when the host can be asked again, where the next call would have it asked and it may not be
+    yet. A host that could not be verified waits a while, and so does every host once verifying cost what the rule allows."""
+    passes = standing.allowed or standing.outcome == MATCH
+    due = standing.since >= rule.every if passes else not standing.outcome or bool(standing.trouble)
+    return gate.not_before(rule, standing) if due else ""
+
+
+def _now(rule: Rule, standing: Standing, asked: bool, wait: str, host: str, page: str, library: Library) -> tuple[str, str, str]:
     """The state, the kind of notice and the sentence. They follow what the gate does with the next call."""
-    failed = bool(standing.outcome) and standing.outcome != MATCH and not standing.allowed
-    why = f"{host} did not pass" if standing.outcome == DIFFERS else f"{host} could not be verified"
+    passes = standing.allowed or standing.outcome == MATCH
+    failed = bool(standing.outcome) and not passes
+    why = f"{host} did not pass" if standing.outcome == DIFFERS else f"{host} could not be verified{' again' if passes and wait else ''}"
     if asked:
         waits = rule.hold and (not standing.outcome or standing.trouble) and not standing.allowed
         again = " again" if standing.outcome else ""
         return "verifying", "info", (f"{host} is being asked. A call that comes now waits for the result." if waits else
                                      f"{host} is being asked again. Its calls stay held back until it passes." if failed and rule.hold else
                                      f"{host} is being asked{again}. Calls go on in the meantime.")
-    if standing.allowed:
-        return "allowed", "warning", f"You let {host} through until its next verification."
-    if not standing.outcome:
-        return "none", "info", (f"{host} is asked before it is paid. The first call waits for the result." if rule.hold else
-                                f"{host} is asked with the first call. Calls go on in the meantime.")
-    if standing.outcome == MATCH:
-        return "passed", "success", f"{host} passes.{_seen(library, standing.report)}"
-    if not rule.hold:
-        return "told", "warning", f"{why}. Its calls still go through, since you chose to be told only."
-    trouble = f" {words.shown(standing.trouble)}" if standing.trouble else ""
-    return "held", "error", f"{why}, so its calls are held back.{trouble} Open {page} to see why."
+    if not (wait and rule.hold):  # with a wait, nothing says any more that the host passes, and nobody is asked with the next call
+        if standing.allowed:
+            return "allowed", "warning", f"You let {host} through until its next verification."
+        if not standing.outcome:
+            return "none", "info", (f"{host} is asked before it is paid. The first call waits for the result." if rule.hold else
+                                    f"{host} is asked with the first call. Calls go on in the meantime.")
+        if standing.outcome == MATCH:
+            return "passed", "success", f"{host} passes.{_seen(library, standing.report)}"
+        if not rule.hold:
+            return "told", "warning", f"{why}. Its calls still go through, since you chose to be told only."
+    more = "".join(f" {words.shown(one)}" for one in (standing.trouble, wait) if one)
+    return "held", "error", f"{why}, so its calls are held back.{more} Open {page} to see why."
 
 
 def _seen(library: Library, report_id: str) -> str:
