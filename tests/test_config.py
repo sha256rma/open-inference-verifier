@@ -95,12 +95,31 @@ def test_a_source_of_proofs_needs_a_folder_and_a_verifier(tmp_path):
         load_config(write(tmp_path, "[[source]]\nname = \"proved\"\nadapter = \"proofs\"\nruns = \"/data/proofs\"\n"))
 
 
-def test_a_source_of_proofs_can_name_the_weights_its_owner_trusts(tmp_path):
-    proved = "[[source]]\nname = \"proved\"\nadapter = \"proofs\"\nruns = \"/data/proofs\"\nverifier = \"/bin/verify\"\n"
-    assert load_config(write(tmp_path, proved)).sources[0].fingerprint == ""
-    assert load_config(write(tmp_path, proved + "fingerprint = \"47F8dd\"\n")).sources[0].fingerprint == "47F8dd"
-    with pytest.raises(ConfigError, match="fingerprint"):
-        load_config(write(tmp_path, proved + "fingerprint = 47\n"))
+PROVED = "[[source]]\nname = \"proved\"\nadapter = \"proofs\"\nruns = \"/data/proofs\"\nverifier = \"/bin/verify\"\n"
+
+
+def test_a_source_of_proofs_can_name_what_its_owner_trusts(tmp_path):
+    """The names in the table are the verifier's, so the config takes any, as long as each value is text."""
+    assert load_config(write(tmp_path, PROVED)).sources[0].trusted == {}
+    source, = load_config(write(tmp_path, PROVED + "[source.trusted]\nweights = \"47F8dd\"\nvouched = \"Example Lab\"\n")).sources
+    assert source.trusted == {"weights": "47F8dd", "vouched": "Example Lab"}
+    for wrong in ("trusted = \"47f8dd\"\n", "[source.trusted]\nweights = 47\n"):
+        with pytest.raises(ConfigError, match="trusted must be a table of text"):
+            load_config(write(tmp_path, PROVED + wrong))
+
+
+def test_toys_are_allowed_only_where_the_config_says_so(tmp_path):
+    assert load_config(write(tmp_path, PROVED)).sources[0].toys is False
+    assert load_config(write(tmp_path, PROVED + "toys = true\n")).sources[0].toys is True
+    assert load_config(write(tmp_path, PROVED + "toys = false\n")).sources[0].toys is False
+    for wrong in ("toys = \"yes\"\n", "toys = 1\n"):
+        with pytest.raises(ConfigError, match="toys must be true or false"):
+            load_config(write(tmp_path, PROVED + wrong))
+
+
+def test_the_setting_that_named_one_fingerprint_is_gone(tmp_path):
+    with pytest.raises(ConfigError, match="'fingerprint' is not a setting"):
+        load_config(write(tmp_path, PROVED + "fingerprint = \"47f8dd\"\n"))
 
 
 def test_a_source_of_run_files_has_no_database(tmp_path):

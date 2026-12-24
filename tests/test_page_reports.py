@@ -221,13 +221,28 @@ def test_an_asking_that_broke_off_is_told(bare):
     assert "Asked 40 questions for $0.0123 The run stopped with 12 of 160 answers." in broken
 
 
-def test_a_report_on_a_proof_needs_no_reference(bare):
+def test_a_report_on_a_proof_reads_in_a_proofs_own_words(bare):
     proof = {"name": "Proof", "method": "proof", "outcome": "match", "value": None, "mark": None, "why": "The proof holds.", "mechanism": "proof"}
     made = keep(bare, session=dict(REPORT["session"], kind="proof"), reference=[], mechanisms=[proof])
     text = page(bare, f"/reports/{made}")
-    assert table(text) == [["Proof", "A proof fits the question, the answer and the model it was made for.", "The proof holds.", "Matches"]]
-    assert "A proof needs no reference." in words(part(text, "What it was held against"))
-    assert lines(rows(page(bare, "/reports"))[made]) == ["Proof Matches The proof holds."]
+    assert table(text) == [["Proof", "A proof holds against the fingerprints you trust, and its verifier names nothing weak.", "The proof holds.", "Holds"]]
+    assert "A proof needs the fingerprints of what you trust in place of a reference" in words(part(text, "What it was held against"))
+    assert "The proof held, and this report does not say what it was held against." in words(text), "an older report holds no more than that"
+    assert lines(rows(page(bare, "/reports"))[made]) == ["Proof Holds The proof holds."]
+    assert "Alpha model-x Holds" in line(rows(page(bare, "/reports"))[made])
+
+
+@pytest.mark.parametrize("detail", [
+    {"lacks": "host", "weak": 7, "lines": ["a"], "trusted": "x", "pins": []}, {"lacks": [TAG, 7, None], "weak": [TAG, {}], "lines": {TAG: TAG, "model": 7}, "trusted": {TAG: 7}, "pins": TAG},
+    {"lacks": [], "weak": ["a limit nobody knows"], "lines": {"model": "47f8dd"}, "trusted": {"weights": "47f8dd"}, "pins": "buyer"}])
+def test_an_odd_detail_of_a_proof_breaks_no_page(bare, detail):
+    proof = {"name": "Proof", "method": "proof", "outcome": "unclear", "value": None, "mark": None, "why": "The proof holds.", "mechanism": "proof", "detail": detail}
+    made = keep(bare, outcome="unclear", session=dict(REPORT["session"], kind="proof"), reference=[], mechanisms=[proof])
+    for path in ("/reports", f"/reports/{made}"):
+        text = page(bare, path)
+        assert "<script>alert" not in text and "Can\u2019t tell" in words(text), path
+    if detail["lacks"] == []:
+        assert "The proof holds, but its verifier names a limit that keeps it from counting, which is a limit nobody knows." in words(page(bare, f"/reports/{made}"))
 
 
 def test_a_report_on_live_calls(bare):

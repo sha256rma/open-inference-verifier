@@ -30,7 +30,7 @@ work.
 |---|---|---|
 | Attest | Verification mechanisms | You build a reference for a model from a host you trust. Its card shows a fingerprint of the answers and one hash over the weight files the model's maker published. |
 | Audit | Sessions | You open a past session, pick the mechanisms and press Verify inference. The answers are compared with the reference while you watch. |
-| Prove | Sessions | When a host sent a proof with its answer, the proof is verified on your machine and no reference is needed. It counts for a model only when it is about the weights you named as that model's. |
+| Prove | Sessions | When a host sent a proof with its answer, the proof is verified on your machine. In place of a reference it needs the fingerprints of what you trust, from the model's maker or from somebody else you trust. |
 | Pay | Live calls | OpenCode's calls to a host go out only while that host passes. A call that is held back is never sent, so nothing is paid for it. |
 | Attack | Attack | You swap some answers for another model's and see if a mechanism is too strict or too loose. |
 | Report | Reports | Every verification leaves a report you can open, download and print. |
@@ -93,7 +93,7 @@ question.
 | Token count | how many tokens the host counted in each question |
 | First-token probabilities | how likely the host's model found each first word |
 | Text audit | the host's answers with the real model's answers, as distributions |
-| Proof | nothing, since it verifies the proof a host sent along |
+| Proof | nothing, since it verifies the proof a host sent along against the fingerprints you trust |
 
 The first three need a reference, a set of answers known to come from the real model. You
 choose who gives you references, one trusted source at a time. It can be a reference service,
@@ -165,9 +165,11 @@ from.
   weights. A mark that is too strict for you can be moved on the Attack page.
 - Honest hosts are flagged now and then, more often when few answers were compared. Verify
   again before you act on one result.
-- A proof shows that weights with a certain fingerprint gave the answer. You have to know from
-  somebody other than the host that this fingerprint is the model's, and name it in the config.
-  Without it a proof that holds gets the result Can't tell.
+- A proof reads Holds, Does not hold or Can't tell. One that holds shows that the answer fits
+  what the proof commits to, within the limits its verifier names. It counts for a model only
+  when it holds against fingerprints you got from somebody other than the host and named in
+  the config. It speaks for this one answer and says nothing about other answers of the same
+  host.
 
 ## Commands
 
@@ -332,8 +334,9 @@ twice.
 - A reference service. `oiv fetch` and the studio read from one, and none is part of this
   repository.
 - Proofs for real traffic. No host the program knows of sends proofs yet, so the `proofs`
-  adapter reads answers that lie in a folder, and the program for FlashProve 2 is enough for
-  that system's own example alone ([spec/proofs.md](spec/proofs.md)).
+  adapter reads answers that lie in a folder. The program for FlashProve 2 judges one answer
+  where that system judges a group, and it does not yet tie the proved token numbers to a
+  text you sent ([spec/proofs.md](spec/proofs.md)).
 - Live calls to more than one guarded host at a time.
 - Reports signed by whoever made them. A report carries a hash that shows when its file was
   changed, and that is no signature.

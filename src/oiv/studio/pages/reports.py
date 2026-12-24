@@ -43,6 +43,19 @@ def _dict(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _texts(value) -> list[str]:
+    """The texts of a stored list, each with its secrets masked."""
+    return [text for one in (value if isinstance(value, list) else []) if (text := _text(one))]
+
+
+def _proof(detail: dict) -> dict:
+    """What a report says of a proof and of what it was held against."""
+    lines = [(_text(name).capitalize(), _text(line)) for name, line in _dict(detail.get("lines")).items()]
+    return {**{name: _text(detail.get(name)) for name in ("made_with", "model", "note")}, "lines": [line for line in lines if all(line)],
+            "pins": detail.get("pins") if detail.get("pins") in (proofs.BUYER, proofs.HOST) else "",
+            "trusted": words.several(_texts(list(_dict(detail.get("trusted")))))}
+
+
 def _dicts(value) -> list[dict]:
     """The entries of a list. One entry may also stand there without a list around it."""
     return [entry for entry in (value if isinstance(value, list) else [value]) if isinstance(entry, dict) and entry]
@@ -60,14 +73,15 @@ def _part(stored: dict) -> dict:
     pairs = {name: pair for name, pair in _dict(detail.get("examples")).items() if isinstance(pair, list) and len(pair) == 2 and None not in map(_count, pair)}
     return {"name": _text(stored.get("name"), "Not named"), "method": method, "value": value, "mark": mark, "why": _text(stored.get("why"), SILENT),
             "outcome": outcome if isinstance(outcome, str) and outcome in words.OUTCOMES else "unclear",
-            "detail": {"compared": compared or 0, "examples": pairs}, "reference": _text(stored.get("reference")),
-            "proof": {name: _text(detail.get(name)) for name in ("made_with", "model", "note")} if method == PROOF else None}
+            "detail": {"compared": compared or 0, "examples": pairs, "lacks": _texts(detail["lacks"]) if isinstance(detail.get("lacks"), list) else None,
+                       "weak": _texts(detail.get("weak"))},
+            "reference": _text(stored.get("reference")), "proof": _proof(detail) if method == PROOF else None}
 
 
 def _beside(part: dict) -> tuple[str, str]:
     """What the real model does and what this host did, as the two sides of one line."""
     if part["proof"]:
-        return "A proof fits the question, the answer and the model it was made for.", part["why"]
+        return "A proof holds against the fingerprints you trust, and its verifier names nothing weak.", part["why"]
     if words.gauge(part) is None:
         return "" if part["outcome"] in ("match", "differs") else "Not compared", part["why"]
     if part["method"] == "token-count":

@@ -20,10 +20,10 @@
     {% for r in reports %}
       <li class="report" data-key="{{ r.id }}">
         <details class="opens">
-          <summary class="report-line">{{ ui.icon("right", 18) }}<span class="report-host">{{ r.host }}</span><span>{{ r.short }}</span><span class="report-result">{{ ui.outcome(r.outcome) }}{% if r.changed %}<span class="pill bad">Changed</span>{% endif %}</span><span class="report-when">{{ r.at }}</span></summary>
+          <summary class="report-line">{{ ui.icon("right", 18) }}<span class="report-host">{{ r.host }}</span><span>{{ r.short }}</span><span class="report-result">{{ ui.outcome(r.outcome, proof=r.proofs) }}{% if r.changed %}<span class="pill bad">Changed</span>{% endif %}</span><span class="report-when">{{ r.at }}</span></summary>
           <ul class="founds">
           {% for part in r.parts %}
-            <li class="found report-line"><span class="found-name">{{ part.name }}</span>{{ ui.outcome(part.outcome) }}<p>{{ part.said }}</p>{{ ui.track(part.gauge, part.outcome) }}</li>
+            <li class="found report-line"><span class="found-name">{{ part.name }}</span>{{ ui.outcome(part.outcome, proof=part.proof) }}<p>{{ part.said }}</p>{{ ui.track(part.gauge, part.outcome) }}</li>
           {% else %}
             <li class="soft">This report names no mechanism.</li>
           {% endfor %}

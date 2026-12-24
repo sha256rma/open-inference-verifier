@@ -47,9 +47,9 @@
 <label class="choice{% if disabled %} off-limits{% endif %}"><input type="{{ type }}" name="{{ name }}" value="{{ value }}"{% if checked %} checked{% endif %}{% if disabled %} disabled{% endif %}><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ title }}{% if recommended %} <span class="tag">Recommended</span>{% endif %}</span>{% if text %}<span class="choice-text">{{ text }}</span>{% endif %}</span></label>
 {% endmacro %}
 
-{# The outcome of a verification as a small mark with its word. #}
-{% macro outcome(kind, big=false) %}
-<span class="outcome{% if big %} big{% endif %}" data-outcome="{{ kind }}">{{ icon({"match": "check", "differs": "cross"}.get(kind, "question"), 22 if big else 14) }}<span>{{ words.OUTCOMES.get(kind, kind) }}</span></span>
+{# The outcome of a verification as a small mark with its word. A proof has words of its own. #}
+{% macro outcome(kind, big=false, proof=false) %}
+<span class="outcome{% if big %} big{% endif %}" data-outcome="{{ kind }}">{{ icon({"match": "check", "differs": "cross"}.get(kind, "question"), 22 if big else 14) }}<span>{{ (words.PROOF_OUTCOMES if proof else words.OUTCOMES).get(kind, kind) }}</span></span>
 {% endmacro %}
 
 {# What a note found. It is no outcome, so it wears no mark of one. #}
