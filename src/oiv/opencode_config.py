@@ -6,25 +6,39 @@ studio's address in a file beside it. The plugin has OpenCode send its calls to 
 through the studio. Nothing is written into the person's own config, so a config with
 comments is no problem, and disconnecting is deleting that one folder.
 
+Connecting also makes a secret and keeps it on both sides, in the file beside the plugin and
+among the studio's keys. The plugin sends a number it made up, and the studio answers with a
+code that only the secret gives. So another program that takes the studio's port while the
+studio is off is not taken for it, and gets no call and no key. The secret itself is never
+sent, shown or logged.
+
 An older version wrote the address into `opencode.json`. Such an address is still found and
 taken out, and what stood there before comes back.
 """
 from __future__ import annotations
 
 import errno
+import hashlib
+import hmac
 import json
 import os
+import re
+import secrets
 import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from oiv import shipped
+from oiv.home import Home
 
 NAME = "oiv"  # the plugin's folder under OpenCode's plugins
 PARTS = ("tui.js", "server.js")  # the one that changes where calls go comes last
-KEPT = "oiv.json"  # the studio's address, beside them
+KEPT = "oiv.json"  # the studio's address and the secret, beside them
 NOTE = "Written by Open Inference Verifier. Run oiv disconnect opencode to take this folder away."
+SECRET = "opencode-plugin"  # the name of the studio's copy of the secret, among its keys
+_SECRET, _NONCE = re.compile(r"[0-9a-f]{64}"), re.compile(r"[0-9a-f]{32,128}")
 NAMES = ("opencode.jsonc", "opencode.json")  # the first one wins where both are there
 NEW, OLD = ("providers", "openrouter", "settings"), ("provider", "openrouter", "options")  # two ways to write the same setting
 KEY = "baseURL"
@@ -57,13 +71,44 @@ def source() -> Path:
 
 
 # the plugin -------------------------------------------------------------------------------
-def _installed() -> str | None:
-    """The address the plugin in OpenCode's folder holds, or None when this program has no plugin there."""
+_studio: Callable[[], Home] | None = None  # gives the data folder of the studio in this process
+
+
+def in_studio(home_of: Callable[[], Home]) -> None:
+    """A studio says where its data folder is, so that a press of its Connect button finds where to keep the secret."""
+    global _studio
+    _studio = home_of
+
+
+def _kept() -> dict:
+    """What the file beside the plugin holds, or nothing when this program has no plugin there."""
     try:
         kept = json.loads((plugin() / KEPT).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
+        return {}
+    return kept if isinstance(kept, dict) else {}
+
+
+def _installed() -> str | None:
+    """The address the plugin in OpenCode's folder holds, or None when this program has no plugin there."""
+    kept = _kept()
+    return str(kept.get("address") or "") if kept and (plugin() / PARTS[-1]).is_file() else None
+
+
+def _shared(home: Home) -> str | None:
+    """The secret, where the plugin and this studio hold the same one."""
+    secret = _kept().get("secret")
+    return secret if isinstance(secret, str) and _SECRET.fullmatch(secret) and home.key(SECRET) == secret else None
+
+
+def proof(home: Home, nonce: str | None, port: int) -> str | None:
+    """What the studio answers to a number the plugin made up. Only the secret gives it, and it holds for this port alone, so
+    that a studio on another port cannot be asked in this one's place. None where no plugin was connected from this data
+    folder, and for what is no such number."""
+    secret = home.key(SECRET)
+    if not secret or not _SECRET.fullmatch(secret) or not isinstance(nonce, str) or not _NONCE.fullmatch(nonce):
         return None
-    return str(kept.get("address") or "") if isinstance(kept, dict) and (plugin() / PARTS[-1]).is_file() else None
+    return hmac.new(bytes.fromhex(secret), f"{nonce}:{port}".encode("ascii"), hashlib.sha256).hexdigest()
 
 
 def _put(path: Path, text: str) -> None:
@@ -80,23 +125,33 @@ def _put(path: Path, text: str) -> None:
         raise
 
 
-def connect(address: str) -> None:
-    """Has OpenCode send its calls to `address`, by a plugin in its config folder. A second call changes nothing."""
+def connect(address: str, home: Home | None = None) -> None:
+    """Has OpenCode send its calls to `address`, by a plugin in its config folder, and gives the plugin and the studio one
+    secret to know each other by. `home` is the studio's data folder. A second call changes nothing."""
+    home = home or (_studio() if _studio else None)
+    if home is None:
+        raise OSError(errno.ENOENT, "the studio's data folder is not known, so its side of the secret has no place")
     target = plugin()
     if target.exists() and not (target / KEPT).is_file():
         raise OSError(errno.EEXIST, f"{target} is there already and was not made by this program")
     parts = {name: (source() / name).read_text(encoding="utf-8") for name in PARTS}
-    target.mkdir(parents=True, exist_ok=True)
-    _put(target / KEPT, json.dumps({"address": address, "note": NOTE}, indent=2) + "\n")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.mkdir(mode=0o700, exist_ok=True)  # for its owner alone from the start, since the secret is kept in it
+    secret = _shared(home)
+    if secret is None:  # the studio's side comes first, so a plugin never holds a secret that no studio answers to for long
+        secret = secrets.token_hex(32)
+        home.save_key(SECRET, secret)
+    _put(target / KEPT, json.dumps({"address": address, "secret": secret, "note": NOTE}, indent=2) + "\n")
     for name, text in parts.items():
         _put(target / name, text)
 
 
-def refresh(address: str) -> None:
-    """Brings the plugin up to date where OpenCode is connected to this studio, since a newer version of this program may bring a newer one."""
+def refresh(address: str, home: Home) -> None:
+    """Brings the plugin and the secret up to date where OpenCode is connected to this studio. A newer version of this
+    program may bring a newer plugin, and a data folder that was moved has lost its side of the secret."""
     try:
         if state(address).kind == "here":
-            connect(address)
+            connect(address, home)
     except OSError:
         pass  # the copy that is there goes on working
 
@@ -125,6 +180,7 @@ def state(address: str) -> State:
 def put_back(home, address: str) -> bool:
     """Has OpenCode call the router directly again, or whatever it called before it was connected. False when it was not connected."""
     taken = _take_out()
+    home.forget_key(SECRET)
     kept = home.settings().get("opencode")
     kept = kept if isinstance(kept, dict) else {}
     then = kept.get("address")  # the studio may have had another port when an older version connected OpenCode

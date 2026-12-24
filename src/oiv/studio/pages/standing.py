@@ -1,16 +1,23 @@
 """What a program on this machine is told about the guarded host. It is no page, and a program reads it.
 
 The plugin for OpenCode asks this address before it lets a call go, and while a call is on its
-way. The answer says that this studio is there, how the guarded host stands in one sentence,
-and gives a stamp that changes when there is something new to tell. It holds no prompt, no
-answer and no key.
+way. The answer says how the guarded host stands in one sentence, and gives a stamp that
+changes when there is something new to tell. It holds no prompt, no answer and no key.
+
+Another program could take the studio's port while the studio is off and answer in its place.
+So the plugin sends a number it made up, and a studio that connected OpenCode answers with a
+proof that only their shared secret gives (`opencode_config.proof`). The plugin lets no call
+go without it.
 """
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from oiv import opencode_config
+from oiv.config import ConfigError, load_config
 from oiv.gate import Gate, Rule, Standing
+from oiv.home import Home
 from oiv.library import Library
 from oiv.reports import Reports
 from oiv.studio import words
@@ -67,8 +74,27 @@ def _seen(library: Library, report_id: str) -> str:
 
 
 def add(app: FastAPI, studio: Studio) -> None:
+    opencode_config.in_studio(lambda: studio.home)  # a press of Connect OpenCode keeps this studio's side of the secret there
+
+    def home() -> Home | None:
+        """The data folder, which is known from the config while the studio still reads its files."""
+        if studio.library is not None:
+            return studio.library.home
+        try:
+            return Home(load_config(studio.config_path).data)
+        except (ConfigError, OSError):
+            return None
+
+    def proved(request: Request, nonce: str) -> dict:
+        """The proof for a number the plugin made up, for the port this studio really listens on. A request can name any port."""
+        kept, listens = home(), request.scope.get("server")
+        port = listens[1] if listens else None
+        proof = opencode_config.proof(kept, nonce, port) if kept is not None and isinstance(port, int) else None
+        return {"proof": proof} if proof else {}
+
     @app.get(ADDRESS)
-    def standing(request: Request) -> JSONResponse:
+    def standing(request: Request, nonce: str = "") -> JSONResponse:
         page = f"{request.base_url}live"
         library = studio.library
-        return JSONResponse({"oiv": MARK, "page": page, **(told(request.app.state.gate, library, page) if library is not None else STARTING)})
+        found = told(request.app.state.gate, library, page) if library is not None else STARTING
+        return JSONResponse({"oiv": MARK, "page": page, **found, **proved(request, nonce)})

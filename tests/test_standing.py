@@ -1,4 +1,7 @@
-"""What a program on this machine is told about the guarded host. The plugin for OpenCode asks this before each call."""
+"""What a program on this machine is told about the guarded host, and how the studio proves that it is the one that answers.
+The plugin for OpenCode asks this before each call."""
+import hashlib
+import hmac
 import json
 import threading
 import time
@@ -8,8 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import build_audit_world
-from oiv import hosts
+from oiv import hosts, opencode_config
 from oiv.gate import KIND, SESSION, Rule, Standing
+from oiv.home import Home
 from oiv.reports import FORMAT, Reports
 from oiv.studio.app import create_app
 from studio_kit import start
@@ -17,6 +21,8 @@ from studio_kit import start
 MODEL = "vendor/model-x"
 RULE = Rule(MODEL, "alpha/us", ("text-audit",), 5, True)
 PAGE = "http://testserver/live"
+HERE = "http://127.0.0.1:80/v1"  # this studio as a press of its button names it, where the test client gives it no port of its own
+NONCE = "5f" * 32
 ALPHA = {"tag": "alpha/us", "provider_name": "Alpha", "pricing": {"prompt": "0.000002", "completion": "0.000006"}, "status": 0}
 
 
@@ -139,3 +145,86 @@ def test_it_holds_no_key_and_nothing_of_a_call(studio):
     said = json.dumps(told(studio, outcome="unclear", at=2000.0, trouble="The key sk-or-v1-made-up-0123456789 was refused."))
     assert "made-up-0123456789" not in said
 
+
+
+# the studio proves that it is the one that answers ------------------------------------------
+@pytest.fixture
+def person(tmp_path, monkeypatch):
+    """A home of its own for OpenCode's config, so that each of these tests starts with an OpenCode that knows nothing."""
+    monkeypatch.setenv("HOME", str(tmp_path / "person"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    return tmp_path / "person" / ".config" / "opencode" / "plugins" / "oiv"
+
+
+def expected(secret: str, nonce: str = NONCE, port: int = 80) -> str:
+    return hmac.new(bytes.fromhex(secret), f"{nonce}:{port}".encode(), hashlib.sha256).hexdigest()
+
+
+def home_of(client) -> Home:
+    return client.app.state.studio.library.home
+
+
+def test_a_studio_that_connected_opencode_answers_a_nonce_with_its_proof(studio, person):
+    opencode_config.connect(HERE, home_of(studio))
+    secret = json.loads((person / "oiv.json").read_text())["secret"]
+    try:
+        answer = studio.get(f"/live/standing?nonce={NONCE}")
+        assert answer.json()["proof"] == expected(secret) and answer.json()["oiv"] == 1
+        assert secret not in answer.text and secret not in str(answer.headers), "the secret itself is never sent"
+        assert studio.get(f"/live/standing?nonce={'6a' * 32}").json()["proof"] == expected(secret, "6a" * 32) != expected(secret)
+    finally:
+        opencode_config.put_back(home_of(studio), HERE)
+    assert "proof" not in studio.get(f"/live/standing?nonce={NONCE}").json(), "disconnecting took the secret away"
+
+
+def test_a_studio_that_never_connected_opencode_answers_without_a_proof(studio, person):
+    said = studio.get(f"/live/standing?nonce={NONCE}").json()
+    assert said["oiv"] == 1 and "proof" not in said
+
+
+@pytest.mark.parametrize("nonce", ["", "5f" * 8, "zz" * 32, "5F" * 32, "5f" * 31 + "%3A8", "5f" * 80])
+def test_what_is_no_nonce_gets_the_answer_without_a_proof(studio, person, nonce):
+    opencode_config.connect(HERE, home_of(studio))
+    try:
+        answer = studio.get(f"/live/standing?nonce={nonce}" if nonce else "/live/standing")
+        assert answer.status_code == 200 and answer.json()["oiv"] == 1 and "proof" not in answer.json()
+    finally:
+        opencode_config.put_back(home_of(studio), HERE)
+
+
+def test_the_proof_holds_for_the_port_the_studio_listens_on_whatever_the_request_names(studio, person):
+    opencode_config.connect(HERE, home_of(studio))
+    secret = json.loads((person / "oiv.json").read_text())["secret"]
+    try:
+        answer = studio.get(f"/live/standing?nonce={NONCE}", headers={"host": "testserver:9999"}).json()
+        assert answer["page"] == "http://testserver:9999/live", "the page is named as the program reached it"
+        assert answer["proof"] == expected(secret, port=80) != expected(secret, port=9999), "and the proof is for the port it really listens on"
+    finally:
+        opencode_config.put_back(home_of(studio), HERE)
+
+
+def test_a_studio_that_still_reads_its_files_proves_itself_all_the_same(tmp_path, person):
+    root = build_audit_world(tmp_path / "world")
+    reading = TestClient(create_app(root / "config.toml", background=None, allowed_hosts=["testserver"]))
+    kept = Home(root / "data")
+    opencode_config.connect(HERE, kept)
+    said = reading.get(f"/live/standing?nonce={NONCE}").json()
+    assert said["state"] == "starting" and said["proof"] == expected(kept.key("opencode-plugin"))
+
+
+def test_a_press_of_the_button_makes_the_secret_on_both_sides_and_a_second_one_takes_it_away(studio, person):
+    opencode_config.in_studio(lambda: home_of(studio))
+    assert studio.post("/live/connect", follow_redirects=False).status_code == 303
+    kept = json.loads((person / "oiv.json").read_text())
+    assert kept["address"] == HERE and kept["secret"] == home_of(studio).key("opencode-plugin")
+    assert studio.get(f"/live/standing?nonce={NONCE}").json()["proof"] == expected(kept["secret"])
+    assert kept["secret"] not in studio.get("/live").text + json.dumps(home_of(studio).settings())
+    assert studio.post("/live/disconnect", follow_redirects=False).status_code == 303
+    assert not person.exists() and home_of(studio).key("opencode-plugin") is None
+
+
+def test_a_studio_tells_the_code_that_connects_opencode_where_its_data_folder_is(tmp_path, person, monkeypatch):
+    monkeypatch.setattr(opencode_config, "_studio", None)
+    client = start(build_audit_world(tmp_path / "world"))
+    opencode_config.connect(HERE)
+    assert home_of(client).key("opencode-plugin") == json.loads((person / "oiv.json").read_text())["secret"]
