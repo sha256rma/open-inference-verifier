@@ -213,7 +213,7 @@ class Draft:
     def choices(self) -> list[tuple[str, str]]:
         """What was chosen so far, for the box beside the steps."""
         found = [("Name", self.get("name")), ("Model", words.short_model(self.get("model")) if self.get("model") else ""),
-                 ("Compares", ", ".join(STANDARD[m][0] for m in self.get("methods", [])))]
+                 ("Methods", ", ".join(STANDARD[m][0] for m in self.get("methods", [])))]
         if self.giver in GIVERS and not self.lacks(2):
             found.append(("Real answers", next(h.label for h in self.references() if h.id == self.get("reference")) if self.giver == "reference" else self.label))
         if self.asks and self.get("questions") and self.get("size") in SIZES:
@@ -259,7 +259,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             "maker": "Asked at its own address, with a key you have there.",
             "server": "Such as the official weights on a GPU of yours, or on this computer.",
             "session": "Its answers are there already, so it costs nothing.",
-            "reference": "Uses its answers under your own name and with your own marks.",
+            "reference": "Uses its answers under your own name, with a line of your own.",
         }
         return {
             "givers": [{"id": g, "name": name, "text": texts[g], "on": g == draft.giver} for g, name in GIVERS.items()], "giver": draft.giver,

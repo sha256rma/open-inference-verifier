@@ -422,7 +422,7 @@ def test_the_spec_shows_an_altered_run_and_names_every_kind_of_change_the_progra
     assert change(Run(Path(name).stem, []))[0] == "smaller-model" and all(json.loads(row)["q"] for row in shown(name).splitlines())
     for kind in ("smaller-model", "4-bit", "8-bit", "fine-tune", "hidden-prompt", "reasoning-on"):
         assert f"`{kind}`" in said, kind
-    assert "two hyphens" in said and "No mechanism reads" in said
+    assert "two hyphens" in said and "No mechanism reads the other kinds, so they change no result" in said
 
 
 def test_the_spec_says_a_service_does_not_hand_out_the_optional_parts_as_the_fetch_command_has_it():

@@ -1,10 +1,10 @@
 {% import "parts.html" as ui with context %}
 <!doctype html>
-<html lang="en" data-theme="{{ frame.theme }}">
+<html lang="en"{% if frame.theme %} data-theme="{{ frame.theme }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="{{ frame.theme }}">
+<meta name="color-scheme" content="{{ frame.theme or "light dark" }}">
 <title>{{ frame.title }}, Open Inference Verifier</title>
 <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/studio.css?v={{ version }}">
@@ -15,8 +15,8 @@
 <a class="skip" href="#main">Skip to the page</a>
 <header class="top">
   <button class="icon-button" type="button" data-fold="side" aria-controls="side" aria-expanded="{{ 'false' if 'side' in frame.folded else 'true' }}" aria-label="Fold or open the sidebar">{{ ui.icon("menu") }}</button>
-  <a class="brand" href="/"><img src="/static/mark.svg" width="26" height="26" alt=""><span>Open Inference Verifier</span></a>
-  <button class="icon-button theme" type="button" data-theme-button aria-label="Switch between dark and light">{{ ui.icon("sun" if frame.theme == "dark" else "moon") }}</button>
+  <a class="brand" href="/">{{ ui.mark() }}<span>Open Inference Verifier</span></a>
+  <button class="icon-button theme" type="button" data-theme-button aria-label="Switch between dark and light">{{ ui.icon("contrast") }}</button>
 </header>
 <div class="body">
   <nav class="side" id="side" aria-label="Pages">

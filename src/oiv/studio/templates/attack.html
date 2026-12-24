@@ -32,7 +32,7 @@
   {% if picks %}
   <div class="picks">
     {% for p in picks %}
-    <a class="pick" href="/attack?report={{ p.id }}" data-key="{{ p.id }}"><span class="pick-top"><strong>{{ p.host }}</strong>{{ ui.outcome(p.outcome) }}</span><span>{{ p.model }}</span><span class="soft small">{{ p.at }}</span></a>
+    <a class="pick" href="/attack?report={{ p.id }}" data-key="{{ p.id }}"><span class="pick-top"><strong>{{ p.host }}</strong>{{ ui.outcome(p.outcome, proof=p.proof) }}</span><span>{{ p.model }}</span><span class="soft small">{{ p.at }}</span></a>
     {% endfor %}
   </div>
   {% else %}

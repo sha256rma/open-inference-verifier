@@ -1621,13 +1621,19 @@ def test_a_reference_folder_that_goes_away_is_told_on_the_page_that_needs_it_unt
 def test_a_reference_folder_that_changes_under_a_running_studio_is_read_again(world):
     client = start(tiny_with_a_folder(world))
     alpha, card = sid(client.app.state.studio.workspace, "audit1", ALPHA), "/mechanisms/references/model-x.maker"
-    assert "Maker's service" in shown(client, card) and "look like Maker's service." in shown(client, press(client, alpha).headers["location"])
+
+    def held_against() -> list[str]:
+        """Whose answers one more press holds the session against, as its report keeps them. Three answers reach no line,
+        so the page itself names nobody."""
+        assert "Can\u2019t tell" in shown(client, press(client, alpha).headers["location"])
+        return [held["label"] for held in client.app.state.studio.reports.last_for(alpha)["reference"]]
+
+    assert "Maker's service" in shown(client, card) and held_against() == ["Maker's service"]
     reference = folder.load(world / "kept")
     reference.label = "A newer copy of the service"
     time.sleep(0.01)
     folder.save(reference, world / "kept")  # what a fetch does: the folder's files are written anew
-    assert "A newer copy of the service" in shown(client, card)
-    assert "look like A newer copy of the service." in shown(client, press(client, alpha).headers["location"])
+    assert "A newer copy of the service" in shown(client, card) and held_against() == ["A newer copy of the service"]
 
 
 def test_a_marked_file_that_is_mended_reads_again_on_the_next_page(world):

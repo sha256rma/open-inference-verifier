@@ -1,7 +1,8 @@
 """Sessions. Every past session as a card, one open session with what was asked in it, and what it can be verified with.
 
-Opening a session measures nothing and tells no earlier result. The scoring starts when
-somebody presses the button, and it moves on the page while it goes on.
+Opening a session measures nothing and tells no earlier result. The reading starts when
+somebody presses the button. The page shows the pointer move while it goes on, and it stops
+as soon as the evidence is enough.
 """
 from __future__ import annotations
 
@@ -24,9 +25,9 @@ from oiv.pipeline import Workspace
 from oiv.references.probe_runs import DEFAULT_STATISTICS
 from oiv.sessions import opencode, proofs
 from oiv.sessions.probe_runs import Session, SourceError, load_turns, question_tests, read_page, reason
-from oiv.studio import records, words
+from oiv.studio import chart, records, words
 from oiv.studio.core import Now, Studio, failure, form, whole
-from oiv.verify import NO_QUESTION
+from oiv.verify import DECIDES, NO_QUESTION
 from oiv.verifying import Subject, prove, verify
 from oiv.wire import WireError
 
@@ -148,17 +149,14 @@ def told_apart(texts: list[str]) -> list[str]:
     return [words.excerpt(f"\u2026 {text[same:]}" if same > WHOLE // 2 else text, LINE) or "A question without a name" for text in flat]
 
 
-def groups(tests: dict, turns: list, judged: int) -> list[dict]:
-    """The questions that were asked, by kind, with how many of the answers to each were judged so far."""
+def groups(tests: dict, turns: list) -> list[dict]:
+    """The questions that were asked, by kind, with how many answers each got."""
     found = OrderedDict()
-    for place, turn in enumerate(turns):
+    for turn in turns:
         name, questions = turn.question or "", found.setdefault(turn.test or "", OrderedDict())
         if name not in questions:
-            questions[name] = {"id": address(name), "text": words.shown(turn.prompt or name),
-                               "answers": 0, "failed": 0, "judged": 0}
-        row = questions[name]
-        row["answers" if turn.ok else "failed"] += 1
-        row["judged"] += 1 if place < judged and turn.ok else 0
+            questions[name] = {"id": address(name), "text": words.shown(turn.prompt or name), "answers": 0, "failed": 0}
+        questions[name]["answers" if turn.ok else "failed"] += 1
     order = {test: place for place, test in enumerate(tests)}
     out = []
     for test, questions in sorted(found.items(), key=lambda item: order.get(item[0], len(order))):
@@ -181,7 +179,7 @@ def host_view(session: Session, found: hosts.Found) -> dict:
     return {"name": "No host asks the price it paid" if found.read_at else "", "find": True}
 
 
-def session_view(workspace: Workspace, session: Session, turns: list, judged: int, exchanges: list, found: hosts.Found) -> dict:
+def session_view(workspace: Workspace, session: Session, turns: list, exchanges: list, found: hosts.Found) -> dict:
     name, router = name_of(workspace, session)
     view = {"id": session.id, "name": name, "kind": session.kind, "groups": [], "messages": [], "host": None, "proven": None, "error": words.shown(session.error or "")}
     if session.kind == opencode.KIND:
@@ -192,7 +190,7 @@ def session_view(workspace: Workspace, session: Session, turns: list, judged: in
     elif session.kind == proofs.KIND:
         said = "" if session.error else "1 answer with its proof"
     else:
-        view["groups"] = groups(question_tests(session), turns, judged)
+        view["groups"] = groups(question_tests(session), turns)
         count = sum(len(group["questions"]) for group in view["groups"])
         said = f"{words.plural(count, 'question')}, {words.plural(session.ok, 'answer')}"
     said += f", {words.number(session.failed)} failed" if session.failed else ""
@@ -266,10 +264,12 @@ def question_view(session_id: str, tests: dict, turns: list, question: str, besi
 
 # what it can be verified with -----------------------------------------------------------
 def choice_view(choice: Choice, on: bool, found: list[dict] | None) -> dict:
+    """One mechanism in the pane. One that decides shows the scale, and a note says in a line what a host reported about itself."""
     mechanism = choice.mechanism
-    parts = [{"name": part["name"], "outcome": part["outcome"], "said": words.finding(part), "gauge": words.gauge(part)} for part in found or []]
+    parts = [{"name": part["name"], "method": part["method"], "outcome": part["outcome"], "said": words.finding(part), "note": part["method"] not in DECIDES,
+              "scale": chart.scale(part)} for part in found or []]
     return {"id": mechanism.id, "name": mechanism.name, "what": mechanism.what, "how": choice.how, "why": choice.why,
-            "on": on and choice.how != "cannot", "parts": parts}
+            "on": on and choice.how != "cannot", "parts": parts, "decides": any(method in DECIDES for method in mechanism.methods)}
 
 
 def add(app: FastAPI, studio: Studio) -> None:
@@ -317,7 +317,9 @@ def add(app: FastAPI, studio: Studio) -> None:
         last = studio.reports.last_for(session.id)
         shown = {
             "trusted": library.trusted().name if session.kind != proofs.KIND else "", "state": "ready" if can else "none" if key else "key", "run": run if job else "",
-            "cards": [choice_view(c, c.mechanism.id in chosen if job else c.mechanism.on, found.get(c.mechanism.id)) for c in choices],
+            # The mechanisms that decide come first, since the scale is what the pane is about.
+            "cards": sorted((choice_view(c, c.mechanism.id in chosen if job else c.mechanism.on, found.get(c.mechanism.id)) for c in choices),
+                            key=lambda card: not card["decides"]),
             "why": "", "build": False, "said": "", "answers": view.get("answers", 0), "total": view.get("total", 0), "result": None, "trouble": "",
             "detail": "", "asked": view.get("asked", ""), "last": {"id": last["id"], "at": words.when(last.get("at"))} if last and not job else None,
             "ask": {"host": words.shown(plans[0].listing.host), "requests": sum(len(plan.jobs) for plan in plans),
@@ -337,14 +339,15 @@ def add(app: FastAPI, studio: Studio) -> None:
         report = studio.reports.load(job.result)
         if report is None:
             return dict(shown, run="")
-        return dict(shown, state="done", result={"outcome": report["outcome"], "said": words.conclusion(report), "report": report["id"]})
+        return dict(shown, state="done", result={"outcome": report["outcome"], "said": words.conclusion(report), "took": words.took(report),
+                                                 "report": report["id"]})
 
-    def asked_view(run: str, judged: int, report: str) -> dict | None:
+    def asked_view(run: str, report: str) -> dict | None:
         """The questions a host was asked for a verification."""
         made = asking.run_of(studio.home, run) if run else None
         if made is None:
             return None
-        return {"groups": groups(question_tests(made), made_here(made), judged), "query": f"asked={run}" + (f"&report={report}" if report else "")}
+        return {"groups": groups(question_tests(made), made_here(made)), "query": f"asked={run}" + (f"&report={report}" if report else "")}
 
     def draw(request: Request, now: Now, session: Session | None = None, run: str = "", status: int = 200) -> HTMLResponse:
         sources = list(dict.fromkeys(words.shown(s.source) for s in now.workspace.sessions))
@@ -364,12 +367,12 @@ def add(app: FastAPI, studio: Studio) -> None:
             view = panel(now, session, turns, run)
             if unread and view["state"] == "none":
                 view.update(why="Nothing can be compared while the session cannot be read.", build=False)
-            judged, asked = view["answers"], None
+            asked = None
             try:
-                asked = asked_view(view["asked"], judged, view["result"]["report"] if view["result"] else "")
+                asked = asked_view(view["asked"], view["result"]["report"] if view["result"] else "")
             except SourceError as error:
                 trouble = trouble or str(error)
-            context.update(session=session_view(now.workspace, session, turns, 0 if view["asked"] else judged, exchanges, opened.host(session, now.library)),
+            context.update(session=session_view(now.workspace, session, turns, exchanges, opened.host(session, now.library)),
                            panel=view, opened=session.id, trouble=words.shown(trouble), asked=asked)
             title = context["session"]["name"]
             if session.kind == proofs.KIND and not session.error:

@@ -31,7 +31,7 @@
       <form class="guide-acts" method="post" action="/mechanisms/new/stop"><span class="soft">You can leave this page. The building goes on.</span><button class="button" type="submit"{% if v.running.stopping %} disabled{% endif %}>{{ "Stopping" if v.running.stopping else "Stop" }}</button></form>
       {% elif v.built %}
       <h2 data-heading>{{ v.built.name }} is ready</h2>
-      <p class="lede">It rests on {{ v.built.holds }} from {{ v.built.label }}, and compares {{ words.several(v.built.methods)|lower }}.</p>
+      <p class="lede">It rests on {{ v.built.holds }} from {{ v.built.label }}, and uses {{ words.several(v.built.methods)|lower }}.</p>
       <div class="row"><a class="button" href="/mechanisms/references/{{ v.built.reference|urlencode }}">{{ ui.icon("report", 18) }}Open the reference</a><a class="button" href="/live?with={{ v.built.id }}">{{ ui.icon("bolt", 18) }}Use it on live calls</a><a class="button" href="/attack">{{ ui.icon("target", 18) }}Attack it</a></div>
       <h3 class="after">Verify a session with it</h3>
       {% if v.built.sessions %}<ul class="picks">{% for s in v.built.sessions %}<li><a href="/sessions/{{ s.id }}"><span>{{ s.name }}</span><span class="soft">{{ s.at }}</span>{{ ui.icon("right", 17) }}</a></li>{% endfor %}</ul>
@@ -41,7 +41,7 @@
       {% if v.trouble %}<p class="trouble" role="alert">{{ v.trouble }}</p>{% endif %}
       {% if v.step == 1 %}
       <h2 data-heading>What should it compare?</h2>
-      <p class="lede">Each method compares a host's answers with the real model's in its own way.</p>
+      <p class="lede">The text audit reads a host's answers. The other two compare what a host reports about itself.</p>
       <form class="stack" method="post" action="/mechanisms/new"><input type="hidden" name="step" value="1">
         <div class="two"><label class="field"><span>Name</span><input type="text" name="name" value="{{ f.name }}" maxlength="80" placeholder="My own mechanism" autocomplete="off"></label>
         <label class="field"><span>Model</span><input type="text" name="model" value="{{ f.model }}" list="models" placeholder="maker/model" autocomplete="off" spellcheck="false"><datalist id="models">{% for m in f.models %}<option value="{{ m }}"></option>{% endfor %}</datalist></label></div>
