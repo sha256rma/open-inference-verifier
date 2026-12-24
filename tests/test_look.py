@@ -57,6 +57,12 @@ def test_the_two_colors_of_the_scale_are_the_only_ones():
     assert hues == {*POLES, "--trouble"}, "everything else is a gray"
 
 
+def test_a_button_of_the_browser_is_ink_like_everything_that_is_no_side_of_the_scale():
+    """A browser paints a radio button, a tick box and a slider in a color of its own unless it is told one."""
+    inked = {kind for selects, sets in rules(SHARED) if "accent-color: var(--ink)" in sets for kind in re.findall(r'input\[type="(\w+)"\]', selects)}
+    assert inked >= {"radio", "checkbox", "range"}
+
+
 def test_the_system_decides_between_light_and_dark_until_somebody_chooses():
     assert re.search(r":root \{\s*color-scheme: light dark;", SHARED)
     assert '[data-theme="light"] { color-scheme: light; }' in SHARED and '[data-theme="dark"] { color-scheme: dark; }' in SHARED
