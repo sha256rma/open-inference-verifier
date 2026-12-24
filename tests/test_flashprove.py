@@ -64,7 +64,7 @@ def run(tmp_path, monkeypatch):
         ran = subprocess.run([sys.executable, str(PROGRAM), str(folder), *words], env={**env, **changed}, capture_output=True, text=True)
         return ran.returncode, json.loads(ran.stdout.splitlines()[-1])
 
-    call.folder, call.at = folder, tmp_path
+    call.folder, call.at, call.env = folder, tmp_path, env
     call.called = lambda: json.loads((tmp_path / "called").read_text())
     return call
 
@@ -82,6 +82,13 @@ def test_what_the_buyer_trusts_is_the_clients_file_of_commitments_and_the_folder
     (run.folder / "ids").write_text(json.dumps({"weights": "aa00aa"}))
     status, said = run()
     assert status == 0 and said["pins"] == "buyer" and run.called()["pins"] == MINE and str(run.folder) not in run.called()["pins_at"]
+
+
+def test_the_file_of_trusted_fingerprints_can_be_named_from_where_the_program_is_called(run):
+    """The client runs in a folder of its own, so a name that is no whole path has to be made one before it is handed on."""
+    ran = subprocess.run([sys.executable, str(PROGRAM), str(run.folder), "--trusted", "mine"], env=run.env, cwd=run.at, capture_output=True, text=True)
+    said = json.loads(ran.stdout.splitlines()[-1])
+    assert ran.returncode == 0 and said["verified"] is True and said["pins"] == "buyer" and run.called()["pins"] == MINE
 
 
 def test_without_it_the_folders_own_file_is_used_and_the_result_says_so(run):
