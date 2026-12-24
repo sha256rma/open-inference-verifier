@@ -261,6 +261,14 @@ def ends(trails: Iterable[tuple[float, ...]], line: float) -> Ends:
     return Ends(outcomes.count(MATCH), outcomes.count(DIFFERS), outcomes.count(None), median_low(took) if took else 0, max(took, default=0))
 
 
+def line_verdict(honest: Ends, attacked: Ends) -> str:
+    """What a line is worth against one attack. "strict" when too many honest sessions end Differs, "loose" when too many
+    attacked ones end Matches, "both" or "holds". A reading that ends at neither line got nowhere, so it counts for neither."""
+    read = lambda ends: ends.match + ends.differs + ends.unclear
+    strict, loose = 100 * honest.differs > ALLOWED * read(honest), 100 * attacked.match > ALLOWED * read(attacked)
+    return "both" if strict and loose else "strict" if strict else "loose" if loose else "holds"
+
+
 # what a mark makes of it ------------------------------------------------------------------
 def flagged(honest: Iterable[float], mark: float) -> int:
     """How many honest sessions a note would find other than the reference."""

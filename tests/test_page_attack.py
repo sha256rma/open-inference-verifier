@@ -345,6 +345,44 @@ def test_the_line_in_use_is_marked_and_no_other(wide):
     assert "Use this line" in words(text) and "Back to the usual line" not in words(text)
 
 
+def test_the_line_in_use_gets_a_verdict_in_one_sentence(wide):
+    client, _, led = wide
+    text = page(client, led)
+    assert verdict(text) == "holds" and "Holds up" in words(text)
+    assert "At 20 points, 0 of 100 honest sessions end Differs and 0 of 100 attacked ones end Matches." in words(text)
+    assert "No line in the table holds up" not in words(text)
+
+
+def test_an_attack_that_gets_past_every_line_is_called_that(wide, few):
+    client, report, _ = wide
+    text = page(client, send(client, report=report, on=TEXT, how="saved", do="run"))
+    assert verdict(text) == "loose" and "Too loose" in words(text)
+    assert re.search(r"At 20 points, 0 of 12 honest sessions end Differs and 1[12] of 12 attacked ones end Matches\.", words(text))
+    assert "No line in the table holds up against this attack. Another mechanism may see it better." in words(text)
+
+
+def test_a_chart_shows_for_each_line_how_the_sessions_of_each_kind_end(wide):
+    client, _, led = wide
+    text = page(client, led)
+    rows = table(text)
+    for side in ("honest", "attacked"):
+        (chart,) = re.findall(rf'(?s)<div class="ends-chart" data-side="{side}" role="img" aria-label="([^"]+)">(.*?)</div>\s*</figure>', text)
+        assert chart[0] == f"How the 100 {side} sessions end at each line"
+        bars = re.findall(r'(?s)<div class="ends-bar" data-line="([^"]+)"[^>]*>(.*?)</div>', chart[1])
+        assert [name for name, _ in bars] == LINES
+        for name, bar in bars:
+            drawn = {kind: int(count) for kind, count in re.findall(r'<rect class="ends-(\w+)" data-count="(\d+)"', bar)}
+            assert drawn == {kind: rows[name][side][kind] for kind in ("match", "unclear", "differs") if rows[name][side][kind]}, (side, name)
+            tall = [float(height) for height in re.findall(r' height="([\d.]+)"/>', bar)]
+            assert 100 - 2 * len(tall) <= sum(tall) <= 100, "the parts of a bar fill it, with a gap between two of them"
+    assert len(re.findall(r'<div class="ends-bar" data-line="20" aria-current="true">', text)) == 2, "the line in use is marked under both charts"
+    said = words(text)
+    assert said.count("Each bar is one line, in points.") == 1
+    heads = re.findall(r'<th scope="col" class="number"><span class="ends-dot" data-ends="(\w+)" title="([^"]+)"></span><span class="hidden-text">([^<]+)</span></th>', text)
+    assert heads == [("match", "Matches", "Matches"), ("differs", "Differs", "Differs"), ("unclear", "Can\u2019t tell", "Can\u2019t tell")] * 2, \
+        "a column of the table is headed by the dot the chart uses, and by the word for a reader who cannot see it"
+
+
 def test_a_line_is_saved_and_the_next_verification_reads_up_to_it(wide):
     client, report, led = wide
     studio, run = studio_of(client), re.search(r"run=(\w+)", led).group(1)

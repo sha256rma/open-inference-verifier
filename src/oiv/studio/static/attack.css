@@ -50,11 +50,40 @@ input.mark-slider { width: calc(82% + 20px); margin: 2px 0 0 calc(9% - 10px); cu
 .tiles.two { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-bottom: 14px; }
 .verdict > strong { font-size: 19px; }
 .verdict > span:last-child { margin-left: 8px; }
+/* The scale. For each line one bar for the honest sessions and one for the attacked ones, and under them the same in numbers. */
+.ends-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; margin: 18px 0 0; }
+.ends-figure { margin: 0; }
+.ends-figure figcaption { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+.ends-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 8px; }
+.ends-bar { display: grid; justify-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ends-bar svg { display: block; width: min(100%, 30px); height: 96px; border-radius: 4px; overflow: hidden; }
+.ends-bar[aria-current="true"] { color: var(--ink); font-weight: 700; }
+.ends-match { fill: var(--toward-match); }
+.ends-differs { fill: var(--toward-differ); }
+.ends-unclear { fill: var(--line-strong); }
+[data-ends="match"] { --lane: var(--toward-match); }
+[data-ends="differs"] { --lane: var(--toward-differ); }
+[data-ends="unclear"] { --lane: var(--line-strong); }
+.ends-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; margin: 12px 0 18px; }
+.ends-key .legend, .ends-key p { margin: 0; }
+.ends-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--lane); }
+.by-line th, .by-line td { padding: 9px 10px; }
+.by-line th:first-child { padding-left: 16px; }
+.by-line thead tr:first-child th[colspan] { padding-bottom: 0; text-align: center; color: var(--ink); }
+.by-line tbody th { font-weight: 600; white-space: nowrap; }
+.by-line tbody th label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.by-line tbody th .tag, .by-line tbody th .soft { display: block; width: max-content; margin: 2px 0 0 24px; font-weight: 400; }
+.by-line .cell-sub { display: block; white-space: nowrap; }
+.by-line thead tr:first-child th:last-child, .by-line thead tr:last-child th:nth-child(5), .by-line td[data-side="attacked"][data-ends="match"] { border-left: 1px solid var(--line); }
+.by-line tr[aria-current="true"] { background: var(--sunk); }
 .mark-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 18px; }
 .working { margin-top: 14px; }
 .working p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 
 @media (max-width: 1080px) { .bench { grid-template-columns: minmax(0, 1fr); } .shown > .empty { padding-top: 44px; } .shown { min-height: 0; } }
+/* The table of lines needs more room than a picture, so the choices go above it sooner. */
+@media (max-width: 1210px) { .bench:has(.by-line) { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .ends-charts { grid-template-columns: minmax(0, 1fr); } }
 
 /* An attack on a proof is caught or it is not. */
 .caught { padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--round); }

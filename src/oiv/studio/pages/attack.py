@@ -322,7 +322,13 @@ def lines(target: Target, found: attack.Found) -> dict:
     used, usual = target.mark, DEFAULT_MARKS[SCALE]
     rows = [{"line": f"{line:g}", "used": line == used, "usual": line == usual, "honest": attack.ends(found.honest, line),
              "attacked": attack.ends(found.attacked, line)} for line in sorted({*attack.LINES, used})]
-    return {"rows": rows, "honest": len(found.honest), "attacked": len(found.attacked), "runs": found.runs, "own_line": used != usual}
+    now = next(row for row in rows if row["used"])
+    verdicts = {row["line"]: attack.line_verdict(row["honest"], row["attacked"]) for row in rows}
+    said = (f"At {now['line']} points, {now['honest'].differs} of {len(found.honest)} honest sessions end {words.OUTCOMES['differs']} and "
+            f"{now['attacked'].match} of {len(found.attacked)} attacked ones end {words.OUTCOMES['match']}.")
+    return {"rows": rows, "honest": len(found.honest), "attacked": len(found.attacked), "runs": found.runs, "own_line": used != usual,
+            "verdict": verdicts[now["line"]], "title": VERDICTS[verdicts[now["line"]]][0], "said": said, "allowed": attack.ALLOWED,
+            "hopeless": "holds" not in verdicts.values()}
 
 
 def result(target: Target, view: dict, at: int | None) -> dict:

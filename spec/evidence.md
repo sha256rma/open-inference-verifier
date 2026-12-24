@@ -268,6 +268,9 @@ serves.
   difference.
 - A host that recognizes the questions can answer them well and serve something else
   otherwise ([threats.md](threats.md)).
+- An answer is placed by how usual it is and never by how often it came. A host that saved
+  one answer of the real model to each question and gives it again to every call reads
+  Matches. The studio's Attack page shows this on a session of yours.
 - Questions with one usual answer carry little. An answer that everybody gives is placed by
   the draw alone, so such a question tells mostly when a host answers otherwise.
 - The reading order and the seed are fixed before reading, and the seed of a stored session

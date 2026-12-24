@@ -355,3 +355,14 @@ def test_an_attack_no_mark_can_tell_apart_is_named():
     assert not attack.separable([0] * 100, [0] * 100)
     assert attack.separable([0] * 100, [9] * 100)
     assert attack.separable([0] * 95 + [9] * 5, [5] * 100)
+
+
+def test_a_line_holds_up_when_few_honest_sessions_end_differs_and_few_attacked_ones_end_matches():
+    ends = lambda match, differs, unclear=0: attack.Ends(match, differs, unclear)
+    assert attack.line_verdict(ends(100, 0), ends(0, 100)) == "holds"
+    assert attack.line_verdict(ends(94, 6), ends(0, 100)) == "strict"
+    assert attack.line_verdict(ends(100, 0), ends(6, 94)) == "loose"
+    assert attack.line_verdict(ends(90, 10), ends(50, 50)) == "both"
+    assert attack.line_verdict(ends(95, 5), ends(5, 20, 75)) == "holds", "five in a hundred are allowed, and a reading that ends in neither got nowhere"
+    assert attack.line_verdict(ends(11, 1), ends(0, 12)) == "strict", "one of twelve is more than five of a hundred"
+    assert attack.line_verdict(attack.Ends(), ends(0, 3)) == "holds", "no honest session is none too many"

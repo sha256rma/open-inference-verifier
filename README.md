@@ -171,7 +171,8 @@ uv run oiv disconnect
 ## What a result means
 
 Each answer moves a pointer toward Matches or toward Differs, and the reading stops at the
-first of two lines. The lines stand at odds of 100 to 1 unless you set others.
+first of two lines. The lines stand 20 points either way, which is odds of 100 to 1, unless
+you set others.
 
 <p align="center">
   <img src="docs/figures/scale.svg" width="100%" alt="Two readings of made-up answers on the scale, each drawn as the way the pointer took between two dotted lines. The first reaches the upper line, Matches +20, after 115 answers. The second reaches the lower line, Differs −20, after 5 answers.">
@@ -207,7 +208,9 @@ report keeps.
   host.
 - A host can tell the questions of a verification from the calls of a program. The questions
   are short, and the reference fixes the set they are drawn from. A host can answer them with
-  the real model and the other calls with another one, and no result shows that.
+  the real model and the other calls with another one, and no result shows that. It can also
+  give an answer of the real model that it saved again and again. The scale takes every
+  answer by itself, so such a session reads Matches, and the Attack page shows it.
 
 ## Commands
 

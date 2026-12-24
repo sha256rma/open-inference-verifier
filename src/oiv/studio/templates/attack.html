@@ -18,6 +18,18 @@
 </svg>
 {% endmacro %}
 
+{# The scale. How the sessions of one kind end at each line, as one bar for a line. Its parts stand on each other with a gap between them. #}
+{% macro ends_chart(table, side) %}
+<figure class="ends-figure">
+  <figcaption>{{ words.plural(table[side], side ~ " session") }}</figcaption>
+  <div class="ends-chart" data-side="{{ side }}" role="img" aria-label="How the {{ words.plural(table[side], side ~ " session") }} end at each line">
+    {% for row in table.rows %}
+    <div class="ends-bar" data-line="{{ row.line }}"{% if row.used %} aria-current="true"{% endif %}><svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">{% set at = namespace(y=100, gap=0) %}{% for kind in ("match", "unclear", "differs") %}{% set count = row[side][kind] %}{% if count %}{% set tall = 100 * count / (table[side] or 1) %}{% set at.y = at.y - tall %}<rect class="ends-{{ kind }}" data-count="{{ count }}" x="0" y="{{ at.y|round(2) }}" width="10" height="{{ ([tall - at.gap, 1]|max)|round(2) }}"/>{% set at.gap = 2 %}{% endif %}{% endfor %}</svg><span>{{ row.line }}</span></div>
+    {% endfor %}
+  </div>
+</figure>
+{% endmacro %}
+
 {# The scale. How the sessions of one kind end at one line. #}
 {% macro ended(ends, side) %}
 {% for kind in ("match", "differs", "unclear") %}<td class="number" data-side="{{ side }}" data-ends="{{ kind }}">{{ ends[kind] }}</td>{% endfor %}<td class="number" data-side="{{ side }}" data-ends="answers" data-most="{{ ends.most }}">{{ ends.usual }} <span class="cell-sub">{{ ends.most }} at most</span></td>
@@ -83,12 +95,18 @@
       {% if state == "running" %}
       <div class="working" role="status"><p><strong>{{ job.said or "Loading the reference" }}</strong><span>{{ landed }} of {{ total }}</span></p>{{ ui.progress(landed, total, "Sessions read") }}</div>
       {% elif table %}
+      <div class="verdicts">
+        <div class="verdict" data-verdict="{{ table.verdict }}"><strong>{{ table.title }}</strong> {{ ui.info("A line holds up when at most " ~ table.allowed ~ " of 100 honest sessions end " ~ words.OUTCOMES.differs ~ " and at most " ~ table.allowed ~ " of 100 attacked ones end " ~ words.OUTCOMES.match ~ ".") }} <span>{{ table.said }}</span></div>
+        {% if table.hopeless %}<p>No line in the table holds up against this attack. Another mechanism may see it better.</p>{% endif %}
+      </div>
+      <div class="ends-charts">{{ ends_chart(table, "honest") }}{{ ends_chart(table, "attacked") }}</div>
+      <div class="ends-key"><ul class="legend">{% for kind in ("match", "differs", "unclear") %}<li data-ends="{{ kind }}">{{ words.OUTCOMES[kind] }}</li>{% endfor %}</ul><p class="small soft">Each bar is one line, in points.</p></div>
       <form method="post" action="/attack" class="mark-form">
         <input type="hidden" name="report" value="{{ report.id }}"><input type="hidden" name="run" value="{{ job.id }}">
         <div class="table-wrap"><table class="by-line">
           <thead>
             <tr><th scope="col" rowspan="2">Line {{ ui.info("How far the pointer has to move, either way, before a reading stops.") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.honest, "honest session") }} {{ whence(table.runs, "as random picks of their answers") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.attacked, "attacked session") }}</th></tr>
-            <tr>{% for side in ("honest", "attacked") %}<th scope="col" class="number">{{ words.OUTCOMES.match }}</th><th scope="col" class="number">{{ words.OUTCOMES.differs }}</th><th scope="col" class="number">{{ words.OUTCOMES.unclear }}</th><th scope="col" class="number">Answers {{ ui.info("How many answers half of the readings needed at most, and how many the longest one took.") }}</th>{% endfor %}</tr>
+            <tr>{% for side in ("honest", "attacked") %}{% for kind in ("match", "differs", "unclear") %}<th scope="col" class="number"><span class="ends-dot" data-ends="{{ kind }}" title="{{ words.OUTCOMES[kind] }}"></span><span class="hidden-text">{{ words.OUTCOMES[kind] }}</span></th>{% endfor %}<th scope="col" class="number">Answers{% if loop.first %} {{ ui.info("How many answers half of the readings needed at most, and how many the longest one took.") }}{% endif %}</th>{% endfor %}</tr>
           </thead>
           <tbody>
             {% for row in table.rows %}
