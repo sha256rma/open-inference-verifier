@@ -158,13 +158,16 @@ def test_missing_proxy_db_gives_no_rows(world):
     assert ProxyDb(world / "state" / "absent.db").lifecycle(["resp-1"]) == {}
 
 
-def test_samples_kept_in_the_cache_hold_no_secret(world, tmp_path):
+def test_a_summary_in_the_cache_holds_no_prompt_and_no_answer(world, tmp_path):
     write_jsonl(world / "runs" / "audit1" / "leaky.jsonl", [line("t1-fruit", f"Pear {DECOY_SECRETS[2]}", ts=5000.0)])
     store = Store(tmp_path / "cache" / "oiv.sqlite")
-    leaky = by_route(discover(source(world), store))["leaky"]
-    assert leaky.samples[0]["answer"] == "Pear [redacted]"
+    sessions = discover(source(world), store)
     kept = " ".join(row[0] for row in sqlite3.connect(tmp_path / "cache" / "oiv.sqlite").execute("SELECT value FROM kept"))
-    assert "Pear" in kept and DECOY_SECRETS[2] not in kept and "sk-or-" not in kept
+    assert len(store.keys("summary")) == 3 and "leaky" in kept
+    for session in sessions:
+        for turn in load_turns(session):
+            assert turn.prompt not in kept and (not turn.answer or turn.answer not in kept), session.route
+    assert DECOY_SECRETS[2] not in kept and "sk-or-" not in kept
 
 
 def test_a_removed_run_file_takes_its_cached_rows_with_it(world, tmp_path):

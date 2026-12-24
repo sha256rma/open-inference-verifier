@@ -137,8 +137,13 @@ class TextAudit:
                 q.second.append(order[q.half:])
         self._after_halves = copy.deepcopy(rng.bit_generator.state)
         self._honest_texts = {id(run): run.texts() for run in reference.honest}
-        self.usable = bool(self._statistics) and bool(self._questions)
+        self.usable = self.can_use(reference)
         self._moments: OrderedDict = OrderedDict()
+
+    @staticmethod
+    def can_use(reference: Reference) -> bool:
+        """True when the reference holds something this mechanism can compare with."""
+        return bool(reference.statistics()) and bool(reference.run.answers)
 
     # the halves ---------------------------------------------------------------------------
     def half(self, rep: int, question: str) -> list[str]:

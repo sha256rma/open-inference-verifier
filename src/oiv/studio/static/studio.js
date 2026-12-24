@@ -1,179 +1,220 @@
-/* Open Inference Verifier studio. Everything here is an extra: the pages work without it. */
+/* Open Inference Verifier studio. The pages are made on the server and work without this file.
+   With it, a press changes only what is different, so nothing on the page jumps. */
 (function () {
   "use strict";
 
-  var root = document.documentElement;
-  var SIDE_KEY = "oiv-side";
-
-  function saved() {
-    try { return window.localStorage.getItem(SIDE_KEY); } catch (error) { return null; }
-  }
-
-  function save(value) {
-    try { window.localStorage.setItem(SIDE_KEY, value); } catch (error) { /* private mode */ }
-  }
-
-  // This file is loaded in the head, so these two classes apply before the first paint.
-  root.classList.add("js");
-  if (saved() === "collapsed") { root.classList.add("side-collapsed"); }
-
-  function ready(run) {
-    if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", run); } else { run(); }
-  }
+  var POLL = 350;  // how often a page with work going on asks again, in milliseconds
+  var main = document.getElementById("main");
+  var asked = 0;    // counts what was asked for, so an answer that comes after a newer press is let go
+  var last = 0;     // when the page last asked for itself
 
   function each(list, run) { Array.prototype.forEach.call(list, run); }
 
-  // The sidebar: a rail on wide screens, a drawer on narrow ones.
-  function sidebar() {
-    var toggle = document.querySelector("[data-side-toggle]");
-    var opener = document.querySelector("[data-side-open]");
-    var scrim = document.querySelector("[data-side-close]");
-    var side = document.getElementById("side");
-    var main = document.getElementById("main");
-    var topbar = document.querySelector(".topbar");
-    if (!side) { return; }
-    var narrow = window.matchMedia("(max-width: 899.98px)");
-
-    function isOpen() { return root.classList.contains("side-open"); }
-
-    function sync() {
-      var expanded = narrow.matches ? isOpen() : !root.classList.contains("side-collapsed");
-      if (toggle) { toggle.setAttribute("aria-expanded", String(expanded)); }
-      if (opener) { opener.setAttribute("aria-expanded", String(isOpen())); }
+  // Changes the old piece of the page into the new one and leaves alone what is the same in both. So a list keeps its
+  // place, an open question stays open, and what somebody is typing stays there.
+  function change(old, fresh) {
+    if (old.isEqualNode(fresh)) { return; }
+    if (old.nodeType !== fresh.nodeType || old.nodeName !== fresh.nodeName || old.id !== fresh.id || old.getAttribute && old.getAttribute("data-key") !== fresh.getAttribute("data-key")) {
+      old.replaceWith(fresh);
+      return;
     }
-
-    function open() {
-      root.classList.add("side-open");
-      if (scrim) { scrim.hidden = false; }
-      if (main) { main.inert = true; }
-      if (topbar) { topbar.inert = true; }
-      sync();
-      var first = side.querySelector("a, button");
-      if (first) { first.focus(); }
-    }
-
-    function close(back) {
-      root.classList.remove("side-open");
-      if (scrim) { scrim.hidden = true; }
-      if (main) { main.inert = false; }
-      if (topbar) { topbar.inert = false; }
-      sync();
-      if (back && opener) { opener.focus(); }
-    }
-
-    if (toggle) {
-      toggle.addEventListener("click", function () {
-        if (narrow.matches) { close(true); return; }
-        save(root.classList.toggle("side-collapsed") ? "collapsed" : "open");
-        sync();
-      });
-    }
-    if (opener) { opener.addEventListener("click", open); }
-    if (scrim) { scrim.addEventListener("click", function () { close(true); }); }
-    document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && isOpen()) { close(true); }
+    if (old.nodeType !== 1) { old.nodeValue = fresh.nodeValue; return; }
+    each(Array.from(old.attributes), function (one) {
+      if (!fresh.hasAttribute(one.name) && !kept(old, one.name)) { old.removeAttribute(one.name); }
     });
-    var widened = function () { if (!narrow.matches && isOpen()) { close(false); } sync(); };
-    if (narrow.addEventListener) { narrow.addEventListener("change", widened); } else if (narrow.addListener) { narrow.addListener(widened); }
-    sync();
-  }
-
-  // Sample prompts and answers in each row take turns, only for rows on screen.
-  function samples() {
-    var groups = [];
-    each(document.querySelectorAll("[data-samples]"), function (group) {
-      if (group.querySelectorAll(".sample").length > 1) { groups.push(group); }
+    each(Array.from(fresh.attributes), function (one) {
+      if (old.getAttribute(one.name) !== one.value && !kept(old, one.name)) { old.setAttribute(one.name, one.value); }
     });
-    if (!groups.length || !("IntersectionObserver" in window)) { return; }
-    var still = window.matchMedia("(prefers-reduced-motion: reduce)");
-    var seen = new Set();
-    var watcher = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) { seen.add(entry.target); } else { seen.delete(entry.target); }
-      });
-    });
-    groups.forEach(function (group) { watcher.observe(group); });
-
-    function advance(group) {
-      var row = group.closest(".row");
-      if (row && (row.matches(":hover") || row.matches(":focus-within"))) { return; }
-      var all = group.querySelectorAll(".sample");
-      var at = 0;
-      each(all, function (sample, index) { if (sample.classList.contains("on")) { at = index; } });
-      all[at].classList.remove("on");
-      all[(at + 1) % all.length].classList.add("on");
+    if (old.nodeName === "INPUT" && old !== document.activeElement && !old.dataset.finds) {
+      old.checked = fresh.hasAttribute("checked");
+      if (old.type !== "checkbox" && old.type !== "radio") { old.value = fresh.getAttribute("value") || ""; }
     }
+    if (old.dataset.loaded) { return; }  // it was filled in after the page came, and the new page does not know of it
+    var mine = Array.from(old.childNodes), theirs = Array.from(fresh.childNodes), keyed = {};
+    each(mine, function (node) { if (node.dataset && node.dataset.key) { keyed[node.dataset.key] = node; } });
+    var at = 0;
+    each(theirs, function (node) {
+      var here = mine[at], same = node.dataset && node.dataset.key ? keyed[node.dataset.key] : null;
+      if (same && same !== here) { old.insertBefore(same, here || null); mine.splice(mine.indexOf(same), 1); mine.splice(at, 0, same); here = same; }
+      if (!here) { old.appendChild(node); mine.push(node); } else if (!same && here.dataset && here.dataset.key) { old.insertBefore(node, here); mine.splice(at, 0, node); } else { change(here, node); }
+      at += 1;
+    });
+    while (old.childNodes.length > theirs.length) { old.lastChild.remove(); }
+  }
 
-    window.setInterval(function () {
-      if (document.hidden || still.matches) { return; }
-      var order = 0;
-      groups.forEach(function (group) {
-        if (!seen.has(group)) { return; }
-        window.setTimeout(function () { advance(group); }, order * 70);
-        order += 1;
+  // What a reader did to a piece of the page and the server does not know of.
+  function kept(node, name) { return (node.nodeName === "DETAILS" && name === "open") || name === "data-loaded" || name === "aria-busy"; }
+
+  function version(page) { return page.querySelector('script[src^="/static/studio.js"]').getAttribute("src"); }
+
+  function show(page, address, how) {
+    var fresh = page.getElementById("main");
+    if (!fresh || version(page) !== version(document)) { throw new Error("another studio answers now"); }
+    var moved = address.split("#")[0] !== window.location.href.split("#")[0];
+    if (how !== "back" && how !== "again" && (moved || how === "open")) {
+      window.history.replaceState({ top: main.scrollTop }, "");
+      window.history.pushState({}, "", address);
+    }
+    document.title = page.title;
+    change(document.getElementById("side"), page.getElementById("side"));
+    // Styles of a page this tab has not shown yet.
+    each(page.querySelectorAll('link[rel="stylesheet"]'), function (link) {
+      if (!document.querySelector('link[href="' + link.getAttribute("href") + '"]')) { document.head.appendChild(document.importNode(link, true)); }
+    });
+    each(document.querySelectorAll('link[rel="stylesheet"][data-page]'), function (link) {
+      if (!page.querySelector('link[href="' + link.getAttribute("href") + '"]')) { link.remove(); }
+    });
+    // A page's own script. It is loaded once and hears of every later change through "oiv:shown".
+    each(page.querySelectorAll("script[src]"), function (script) {
+      if (document.querySelector('script[src="' + script.getAttribute("src") + '"]')) { return; }
+      var made = document.createElement("script");
+      made.src = script.getAttribute("src");
+      document.head.appendChild(made);
+    });
+    var other = main.getAttribute("data-place") !== fresh.getAttribute("data-place");
+    if (other) { main.replaceWith(fresh); main = fresh; } else { change(main, fresh); }
+    if (how !== "again" && how !== "post") {
+      main.scrollTop = how === "back" && window.history.state && window.history.state.top || 0;
+      each(main.querySelectorAll("[data-top]"), function (part) { part.scrollTop = 0; });
+      var heading = main.querySelector("[data-heading]") || main.querySelector("h1");
+      if (heading && how === "open") { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+    }
+    settle();
+  }
+
+  function go(address, how, form, button) {
+    var number = asked += 1, options = { credentials: "same-origin", headers: { "Accept": "text/html" } };
+    if (form) { options.method = "POST"; options.body = new URLSearchParams(sent(form, button)); }
+    main.setAttribute("aria-busy", "true");
+    return fetch(address, options).then(function (answer) {
+      return answer.text().then(function (text) {
+        if (number !== asked) { return; }
+        show(new DOMParser().parseFromString(text, "text/html"), answer.url, form ? "post" : how);
       });
-    }, 6500);
+    }).catch(function () {
+      if (number !== asked) { return; }
+      if (form) { window.location.reload(); } else { window.location.assign(address); }
+    }).then(function () { if (number === asked) { main.removeAttribute("aria-busy"); } });
   }
 
-  // A prompt in the list opens to everything saved for it, fetched the first time it opens.
-  function turns() {
-    document.addEventListener("toggle", function (event) {
-      var turn = event.target;
-      if (!turn.matches || !turn.matches("details.turn[data-src]") || !turn.open) { return; }
-      if (turn.dataset.loaded) { return; }
-      var body = turn.querySelector(".turn-body");
-      if (!body) { return; }
-      turn.dataset.loaded = "loading";
-      body.setAttribute("aria-busy", "true");
-      fetch(turn.dataset.src, { credentials: "same-origin", headers: { "Accept": "text/html" } })
-        .then(function (response) {
-          if (!response.ok) { throw new Error("status " + response.status); }
-          return response.text();
-        })
-        .then(function (html) {
-          body.innerHTML = html;
-          body.removeAttribute("aria-busy");
-          turn.dataset.loaded = "yes";
-        })
-        .catch(function () {
-          body.removeAttribute("aria-busy");
-          delete turn.dataset.loaded;
-          if (!body.querySelector("[data-load-failed]")) {
-            var note = document.createElement("p");
-            note.className = "quiet";
-            note.setAttribute("data-load-failed", "");
-            note.textContent = "This prompt could not be loaded here. The link above opens it on its own page.";
-            body.appendChild(note);
-          }
-        });
-    }, true);
+  function sent(form, button) {
+    var data = new FormData(form);
+    if (button && button.name) { data.append(button.name, button.value); }
+    return data;
   }
 
-  // While sessions are read or replayed, ask how far along the work is and reload when it moves on.
-  function progress() {
-    if (!document.querySelector("[data-progress]")) { return; }
-    var done = document.querySelector("[data-progress-done]");
-    var state = document.body.dataset.state;
-    var asking = false;
-    window.setInterval(function () {
-      if (asking || document.hidden) { return; }
-      asking = true;
-      fetch("/progress", { cache: "no-store", credentials: "same-origin" })
-        .then(function (response) { return response.ok ? response.json() : null; })
-        .then(function (now) {
-          asking = false;
-          if (!now) { return; }
-          if (done && typeof now.done === "number") { done.textContent = String(now.done); }
-          if (now.state !== state) { window.location.reload(); }
-        })
-        .catch(function () { asking = false; });
-    }, 1000);
+  function own(link) {
+    return link && !link.target && !link.hasAttribute("download") && link.origin === window.location.origin && !/^\/(static|v1)\//.test(link.pathname);
   }
 
-  ready(function () {
-    sidebar();
-    samples();
-    turns();
-    progress();
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest ? event.target : event.target.parentNode;
+    var copy = target.closest("[data-copy]"), fold = target.closest("[data-fold]"), theme = target.closest("[data-theme-button]");
+    each(document.querySelectorAll("details.menu[open]"), function (menu) { if (!menu.contains(target) || target.closest(".menu-items a, .menu-items button")) { menu.open = false; } });
+    if (copy) {
+      navigator.clipboard.writeText(copy.dataset.copy).then(function () {
+        copy.setAttribute("data-copied", "");
+        window.setTimeout(function () { copy.removeAttribute("data-copied"); }, 1400);
+      });
+      return;
+    }
+    if (fold) { folded(fold); return; }
+    if (theme) { light(); return; }
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) { return; }
+    var link = target.closest("a[href]");
+    if (!own(link) || link.getAttribute("href").charAt(0) === "#") { return; }
+    event.preventDefault();
+    go(link.href, "open");
   });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target, button = event.submitter, to = button && button.hasAttribute("formaction") ? button.formAction : form.action;
+    if (event.defaultPrevented) { return; }
+    if (form.dataset.sure && !window.confirm(form.dataset.sure)) { event.preventDefault(); return; }
+    event.preventDefault();
+    if ((form.getAttribute("method") || "get").toLowerCase() === "post") {
+      if (button) { button.disabled = true; }
+      go(to, "post", form, button);
+    } else {
+      go(to.split("?")[0] + "?" + new URLSearchParams(sent(form, button)), "open");
+    }
+  });
+
+  // A field that sends its form as soon as it changes.
+  document.addEventListener("change", function (event) {
+    if (event.target.matches("[data-sends]") && event.target.form) { event.target.form.requestSubmit(); }
+  });
+
+  window.addEventListener("popstate", function () { go(window.location.href, "back"); });
+
+  // The sidebar and the panes fold, and the server learns of it from a cookie, so the next page comes folded.
+  function cookie(name, value) { document.cookie = name + "=" + value + "; path=/; max-age=31536000; samesite=strict"; }
+
+  function folded(button) {
+    var name = button.dataset.fold, target = name === "side" ? document.body : button.closest("[data-panes]");
+    var is = target.classList.toggle(name + "-folded");
+    each(document.querySelectorAll('[data-fold="' + name + '"]'), function (one) { one.setAttribute("aria-expanded", String(!is)); });
+    var now = (/(?:^|; )oiv-folded=([^;]*)/.exec(document.cookie) || [0, ""])[1].split(".").filter(function (one) { return one && one !== name; });
+    cookie("oiv-folded", (is ? now.concat(name) : now).join("."));
+  }
+
+  function light() {
+    var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    cookie("oiv-theme", next);
+    go(window.location.href, "again");
+    document.documentElement.dataset.theme = next;
+  }
+
+  // A part that is filled in when it is opened for the first time.
+  document.addEventListener("toggle", function (event) {
+    var part = event.target;
+    if (!part.matches || !part.matches("details[data-src]") || !part.open) { return; }
+    fill(part);
+  }, true);
+
+  function fill(part) {
+    var body = part.querySelector("[data-body]"), address = part.dataset.src;
+    if (!body || body.dataset.loaded === address) { return; }
+    body.dataset.loaded = address;
+    fetch(address, { credentials: "same-origin" })
+      .then(function (answer) { if (!answer.ok) { throw new Error("status " + answer.status); } return answer.text(); })
+      .then(function (html) { body.innerHTML = html; })
+      .catch(function () { delete body.dataset.loaded; body.textContent = "This could not be loaded. Close it and open it again."; });
+  }
+
+  // Finds cards by what is written on them.
+  document.addEventListener("input", function (event) {
+    var field = event.target;
+    if (field.matches("[data-finds]")) { find(field); }
+    if (field.matches("[data-shows]")) { each(document.querySelectorAll(field.dataset.shows), function (out) { out.textContent = field.value; }); }
+  });
+
+  function find(field) {
+    var words = field.value.toLowerCase().split(/\s+/).filter(Boolean), scope = document.getElementById(field.dataset.finds);
+    if (!scope) { return; }
+    each(scope.querySelectorAll("[data-words]"), function (card) {
+      card.hidden = !words.every(function (word) { return card.dataset.words.indexOf(word) >= 0; });
+    });
+    each(scope.querySelectorAll("[data-group]"), function (group) { group.hidden = !group.querySelector("[data-words]:not([hidden])"); });
+  }
+
+  // What has to be done again after a page changed.
+  function settle() {
+    each(document.querySelectorAll("[data-finds]"), function (field) { if (field.value) { find(field); } });
+    each(document.querySelectorAll("details[data-src][open]"), fill);
+    document.dispatchEvent(new CustomEvent("oiv:shown"));
+  }
+
+  // While work goes on, the page asks for itself again and changes what is new. A page can ask less often by naming a number of milliseconds.
+  window.setInterval(function () {
+    var live = document.querySelector("[data-live]");
+    if (!live || document.hidden || main.hasAttribute("aria-busy") || Date.now() - last < Number(live.dataset.live)) { return; }
+    last = Date.now();
+    go(window.location.href, "again");
+  }, POLL);
+
+  // The open card is brought into view when a page is opened by its address. Only the list moves and never the page around it.
+  var open = document.querySelector(".cards [aria-current]"), list = open && open.closest(".pane-body");
+  if (list) { list.scrollTop += open.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - open.offsetHeight) / 2; }
+  if (main) { settle(); }
 })();

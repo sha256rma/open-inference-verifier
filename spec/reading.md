@@ -1,8 +1,19 @@
 # Readings
 
 A reading is one measurement of a session against a reference. A rule produces one each
-time it fires ([rules.md](rules.md)). Each reading is weighed in decibans, and a session's
-result comes from its weighed readings.
+time it fires ([rules.md](rules.md)). `oiv replay` runs the rules on every past session,
+weighs each reading in decibans, and takes a session's result from its weighed readings.
+The studio gives a result from the reference alone and weighs nothing
+([results.md](results.md)). Both measure with the same mechanisms, which are explained here.
+
+<p align="center">
+  <img src="../docs/figures/decibans.svg" width="100%" alt="A reading is weighed in decibans. At minus 3 dB or lower the session differs from the reference, at plus 3 dB or higher it matches, and in between there are not enough answers yet. One reading counts for 20 dB at most.">
+</p>
+
+A session's readings are weighed by the other sessions scored against the same reference. A
+result is kept with the weights it was given, so it stays as it was whatever sessions are added
+later. It is worked out again when the session's file, the rules file, the reference or the way
+sessions are measured changes.
 
 ## What a reading holds
 
@@ -101,11 +112,7 @@ same reference.
 A rule that gives the same reading several times in a row keeps it as one reading held
 over a stretch of the session. Such a reading is weighed at the point it was first taken
 at, and again at each later point of its stretch where any session took a reading. The
-weight listed for it is the last of these. The running result on a session's page takes
-each weight from the prompt it first held at, so the result shown for a prompt never draws
-on what other sessions did after the same number of answers. When some prompts of a
-stretch gave the rule no answer, that prompt is the latest one possible, and the page
-says by that prompt in place of at that prompt.
+weight listed for it is the last of these.
 
 Each rate is then taken at the cautious end of a one-sided 95% range, the end that moves
 the two rates toward each other. An outcome seen in none of n sessions gets the rate 3/n,
@@ -163,36 +170,11 @@ The result gets a label once it reaches `label_at` decibans in either direction,
 | Matches, then the reference's label | the result is at or over `label_at` |
 | Differs from, then the reference's label | the result is at or under minus `label_at` |
 | Not enough answers yet | the result is in between, or no reading has a weight yet |
+| Not enough other sessions yet | there are readings, and none of the latest has a weight because too few other sessions are scored on the same reference |
 | This session is the reference | the session holds the reference's own answers, in the same order |
-| No reference loaded for this model | no reference is listed for the session's model and reasoning mode |
-| Not replayed yet | the session has no replay in the cache yet |
+| No reference exists for this model yet | no reference is listed for the session's model and reasoning mode |
 | This file could not be read | the session's file could not be opened, or a line of it holds something the format does not allow |
 
-A difference is shown with its measured distance in the mechanism's own unit, next to the
-mark. No wording calls a host altered, dishonest or anything of the kind. A match is
-evidence that a host serves what the reference's source serves, and a difference is a
-measured distance from the reference.
-
-A session's page also lists four comparisons, so that a comparison nobody made is not
-taken for one that passed.
-
-| Comparison | What it reads |
-|---|---|
-| Same service as, then the label, for a `maker-api` reference | the result in dB, or No reading yet |
-| Same weights as, then the label, for an `own-gpu` reference | the result in dB, or No reading yet |
-| Against a 4-bit copy | Not measured |
-| Against an 8-bit copy | Not measured |
-| Against another model | Not measured |
-
-The last three read Not measured for every reference today, because no reference of a
-lower-precision copy or of another model has been measured.
-
-Each kind of reference also states what it can and cannot say.
-
-| Kind | Shown with the result |
-|---|---|
-| `maker-api` | This reference is a set of answers from the maker's own service. It shows how close a host's answers are to that service. |
-| `maker-api` | It cannot show which weights a host runs. A host can differ because of the software around the same weights. |
-| `maker-api` | It cannot test a host against a lower-precision copy of the model, because no such copy was measured. |
-| `own-gpu` | This reference is a set of answers from weights run on a machine its builder controls, named by their hash. |
-| `own-gpu` | It cannot speak for weights other than the ones named, or for prompts unlike the ones it holds. |
+No wording calls a host altered, dishonest or anything of the kind. A match is evidence that
+a host serves what the reference's source serves, and a difference is a measured distance from
+the reference. A reference that cannot be read stops the command, which names it.

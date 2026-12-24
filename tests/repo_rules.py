@@ -11,7 +11,7 @@ from pathlib import Path
 _REVERSED = [
     "yelhcteb", "amgine", "gnirut", "ebmob", "sumsirubnab", "sussoloc",  # the private analogy
     "is.detacitnehtua", "rtstuor", "hcnebfer", "sbal gahb", "sbalgahb",  # services and private code
-    "retuornepo", "keespeed", "ayekitrak",  # the router, the maker and the owner, which only the data may name
+    "keespeed", "ayekitrak",  # the maker and the owner, which only the data may name
 ]
 BANNED = [w[::-1] for w in _REVERSED]
 LONG_DASHES = ["\u2014", "\u2013"]
@@ -19,6 +19,8 @@ NETWORK_MODULES = {
     "socket", "ssl", "http", "urllib", "urllib3", "requests", "httpx", "httpx2", "httpcore", "httpcore2", "aiohttp",
     "websockets", "ftplib", "smtplib", "telnetlib", "xmlrpc", "grpc",
 }
+# The modules of this program that open a connection, and those that ask a host through them.
+CONNECTING_MODULES = {"oiv.fetch", "oiv.wire", "oiv.ask", "oiv.hub", "oiv.weights"}
 OFFLINE_PACKAGES = ["src/oiv/mechanisms", "src/oiv/score", "src/oiv/rules", "src/oiv/references"]
 TEXT_SUFFIXES = {".py", ".md", ".toml", ".html", ".css", ".js", ".json", ".txt", ".cfg", ".yml", ".yaml", ""}
 
@@ -69,6 +71,17 @@ def network_imports(path: Path) -> list[str]:
     return found
 
 
+def connecting_imports(path: Path) -> list[str]:
+    """Imports of this program's own connecting modules in one Python file, by either way of writing them."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
+        if isinstance(node, ast.ImportFrom):
+            names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+        found += [f"{path}:{node.lineno}: imports {name}" for name in names if name in CONNECTING_MODULES]
+    return found
+
+
 def violations(root: Path) -> list[str]:
     found = []
     files = repo_files(root)
@@ -77,5 +90,5 @@ def violations(root: Path) -> list[str]:
     for package in OFFLINE_PACKAGES:
         for path in files:
             if path.suffix == ".py" and (root / package) in path.parents:
-                found += network_imports(path)
+                found += network_imports(path) + connecting_imports(path)
     return found

@@ -75,6 +75,31 @@ def test_home_is_expanded_in_paths(tmp_path, monkeypatch):
     assert config.sources[0].runs == tmp_path / "runs"
 
 
+def test_a_source_of_opencode_needs_no_folder_and_knows_where_the_database_is(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    source, = load_config(write(tmp_path, "[[source]]\nname = \"code\"\nadapter = \"opencode\"\n")).sources
+    assert (source.name, source.adapter, source.runs) == ("code", "opencode", None)
+    assert source.database == tmp_path / ".local" / "share" / "opencode" / "opencode.db"
+
+
+def test_a_source_of_opencode_can_name_another_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    source, = load_config(write(tmp_path, "[[source]]\nname = \"code\"\nadapter = \"opencode\"\ndatabase = \"~/other.db\"\n")).sources
+    assert source.database == tmp_path / "other.db"
+
+
+def test_a_source_of_proofs_needs_a_folder_and_a_verifier(tmp_path):
+    source, = load_config(write(tmp_path, "[[source]]\nname = \"proved\"\nadapter = \"proofs\"\nruns = \"/data/proofs\"\nverifier = \"/bin/verify\"\n")).sources
+    assert (source.adapter, source.runs, source.verifier) == ("proofs", Path("/data/proofs"), Path("/bin/verify"))
+    with pytest.raises(ConfigError, match="needs verifier"):
+        load_config(write(tmp_path, "[[source]]\nname = \"proved\"\nadapter = \"proofs\"\nruns = \"/data/proofs\"\n"))
+
+
+def test_a_source_of_run_files_has_no_database(tmp_path):
+    config = load_config(write(tmp_path, EXAMPLE))
+    assert [(source.adapter, source.database) for source in config.sources] == [("probe-runs", None)] * 2
+
+
 def test_missing_config_file_gives_an_empty_config(tmp_path):
     config = load_config(tmp_path / "absent.toml")
     assert config.sources == [] and config.references == []
@@ -106,7 +131,7 @@ def folder_refusal(tmp_path, **changes) -> str:
 def test_a_reference_of_an_unknown_kind_is_refused_in_the_folder_loaders_words(tmp_path):
     with pytest.raises(ConfigError) as refused:
         load_config(write(tmp_path, EXAMPLE.replace('kind = "maker-api"', 'kind = "guess"')))
-    assert "reference kind must be one of maker-api, own-gpu, found 'guess'" in str(refused.value)
+    assert "reference kind must be one of maker-api, trusted-host, own-gpu, found 'guess'" in str(refused.value)
     assert folder_refusal(tmp_path, kind="guess") in str(refused.value) and "model-x.maker" in str(refused.value)
     assert isinstance(refused.value, ValueError)
 
@@ -179,6 +204,8 @@ def test_a_service_list_written_as_one_text_is_refused_and_not_read_letter_by_le
 def test_an_adapter_the_program_does_not_have_is_refused_when_the_config_is_read(tmp_path):
     words = refused(tmp_path, GOOD.replace('adapter = "probe-runs"', 'adapter = "foldr"'))
     assert "reference 'model-x.maker'" in words and "'foldr'" in words and "folder and probe-runs" in words
+    words = refused(tmp_path, GOOD.replace('runs = "/data/runs"\n', 'runs = "/data/runs"\nadapter = "opencoed"\n'))
+    assert words == "source 'past': unknown adapter 'opencoed'. Adapters are probe-runs, opencode and proofs"
 
 
 @pytest.mark.parametrize("gone, said", [
@@ -205,9 +232,11 @@ def test_a_folder_reference_needs_its_folder(tmp_path):
     ("seed = 1", "honest_runs = [1, 2]", "reference 'model-x.maker': honest_runs must be a list of text"),
     ("port = 9001", 'port = "x"', "[studio]: port must be a whole number"),
     ("port = 9001", "port = 70000", "[studio]: port must be a whole number from 1 to 65535"),
-    ("port = 9001", 'presenting = "yes"', "[studio]: presenting must be true or false"),
     ('token_file = "~/.config/oiv/service-token"', "token_file = 5", "[service]: token_file must be text"),
     ('runs = "/data/runs"', "runs = 5", "source 'past': runs must be text"),
+    ('runs = "/data/runs"', 'runs = "/data/runs"\nsettings = { t1 = 5 }', "source 'past': settings must be a table with one table for each test"),
+    ('runs = "/data/runs"', "adapter = 5", "source 'past': adapter must be text"),
+    ('runs = "/data/runs"', 'adapter = "opencode"\ndatabase = 5', "source 'past': database must be text"),
 ])
 def test_a_setting_of_the_wrong_kind_is_refused_by_name(tmp_path, old, new, said):
     assert said in refused(tmp_path, GOOD.replace(old, new))
@@ -223,6 +252,9 @@ def test_a_name_the_program_does_not_know_is_refused_where_it_stands(tmp_path):
     words = refused(tmp_path, GOOD.replace("seed = 1", 'lable = "x"'))
     assert "reference 'model-x.maker'" in words and "'lable'" in words and "label" in words
     assert "[studio]" in refused(tmp_path, GOOD.replace("port = 9001", "prot = 9001"))
+    # The studio had a switch of this name once, so a config from then says so by name.
+    assert "[studio]: 'presenting' is not a setting. Settings are port, rules, cache and data" in refused(
+        tmp_path, GOOD.replace("port = 9001", "presenting = false"))
 
 
 def test_a_token_written_into_the_config_is_refused_and_never_repeated(tmp_path):
@@ -237,6 +269,7 @@ def test_no_refusal_repeats_a_value_from_the_service_section(tmp_path):
 
 @pytest.mark.parametrize("old, new, said", [
     ('runs = "/data/runs"', 'runs = ""', "source 'past' needs runs"),
+    ('runs = "/data/runs"', 'adapter = "probe-runs"', "source 'past' needs runs"),
     ('model = "model-x"', 'model = ""', "reference 'model-x.maker' needs model"),
     ('reference_run = "/data/runs/ref/maker.jsonl"', 'reference_run = ""', "reference 'model-x.maker' needs reference_run"),
     ('id = "model-x.maker"', 'id = ""', "the 1st reference needs id"),

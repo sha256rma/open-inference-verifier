@@ -21,7 +21,12 @@ class TokenCount:
     def __init__(self, reference: Reference):
         self.reference = reference
         self._expected = reference.prompt_tokens()
-        self.usable = bool(self._expected)
+        self.usable = self.can_use(reference)
+
+    @staticmethod
+    def can_use(reference: Reference) -> bool:
+        """True when the reference holds something this mechanism can compare with."""
+        return any(answer.prompt_tokens is not None for answer in reference.run.answers)
 
     def score(self, counts: dict[str, list[int]], latest: tuple[str, int] | None = None) -> Reading:
         """Compares the count a host reported most often for each question with the reference's."""

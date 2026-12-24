@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% block main %}
-<header class="page-head">
+<section class="page notice"{% if notice.live %} data-live{% endif %}>
   <h1>{{ notice.title }}</h1>
-</header>
-<div class="notice"{% if notice.poll %} data-progress{% endif %}>
-  {% for line in notice.lines %}<p>{{ line }}</p>{% endfor %}
-  {% if notice.detail %}<pre class="file">{{ notice.detail }}</pre>{% endif %}
-  {% if notice.home %}<p><a href="/">All sessions</a></p>{% endif %}
-</div>
+  {% for line in notice.lines %}<p class="lede">{{ line }}</p>{% endfor %}
+  {% if notice.detail %}<pre class="said">{{ notice.detail }}</pre>{% endif %}
+  {% if notice.back %}<p><a class="button" href="{{ notice.back[0] }}">{{ ui.icon("back", 18) }}{{ notice.back[1] }}</a></p>{% endif %}
+</section>
 {% endblock %}

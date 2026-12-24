@@ -1,10 +1,9 @@
 import math
-import random
 
 import numpy as np
 import pytest
 
-from helpers import QUESTIONS, Maker, make_reference, turns
+from helpers import Maker, make_reference, turns
 from oiv.mechanisms.first_token import FirstToken
 from oiv.references.model import Answer, Reference, Run
 

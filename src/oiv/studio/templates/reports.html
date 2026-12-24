@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/reports.css?v={{ version }}">{% endblock %}
+{% block main %}
+<div class="page" data-key="reports">
+  {{ ui.head("Reports", "What every verification found, newest first.", "Report", "report") }}
+  {% if total %}
+  <div class="tiles">{% for name, count, kind in tiles %}<div class="tile"{% if kind and count %} data-outcome="{{ kind }}"{% endif %}><span class="tile-name">{{ name }}</span><span class="tile-number">{{ words.number(count) }}</span></div>{% endfor %}</div>
+
+  <nav class="tabs" aria-label="Show">
+    <a href="/reports"{% if not show %} aria-current="page"{% endif %}>All</a>
+    {% for kind in kinds %}
+    <a href="/reports?show={{ kind }}"{% if show == kind %} aria-current="page"{% endif %}>{{ words.OUTCOMES[kind] }}</a>
+    {% endfor %}
+  </nav>
+
+  {% if reports %}
+  <div class="report-list">
+    <div class="report-line report-head"><span></span><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means the answers look like the real model's. Differs means they do not. Can’t tell means too little could be compared.") }}</span><span>When</span></div>
+    <ul>
+    {% for r in reports %}
+      <li class="report" data-key="{{ r.id }}">
+        <details class="opens">
+          <summary class="report-line">{{ ui.icon("right", 18) }}<span class="report-host">{{ r.host }}</span><span>{{ r.short }}</span><span class="report-result">{{ ui.outcome(r.outcome) }}{% if r.changed %}<span class="pill bad">Changed</span>{% endif %}</span><span class="report-when">{{ r.at }}</span></summary>
+          <ul class="founds">
+          {% for part in r.parts %}
+            <li class="found report-line"><span class="found-name">{{ part.name }}</span>{{ ui.outcome(part.outcome) }}<p>{{ part.said }}</p>{{ ui.track(part.gauge, part.outcome) }}</li>
+          {% else %}
+            <li class="soft">This report names no mechanism.</li>
+          {% endfor %}
+          </ul>
+        </details>
+        <details class="menu"><summary aria-label="More for the report on {{ r.host }}">{{ ui.icon("dots") }}</summary><div class="menu-items">
+          <a href="/reports/{{ r.id }}">{{ ui.icon("report", 17) }}Open</a>
+          <a href="/reports/{{ r.id }}.json" download>{{ ui.icon("download", 17) }}Download</a>
+          <form method="post" action="/reports/{{ r.id }}/forget" data-sure="Forget this report? Its file is deleted.">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}<button class="danger" type="submit">{{ ui.icon("trash", 17) }}Forget</button></form>
+        </div></details>
+      </li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% else %}
+  <div class="box empty"><h2>No report says {{ words.OUTCOMES[show] }}.</h2><a class="button" href="/reports">Show all reports</a></div>
+  {% endif %}
+  {% else %}
+  <div class="box empty"><h2>No reports yet</h2><p>Open a session and press Verify inference. What it finds is kept here.</p><a class="button main" href="/">{{ ui.icon("sessions", 18) }}Go to Sessions</a></div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -64,26 +64,27 @@ def icon_session(x, y, c, a):
             f'<path d="M{x+43} {y+10}h56M{x+35} {y+18}h66M{x+49} {y+26}h44M{x+39} {y+34}h58" stroke="{a}"/></g>')
 
 
-def icon_rules(x, y, c, a):
-    out = [f'<path d="M{x+2} {y+8}h112M{x+2} {y+23}h112M{x+2} {y+38}h112" stroke="{c}" stroke-width="1" opacity=".45"/>']
-    out.append(f'<path d="M{x+2} {y+8}h112" stroke="{a}" stroke-width="5"/>')
-    for k in range(12):
-        out.append(f'<path d="M{x+6+k*9.6:.1f} {y+18}v10" stroke="{a}" stroke-width="2"/>')
-    for k in (38, 76, 112):
-        out.append(f'<path d="M{x+k} {y+32}v12" stroke="{a}" stroke-width="2.4"/>')
+def icon_mechanisms(x, y, c, a):
+    out = []
+    for i, (on, length) in enumerate(((True, 62), (True, 48), (False, 56))):
+        top = y + 2 + i * 16
+        out.append(f'<path d="M{x+3} {top+5}h{length}" stroke="{c}" stroke-width="3.4" stroke-linecap="round"/>')
+        out.append(f'<rect x="{x+90}" y="{top}" width="24" height="11" rx="5.5" fill="{a if on else "none"}" stroke="{a if on else c}"/>')
+        out.append(f'<circle cx="{x + (108 if on else 96)}" cy="{top+5.5}" r="3.4" fill="{SHEET if on else c}" stroke="none"/>')
     return "".join(out)
 
 
-def icon_readings(x, y, c, a):
-    return (f'<path d="M{x+2} {y+30}h112" stroke="{c}" stroke-dasharray="3 4" stroke-width="1.2"/>'
-            f'<path d="M{x+2} {y+40}l16 -2l16 -4l16 -9l16 -5l16 -8l16 -3l14 -4" stroke="{a}" stroke-width="2.2" stroke-linejoin="round"/>'
-            f'<circle cx="{x+112}" cy="{y+5}" r="3.6" fill="{a}" stroke="none"/>')
+def icon_distance(x, y, c, a):
+    return (f'<path d="M{x+2} {y+41}h112"/><path d="M{x+8} {y+40}c14 0 16 -32 28 -32s14 32 28 32" stroke="{c}"/>'
+            f'<path d="M{x+70} {y+2}v39" stroke="{c}" stroke-dasharray="3 4"/>'
+            f'<path d="M{x+36} {y+22}h56" stroke="{a}" stroke-width="2.2"/><path d="M{x+87} {y+17.5}l5.5 4.5l-5.5 4.5" stroke="{a}" stroke-width="2.2" stroke-linejoin="round"/>'
+            f'<circle cx="{x+101}" cy="{y+22}" r="4.4" fill="{a}" stroke="none"/>')
 
 
 def icon_result(x, y, c, a):
-    return (f'<circle cx="{x+12}" cy="{y+23}" r="9" fill="#7FD3A6" stroke="none"/>'
-            f'<path d="M{x+52} {y+12}l11 11l-11 11l-11 -11z" fill="#B9A3EE" stroke="none"/>'
-            f'<circle cx="{x+92}" cy="{y+23}" r="8" stroke="{a}" stroke-width="2.2" fill="none"/>')
+    return (f'<circle cx="{x+13}" cy="{y+23}" r="11" fill="#7FD3A6" stroke="none"/><path d="M{x+8} {y+23.5}l3.6 3.8l7 -8" stroke="{DARK}" stroke-width="2.2" stroke-linejoin="round"/>'
+            f'<circle cx="{x+53}" cy="{y+23}" r="11" fill="#F2938C" stroke="none"/><path d="M{x+49} {y+19}l8 8M{x+57} {y+19}l-8 8" stroke="{DARK}" stroke-width="2.2"/>'
+            f'<circle cx="{x+93}" cy="{y+23}" r="10" stroke="{a}" stroke-width="2.2"/><path d="M{x+88} {y+23}h10" stroke="{a}" stroke-width="2.2"/>')
 
 
 def card(x, y, icon, title, lines, key=False):
@@ -115,28 +116,28 @@ def lane(y, title, cards):
 
 def how_it_works():
     a, a_top = lane(46, "Once for each model, a reference", [
-        (icon_source, "A source you trust", ["The maker's own service,", "or published weights on", "a machine you control"], False),
+        (icon_source, "A source you trust", ["The model's maker, a host", "you trust, or weights on", "your own machine"], False),
         (icon_asks, "The same questions", ["Each one is asked many", "times, so the answers", "form a distribution"], False),
         (icon_honest, "Honest runs", ["Second samples from the", "same source show how", "far honest answers vary"], False),
         (icon_folder, "Reference", ["A folder of answers,", "token counts and", "first-token probabilities"], True),
     ])
     b_y = a_top + CARD_H + 72
-    b, b_top = lane(b_y, "For every session, a replay", [
-        (icon_session, "Session", ["The prompts you sent and", "the answers a host", "returned, read in place"], False),
-        (icon_rules, "Rules", ["Say which mechanism", "runs on which answers,", "and how often"], False),
-        (icon_readings, "Readings", ["A measured distance", "from the reference,", "weighed in decibans"], False),
-        (icon_result, "Result", ["Matches, differs by a", "measured distance, or", "not enough answers yet"], True),
+    b, b_top = lane(b_y, "For each session you verify, a comparison", [
+        (icon_session, "Session", ["A past one, or the calls", "a program such as", "OpenCode makes now"], False),
+        (icon_mechanisms, "Mechanisms", ["You pick them. They read", "token counts, first tokens", "and the words themselves"], False),
+        (icon_distance, "Distance", ["How far the answers lie", "from the reference, held", "against its honest runs"], False),
+        (icon_result, "Result", ["Matches, differs or can't", "tell. A live call to a host", "that differs is held back"], True),
     ])
-    # the reference feeds the readings
+    # the reference feeds the distance
     x_ref = PAD + 3 * (CARD_W + GAP) + CARD_W / 2
     x_read = PAD + 2 * (CARD_W + GAP) + CARD_W / 2
     y0, y1, ym = a_top + CARD_H, b_top, a_top + CARD_H + 30
     link = (f'<path d="M{x_ref:.1f} {y0+1}V{ym}H{x_read:.1f}V{y1-9}" fill="none" stroke="{INK}" stroke-width="1.8" stroke-linejoin="round"/>'
             f'<path d="M{x_read-6:.1f} {y1-12}l6 7l6 -7" fill="none" stroke="{INK}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
-            + text(x_ref - 14, ym - 9, "every reading is measured against it", 14, INK, 500, "end"))
+            + text(x_ref - 14, ym - 9, "every answer is held against it", 14, INK, 500, "end"))
     H = b_top + CARD_H + PAD
-    label = ("A reference is made once for each model, from a source you trust. Every session is then replayed through "
-             "rules that fire mechanisms, each reading is measured against the reference, and the session gets a result.")
+    label = ("A reference is made once for each model, from a source you trust. A session is then verified with the mechanisms you "
+             "pick. Each one measures how far the answers lie from the reference, and the session gets a result.")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H:.0f}" width="{W}" height="{H:.0f}" role="img" aria-label="{esc(label)}">'
             f'<title>{esc(label)}</title><rect width="{W}" height="{H:.0f}" rx="16" fill="{GROUND}"/>{a}{b}{link}</svg>\n')
 

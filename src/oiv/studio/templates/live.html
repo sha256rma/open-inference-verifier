@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/live.css?v={{ version }}">{% endblock %}
+{% macro press(act, label, icon="", kind="") %}<form method="post" action="/live/{{ act }}"><button class="button{% if kind %} {{ kind }}{% endif %}" type="submit">{% if icon %}{{ ui.icon(icon, 18) }}{% endif %}{{ label }}</button></form>{% endmacro %}
+{% block main %}
+<div class="page"{% if rule and not setup %} data-live{% if not guarded.progress %}="{{ pace }}"{% endif %}{% endif %}>
+  {% call ui.head("Live calls", "A host is asked and judged before your calls go to it. It is paid only while it passes.", "Pay", "bolt") %}
+  {% if rule and not setup %}<a class="button" href="/live?change=1">Change</a>{{ press("off", "Turn off", "", "quiet") }}{% endif %}
+  {% endcall %}
+  {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
+  <div class="live">
+    <div class="live-main">
+    {% if setup %}
+      <form class="box guard" method="post" action="/live/choose">
+        <h2 data-heading>Which host may be paid?</h2>
+        <div class="pair">
+          <label class="field"><span>Model</span><select name="model" data-sends>{% for m in setup.models %}<option value="{{ m.id }}"{% if m.on %} selected{% endif %}>{{ m.text }}</option>{% endfor %}</select></label>
+          {% if setup.hosts %}
+          <label class="field"><span>Host</span><select name="host" data-sends><option value="">Choose one</option>{% for h in setup.hosts %}<option value="{{ h.tag }}"{% if h.on %} selected{% endif %}>{{ h.text }}</option>{% endfor %}</select></label>
+          {% else %}
+          <div class="field"><span class="field-name">Host</span><button class="button" type="submit" formaction="/live/hosts">Show the hosts</button></div>
+          {% endif %}
+        </div>
+        <p class="small soft">{% if setup.hosts %}Your calls for this model go to this host alone. Prices as read on {{ setup.read_at }}. <button class="link" type="submit" formaction="/live/hosts">Read them again</button>{% else %}OpenRouter lists who serves {{ setup.model }} and what they charge. The list is public.{% endif %}</p>
+
+        <h2 id="with">What verifies it?</h2>
+        <div class="choices" role="group" aria-labelledby="with">
+        {% for m in setup.mechanisms %}
+          <label class="choice{% if not m.can %} off-limits{% endif %}"><input type="checkbox" name="mechanism" value="{{ m.id }}"{% if m.on %} checked{% endif %}{% if not m.can %} disabled{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ m.name }}</span><span class="choice-text">{{ m.text }}</span></span></label>
+        {% endfor %}
+        </div>
+
+        <h2 id="pace">How many calls until it is verified again?</h2>
+        <div class="choices across paces" role="radiogroup" aria-labelledby="pace">
+        {% for e in setup.every %}{{ ui.choice("every", e.count, e.count ~ " calls", "", checked=e.on) }}{% endfor %}
+        </div>
+        <p class="small soft">{% if setup.cost %}Each verification asks {{ setup.cost.host }} up to {{ setup.cost.requests }} short questions and costs at most {{ setup.cost.dollars }}. They go through the key of the call. Nothing from your sessions is in them.{% else %}Choose a host and a mechanism to see what a verification costs.{% endif %}</p>
+
+        <h2 id="then">When the host does not pass</h2>
+        <div class="choices across" role="radiogroup" aria-labelledby="then">
+          {{ ui.choice("hold", "yes", "Hold its calls back", "The next call is not sent, so nothing is paid for it.", checked=setup.hold, recommended=true) }}
+          {{ ui.choice("hold", "", "Only tell me", "Calls go on, and this page says what was found.", checked=not setup.hold) }}
+        </div>
+        <div class="guide-acts">{% if rule %}<button class="button quiet" type="submit" formaction="/live/cancel">Cancel</button>{% endif %}<button class="button main large" type="submit" formaction="/live/on">{{ "Save" if rule else "Turn on" }}</button></div>
+      </form>
+    {% elif rule %}
+      <section class="box standing" aria-label="The guarded host" data-outcome="{{ 'busy' if guarded.progress else guarded.outcome or 'none' }}">
+        <div class="standing-top"><h2>{{ guarded.host }}</h2>{% if guarded.progress %}<span class="pill violet">Verifying</span>{% elif guarded.outcome %}{{ ui.outcome(guarded.outcome) }}{% else %}<span class="pill">Not verified yet</span>{% endif %}<span class="soft">{{ guarded.model }}</span></div>
+        <p role="status">{{ guarded.said }}{% if guarded.trouble and not guarded.progress %} {{ guarded.trouble }}{% endif %}</p>
+        {% if guarded.progress %}{{ ui.progress(guarded.progress.done, guarded.progress.total, "Answers so far") }}<p class="small soft">{{ guarded.progress.said }}{% if guarded.progress.total %}, {{ words.number(guarded.progress.done) }} of {{ words.number(guarded.progress.total) }}{% endif %}</p>{% endif %}
+        <dl class="facts">{% for name, value in guarded.facts %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+        <div class="row standing-acts">
+          {% if guarded.held %}{{ press("allow", "Let it through") }}{% endif %}
+          {% if not guarded.progress %}{{ press("verify", "Verify now", "refresh", "" if guarded.held else "main") }}{% endif %}
+          {% if guarded.held %}<a class="button" href="/live?change=1">Choose another host</a>{% endif %}
+          {% if guarded.report %}<a class="button quiet" href="/reports/{{ guarded.report }}">{{ ui.icon("report", 18) }}Open the report</a>{% endif %}
+        </div>
+      </section>
+    {% else %}
+      <div class="box empty"><h2>Build a reference first</h2><p>A host is verified against answers of the real model. There are none here yet.</p><a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a></div>
+    {% endif %}
+    </div>
+    <aside class="box program" aria-label="OpenCode">
+      <h2>OpenCode</h2>
+      {% if connected.kind == "here" %}
+      <p class="connected">{{ ui.icon("check", 18) }}<strong>OpenCode is connected</strong></p>
+      <p class="soft">Its calls to OpenRouter come through here with its own key. It cannot reach OpenRouter while this studio is off, so disconnect it before you stop for long.</p>
+      {{ press("disconnect", "Disconnect") }}
+      {% else %}
+      {% if by_hand %}
+      <p>{{ by_hand.path }} holds comments, so it was left alone. Add this to it yourself.</p>
+      <div class="lines"><pre>{{ by_hand.lines }}</pre><button class="icon-button small" type="button" data-copy="{{ by_hand.lines }}" aria-label="Copy these lines" title="Copy these lines">{{ ui.icon("copy", 16) }}</button></div>
+      {% elif connected.kind == "elsewhere" %}
+      <p class="soft">It sends its calls to {{ connected.address }} now.</p>
+      {% else %}
+      <p class="soft">Its calls go straight to OpenRouter now. Connect it and they come through here first.</p>
+      {% endif %}
+      {{ press("connect", "Connect OpenCode", "bolt", "main") }}
+      <p class="small soft">This writes one address into {{ file }}. Disconnecting puts back what was there.</p>
+      {% endif %}
+      <details class="other"><summary>Another program</summary><p class="small soft">Any program that takes an OpenAI address works. Give it this one and your OpenRouter key.</p>{{ ui.copied(address, "Copy the address") }}</details>
+    </aside>
+  </div>
+  {% if tiles %}
+  <div class="tiles">{% for name, count in tiles %}<div class="tile"{% if name == "Held back" and count != "0" %} data-outcome="differs"{% endif %}><span class="tile-name">{{ name }}</span> <span class="tile-number">{{ count }}</span></div>{% endfor %}</div>
+  <section aria-label="Receipts">
+    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. A receipt holds no prompt, no answer and no key.") }}</h2>
+    {% if rows %}
+    <div class="table-wrap"><table class="receipts">
+      <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th><th class="number">Tokens in</th><th class="number">Tokens out</th><th class="number">Paid</th><th>Result</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr data-key="{{ r.id }}"><td>{{ r.at }}</td><td class="cell-main">{{ r.host }}</td><td>{{ r.model }}</td><td>{% if r.session %}<a href="/sessions/{{ r.session }}">{{ r.title }}</a>{% endif %}</td><td class="number">{{ r.in }}</td><td class="number">{{ r.out }}</td><td class="number">{{ r.paid }}</td><td>{% if r.report %}<a class="pill{% if r.kind %} {{ r.kind }}{% endif %}" href="/reports/{{ r.report }}" title="Open the report behind it">{{ r.state }}</a>{% else %}<span class="pill{% if r.kind %} {{ r.kind }}{% endif %}">{{ r.state }}</span>{% endif %}{% if r.why %} <span class="small soft">{{ r.why }}</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+    <div class="box empty"><h2>No calls yet</h2><p>{% if connected.kind == "here" %}Send a message in OpenCode with {{ guarded.model if guarded else "this model" }}, and its receipt shows up here.{% else %}Connect OpenCode and send a message. Its receipt shows up here.{% endif %}</p></div>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

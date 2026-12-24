@@ -9,12 +9,17 @@ only what its reference can support.
 | Kind | What the answers are | What a result can say |
 |---|---|---|
 | `maker-api` | Answers from the maker's own service. | How close a host's answers are to that service. It cannot show which weights a host runs, because a host can differ through the software around the same weights. |
+| `trusted-host` | Answers from a host that whoever built the reference trusts. | How close a host's answers are to that host's. It cannot show which weights either of the two runs. |
 | `own-gpu` | Answers from weights run on a machine the reference's builder controls, named by their hash. | How close a host's answers are to what those weights answer. It cannot speak for other weights, or for prompts unlike the ones it holds. |
 
 A reference of kind `own-gpu` has to name the hash of the weights it ran, as `weights`,
-and is refused without one. A reference of any other kind than these two is refused. Both
+and is refused without one. A reference of any other kind than these three is refused. Both
 hold for a reference folder and for a `[[reference]]` entry in the config, whichever
 adapter reads it.
+
+A reference built in the studio is of kind `trusted-host` when its answers came from a host on
+a router, from a server you named or from a past session. It is kept as a folder in
+`references` in the studio's data folder.
 
 ## Honest runs
 
@@ -51,7 +56,8 @@ and fall back on `seed`. The `token-count` mechanism splits nothing and reads no
 ## A reference as a folder
 
 A reference with `adapter = "folder"` in the config is a folder of three parts. The
-config's `path` names the folder.
+config's `path` names the folder. Two more parts are optional, `questions.json` and
+`altered/`, and a folder without them is a whole reference.
 
 ```text
 other-model.own-gpu/
@@ -59,6 +65,9 @@ other-model.own-gpu/
   answers.jsonl
   honest/
     run-1.jsonl
+  questions.json
+  altered/
+    smaller-model--other-model-small.jsonl
 ```
 
 ### `reference.json`
@@ -88,7 +97,7 @@ other-model.own-gpu/
 | `format` | `oiv-reference/1`. It is written when a reference is saved, and the loader does not read it yet. | nothing changes |
 | `id` | The reference's name, as text. | refused |
 | `label` | The words that finish a result, as in "Matches the published weights". | the id |
-| `kind` | `maker-api` or `own-gpu`. | refused |
+| `kind` | `maker-api`, `trusted-host` or `own-gpu`. | refused |
 | `model` | The model the answers came from, as text. | refused |
 | `weights` | The hash of the weights that ran, as text. | refused for `own-gpu` |
 | `seed` | A whole number. | 0 |
@@ -147,13 +156,82 @@ without `.jsonl` names the run.
 {"q": "t3-rivers", "a": " Rivers bend east past the mill", "pt": 30}
 ```
 
+### `questions.json`
+
+The text and the settings of each question, in the format of a
+[question file](probe-runs.md#the-question-file). The studio needs it to ask a host the same
+questions, for a session that holds no answers to them and for live calls. The file is
+optional, and a reference without it still measures a session that holds such answers.
+
+```json
+{
+  "name": "fruit and rivers",
+  "tests": {
+    "t1": {
+      "temperature": 1.0,
+      "max_tokens": 16,
+      "statistics": ["one-word"],
+      "questions": [
+        {"id": "t1-fruit", "text": "Name one fruit. One word."}
+      ]
+    },
+    "t3": {
+      "temperature": 1.0,
+      "max_tokens": 20,
+      "statistics": ["hamming-50", "first-word"],
+      "questions": [
+        {"id": "t3-rivers", "text": "Continue this paragraph about rivers."}
+      ]
+    }
+  }
+}
+```
+
+| Field | What it holds | When left out |
+|---|---|---|
+| `name` | What the set of questions is called, as text. | the file's name without `.json` |
+| `tests` | For each test its request settings, its `statistics` and its `questions`. | refused |
+| `temperature`, `max_tokens` | The settings each question of the test is asked with, each a number. | refused |
+| `statistics` | The statistics of the test, as in `reference.json`. | the ones that go with the test's name, or none |
+| `questions` | The `id` and the `text` of each question. The id is the `q` of its answers. | refused |
+
+A host that knows the questions beforehand could prepare for them, so keep the file from
+the hosts you mean to ask.
+
+### `altered/smaller-model--other-model-small.jsonl`
+
+Each file in `altered` is one run of a known change of the model, in the format of the
+honest runs. These are the attacks a reference comes with. The studio's Attack page offers
+them, and they show which changes a mechanism can tell from the model itself. The folder is
+optional. No mechanism reads it, so it changes no result.
+
+```jsonl
+{"q": "t1-fruit", "a": "Banana", "pt": 12}
+{"q": "t3-rivers", "a": " A river is a long body of water", "pt": 30}
+```
+
+The file's name starts with the kind of the change and two hyphens. What follows, without
+`.jsonl`, names the change.
+
+| Kind | What answered in place of the model |
+|---|---|
+| `smaller-model` | A smaller model under this model's name. |
+| `4-bit` | The same weights, rounded to 4 bits. |
+| `8-bit` | The same weights, rounded to 8 bits. |
+| `fine-tune` | The weights after more training. |
+| `hidden-prompt` | The model with instructions added that whoever asks does not see. |
+| `reasoning-on` | The model with reasoning on, where the reference has it off. |
+
+A change of another kind may be kept under a word of its own. A file whose name does not
+start with a kind and two hyphens is refused.
+
 ## A reference in the config
 
 | Setting | What it is | When left out |
 |---|---|---|
 | `id` | The reference's name. | required |
 | `label` | The words that finish a result. | the folder's label, or the id for `probe-runs` |
-| `kind` | `maker-api` or `own-gpu`. Any other kind is refused. | the folder's kind, or `maker-api` for `probe-runs` |
+| `kind` | `maker-api`, `trusted-host` or `own-gpu`. Any other kind is refused. | the folder's kind, or `maker-api` for `probe-runs` |
 | `model` | The model. A session is paired with the first reference listed for its model and reasoning mode. | required |
 | `adapter` | `folder` or `probe-runs`. | `folder` |
 | `path` | The folder, for the `folder` adapter. | required for `folder` |
@@ -200,8 +278,8 @@ question file.
 A reference service hands out reference folders over https to whoever holds its token.
 `oiv fetch` downloads them and writes each one as a folder in the
 [folder format](#a-reference-as-a-folder), ready for the `folder` adapter. No service is
-part of this repository. Fetching is the one thing the program does over a network. It
-happens only when that command is run, and it contacts only the address you give it.
+part of this repository. The command contacts only the address you give it. The studio
+fetches in the same way from a trusted source you add on its Verification mechanisms page.
 
 ### What a service answers
 
@@ -252,7 +330,8 @@ The files of a reference are `reference.json`, `answers.jsonl` and the honest ru
 are files in `honest/` with a plain name that ends in `.jsonl`. Each is listed as it is, or
 as a gzip file with `.gz` after its name. A gzip file is kept unpacked under the name
 without that ending, so `answers.jsonl.gz` arrives as `answers.jsonl`. Unpacked, the files
-are the folder format.
+are the folder format. A service hands out neither `questions.json` nor altered runs, and a
+list that names one is refused.
 
 | Status | What it means |
 |---|---|
@@ -294,7 +373,7 @@ removed. Where an earlier copy cannot be put back, the refusal says where it is 
 - An id that is not a plain name. A plain name is letters, digits, dots, dashes and
   underscores, starts with a letter or a digit and is at most 100 characters long, so
   nothing can land outside the reference's own folder.
-- A file that is no part of a reference, which is any path other than `reference.json`,
+- A file a service does not hand out, which is any path other than `reference.json`,
   `answers.jsonl` and a plain name that ends in `.jsonl` inside `honest/`, each as it is or
   with `.gz` after it. The names are spelled in exactly these letters, so `Reference.json` is
   refused.

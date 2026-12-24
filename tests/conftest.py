@@ -12,6 +12,15 @@ DECOY_SECRETS = ["nsec1decoydecoydecoydecoydecoydecoy", "cashuAdecoytokendecoyto
 PLAIN_SECRETS = ["plain-header-value-7f3a", "plain-route-value-9c1e", "plain-field-value-2b6d"]
 
 
+@pytest.fixture(scope="session", autouse=True)
+def a_home_of_its_own(tmp_path_factory):
+    """No test reads the config or touches the cache of the person who runs it."""
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        patched.delenv("OIV_CONFIG", raising=False)
+        yield
+
+
 def line(q, answer, *, status=200, ts=1000.0, provider="hub:Alpha", pt=12, first=None, **extra):
     test = q.split("-")[0]
     if status != 200:
@@ -27,6 +36,12 @@ def line(q, answer, *, status=200, ts=1000.0, provider="hub:Alpha", pt=12, first
     if "r" in extra:
         record["r"] = extra["r"]
     return record
+
+
+def press(client, session_id: str, *mechanisms: str, **headers):
+    """What the button on a session's page sends. Without names it sends the usual three mechanisms."""
+    chosen = list(mechanisms) or ["token-count", "first-token", "text-audit"]
+    return client.post(f"/sessions/{session_id}/verify", data={"mechanism": chosen}, headers=headers, follow_redirects=False)
 
 
 def write_jsonl(path: Path, records):
@@ -196,6 +211,10 @@ def build_audit_world(root: Path) -> Path:
 port = 8741
 rules = "{root}/rules.toml"
 cache = "{root}/cache"
+data = "{root}/data"
+
+[service]
+name = "Example Lab"
 
 [display.routers]
 hub = "Hub"

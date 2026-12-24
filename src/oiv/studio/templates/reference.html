@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/mechanisms.css?v={{ version }}">{% endblock %}
+{% block main %}
+<div class="page narrow">
+  <p><a class="button quiet" href="{{ back[0] }}">{{ ui.icon("back", 18) }}{{ back[1] }}</a></p>
+  {% call ui.head(card.model, "The reference sessions of this model are compared with.", "Attest", "shield") %}
+  {% if card.own %}<form method="post" action="/mechanisms/references/{{ card.id|urlencode }}/remove" data-sure="Remove this reference? Its answers are deleted."><button class="button danger" type="submit">{{ ui.icon("trash", 18) }}Remove</button></form>{% endif %}
+  {% endcall %}
+  <section class="box">
+    <h2>What it is</h2>
+    <dl class="facts">
+      <div><dt>Answers from</dt><dd>{{ card.label }}</dd></div>
+      <div><dt>Made with</dt><dd>{{ card.kind }}</dd></div>
+      <div><dt>Source</dt><dd>{{ card.source }}</dd></div>
+      <div><dt>Holds</dt><dd>{{ card.holds }}</dd></div>
+      {% if card.honest %}<div><dt>Marks come from</dt><dd>{{ card.honest }}</dd></div>{% endif %}
+      <div><dt>Reasoning</dt><dd>{{ card.reasoning }}</dd></div>
+      {% if card.used %}<div><dt>Used by</dt><dd>{{ words.several(card.used) }}</dd></div>{% endif %}
+    </dl>
+  </section>
+  <section class="box">
+    <h2>What it can verify</h2>
+    <ul class="can">{% for m in card.methods %}<li{% if not m.usable %} class="soft"{% endif %}>{{ ui.icon("check" if m.usable else "cross", 18) }}{{ m.name }}{% if not m.usable %}, which needs something this reference does not hold{% endif %}</li>{% endfor %}</ul>
+  </section>
+  <section class="box">
+    <h2>How to recognize it</h2>
+    <dl class="facts">
+      <div><dt>Fingerprint {{ ui.info("A hash over every answer it holds. Two people with the same fingerprint hold the same answers.") }}</dt><dd>{{ ui.copied(card.fingerprint, "Copy the fingerprint") }}</dd></div>
+      {% if card.weights %}<div><dt>Weights that ran {{ ui.info("The version of the model's files that gave these answers.") }}</dt><dd>{{ ui.copied(card.weights, "Copy the version that ran") }}</dd></div>{% endif %}
+      <div><dt>Official weights {{ ui.info("The files the maker published for this model, with one hash over all of them. Anyone who downloads them can work it out again. It says what the model is, and not what a host runs.") }}</dt>
+      <dd>{% if card.official %}<p class="official">{{ card.official.text }}</p>{{ ui.copied(card.official.fingerprint, "Copy the hash of the official weights") }}
+      {% else %}<form method="post" action="/mechanisms/references/{{ card.id|urlencode }}/weights"><button class="button" type="submit">{{ ui.icon("search", 17) }}Look them up</button></form>{% endif %}</dd></div>
+    </dl>
+    {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

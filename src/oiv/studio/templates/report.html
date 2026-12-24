@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/reports.css?v={{ version }}">
+<script src="/static/reports.js?v={{ version }}" defer></script>{% endblock %}
+{% block main %}
+<div class="page one-report" data-key="report-{{ r.id }}">
+  <p class="no-print"><a class="button quiet" href="{{ back[0] }}">{{ ui.icon("back", 18) }}{{ back[1] }}</a></p>
+  {% call ui.head(r.host, r.model ~ ", " ~ r.at, "Report", "report") %}
+  <a class="button" href="/reports/{{ r.id }}.json" download>{{ ui.icon("download", 18) }}Download</a>
+  <button class="button" type="button" data-print hidden>{{ ui.icon("print", 18) }}Print</button>
+  <a class="button" href="/attack?report={{ r.id }}">{{ ui.icon("target", 18) }}Attack this result</a>
+  {% endcall %}
+
+  <section class="verdict" data-outcome="{{ r.outcome }}" aria-label="Result">
+    {{ ui.outcome(r.outcome, big=true) }}
+    <p>{{ r.said }}</p>
+    {% if r.changed %}
+    <p class="sealed" data-changed>{{ ui.icon("cross", 16) }}This report was changed after it was made, so do not rely on it.</p>
+    {% else %}
+    <p class="sealed">{{ ui.icon("check", 16) }}The seal on this report fits. {{ ui.info("A hash over the whole file. It shows when a file was damaged or edited by hand. It is no signature, so somebody could make a new one.") }}</p>
+    {% endif %}
+  </section>
+
+  {% if r.parts %}
+  <div class="table-wrap"><table class="beside">
+    <thead><tr><th scope="col">Mechanism</th><th scope="col">What the real model does</th><th scope="col">What this host did</th><th scope="col">What it means</th></tr></thead>
+    <tbody>
+    {% for part in r.parts %}
+      <tr>
+        <th scope="row">{{ part.name }}{% if part.what %}{{ ui.info(part.what) }}{% endif %}{% if part.against %}<span class="cell-sub">Held against {{ part.against }}</span>{% endif %}</th>
+        <td{% if part.expected %} data-name="What the real model does"{% endif %}>{{ part.expected }}</td>
+        <td data-name="What this host did">{{ part.seen }}</td>
+        <td>{{ ui.outcome(part.outcome) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if r.distances %}<p class="note">A distance says how far apart this host's answers and the real model's are. The smaller it is, the more alike they are.</p>{% endif %}
+  {% else %}
+  <p class="box soft">This report names no mechanism.</p>
+  {% endif %}
+
+  <div class="behind">
+    <section class="box" aria-label="What it was held against">
+      <h2>What it was held against</h2>
+      {% for held in r.references %}
+      <dl class="facts">
+        <div><dt>Answers from</dt><dd>{% if held.there %}<a href="/mechanisms/references/{{ held.id }}">{{ held.label or "Not named" }}</a>{% else %}{{ held.label or "Not named" }}{% endif %}</dd></div>
+        {% if held.by %}<div><dt>Trusted source</dt><dd>{{ held.by }}</dd></div>{% endif %}
+        {% if held.holds %}<div><dt>Holds</dt><dd>{{ held.holds }}</dd></div>{% endif %}
+        {% if held.digest %}<div><dt>Fingerprint {{ ui.info("A hash over every answer it holds. Two people with the same fingerprint hold the same answers.") }}</dt><dd><code>{{ held.short }}</code> <button class="icon-button small" type="button" data-copy="{{ held.digest }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
+      </dl>
+      {% else %}
+      {% if r.proofs %}
+      {% for proof in r.proofs %}
+      <dl class="facts">
+        {% if proof.made_with %}<div><dt>Proof by</dt><dd>{{ proof.made_with }}</dd></div>{% endif %}
+        {% if proof.model %}<div><dt>Model {{ ui.info("A hash over the weights the proof is about. Compare it with the one the model's maker or somebody else you trust gives, not with one from the host.") }}</dt><dd><code>{{ proof.model[:12] }}</code> <button class="icon-button small" type="button" data-copy="{{ proof.model }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
+      </dl>
+      {% if proof.note %}<p class="soft">{{ proof.note }}</p>{% endif %}
+      {% endfor %}
+      {% endif %}
+      <p class="soft">{% if r.session and r.session.proven %}A proof needs no reference.{% else %}This report names no reference.{% endif %}</p>
+      {% endfor %}
+    </section>
+    <section class="box" aria-label="Which session">
+      <h2>Which session</h2>
+      {% if r.session %}
+      <dl class="facts">
+        <div><dt>Session</dt><dd>{% if r.session.there %}<a href="/sessions/{{ r.session.id }}">{{ r.host }}</a>{% else %}{{ r.host }}, which is not there any more{% endif %}</dd></div>
+        {% if r.session.source %}<div><dt>Source</dt><dd>{{ r.session.source }}</dd></div>{% endif %}
+        {% if r.asked or r.session.at %}<div><dt>Asked</dt><dd>{{ r.asked or r.session.at }}</dd></div>{% endif %}
+      </dl>
+      {% elif r.live %}
+      <p>These calls went through the live gate.</p>
+      {% else %}
+      <p class="soft">This report names no session.</p>
+      {% endif %}
+      {% if r.trouble %}<p class="soft">{{ r.trouble }}</p>{% endif %}
+    </section>
+  </div>
+
+  <details class="box how" data-prints>
+    <summary>How to read this{{ ui.icon("down", 18) }}</summary>
+    <dl class="facts">
+      <div><dt>{{ ui.outcome("match") }}</dt><dd>The answers look like the real model's, which does not show that nothing was changed.</dd></div>
+      <div><dt>{{ ui.outcome("differs") }}</dt><dd>At least one mechanism found more difference than the real model shows with itself. It does not say why.</dd></div>
+      <div><dt>{{ ui.outcome("unclear") }}</dt><dd>Too little could be compared.</dd></div>
+    </dl>
+    <p>Honest hosts are flagged now and then, so verify another session before you act on one result.</p>
+  </details>
+</div>
+{% endblock %}

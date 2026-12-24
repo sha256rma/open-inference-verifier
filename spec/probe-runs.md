@@ -24,13 +24,19 @@ written as `_` and `/` written as `-`, so the key `fp8:example/fp8` belongs to t
 | Setting | What it is | When left out |
 |---|---|---|
 | `name` | The source's name. A session's id is made from this name and the file's place in the folder, so it stays the same from run to run. | required |
-| `runs` | The folder of run files. | required |
+| `adapter` | What keeps the sessions. `probe-runs` is a folder of run files, as described here. `opencode` is the database in which OpenCode saves its conversations on this machine, which is read and never changed. `proofs` is a folder of answers that came with a proof ([proofs.md](proofs.md)). | `probe-runs` |
+| `runs` | The folder of run files, or of answers with a proof. | required for `probe-runs` and `proofs` |
+| `verifier` | The program that verifies a proof, for `proofs` ([proofs.md](proofs.md)). | required for `proofs` |
+| `database` | The database, for `opencode`. | `~/.local/share/opencode/opencode.db`, where OpenCode puts it |
 | `questions` | The question file, which gives each question its text and each test its request settings. | prompts have no text, only their question id |
 | `routes` | The routes file, with details of each route. | sessions carry no route details |
 | `proxy_db` | A local proxy's database, for what the proxy recorded about each response. | no proxy record is shown |
 | `model` | The model the sessions asked for. | the model most answers reported |
 | `via` | A router every session in the source went through, used when naming hosts. | a bare provider name is shown without a router |
 | `settings` | Request settings per test, for a source whose settings differ from the question file. | the question file's settings |
+
+An `opencode` source needs its name and nothing else. The settings `questions`, `routes`,
+`proxy_db`, `model` and `settings` are about run files and change nothing there.
 
 ## A line
 
@@ -67,10 +73,10 @@ A field that holds another type of value than this table gives is not guessed at
 goes for a `status` that is not a whole number, a `ts` that is not a count of seconds
 since 1970 a calendar can show (a time in milliseconds is not), a `t` or `q` that is not
 text, and an answer whose `a`, `model`, `prov`, `pt`, `ct`, `rt`, `msat`, `cost` or `lp`
-holds the wrong type. The session's result then reads "This file could not be read". The
-session is shown with every line and is not scored until the file is mended. Its page
-names the first such line and what was found there, for example
-`pt holds text where a number is meant`, and says how many more lines there are. A
+holds the wrong type. The session is shown with every line and is not scored until the file is
+mended. The program names the first such line and what was found there, for example
+`pt holds text where a number is meant`, and says how many more lines there are. In
+`oiv replay` the session's result then reads "This file could not be read". A
 reference with such a line is refused, since every session is held against it.
 
 Inside `lp`, an entry in another shape and a log probability that is not a finite number
@@ -135,11 +141,7 @@ the text audit uses for it, which [reference.md](reference.md) names.
 ## The routes file
 
 The routes file is a JSON object with one entry per route key. The details under a key
-are free in form and are shown on the session's page. While presenting, the route key and
-the values under `node`, `upstream`, `endpoint` and `model_path` are hidden wherever they
-appear in stored text, and so is the host name inside `node` and `upstream` where it
-stands alone. An address is hidden from its host to its end, so the path of a node or an
-upstream does not show either.
+are free in form and are shown on the session's page.
 
 ### `routes.json`
 
@@ -179,7 +181,3 @@ out. A line's `id` is matched with `upstream_response_id` in `requests` and in `
 The request's attempts and events follow by `request_id`, attempts in the order of
 `ordinal` and events in the order of `sequence`. An interaction then shows the request,
 its attempts with any retries, its events and its usage next to the fields of its line.
-
-While presenting, the columns `base_url`, `final_base_url`, `model_path` and `provider`
-are hidden whole, since they name a host. Every other column is shown with known host
-names hidden and every address hidden from its host to its end.

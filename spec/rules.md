@@ -1,11 +1,13 @@
 # The rules file
 
 A rules file says which mechanism runs on which answers of a session, and how often. It is
-a TOML file with one `[[rule]]` table per rule and an optional `[result]` table.
+for `oiv replay`, and the studio does not use it. It is a TOML file with one `[[rule]]` table
+per rule and an optional `[result]` table.
 
 The config names the file as `rules` under `[studio]`. When the config names none, the
 rules in `src/oiv/rules/default.toml` run. Replays are cached under a fingerprint of the
-file's text, so changing the file replays every session and leaving it alone replays none.
+file's text. After a change every session is replayed again the next time `oiv replay` runs,
+and while the file stays as it is no session is replayed twice.
 
 ## A rule
 

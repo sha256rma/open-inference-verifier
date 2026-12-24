@@ -1,0 +1,31 @@
+{% import "parts.html" as ui with context %}
+<div class="question">
+  {% if q.text %}<p class="question-text">{{ q.text }}</p>{% endif %}
+  {% if q.tokens %}
+  <p class="question-tokens"{% if q.tokens.host != q.tokens.reference %} data-off{% endif %}>The host counted {{ words.plural(q.tokens.host, "token") }} in this question. The real model counts {{ q.tokens.reference }}.</p>
+  {% endif %}
+  {% if q.rows %}
+  <table class="shares">
+    <thead><tr><th scope="col">Answer</th><th scope="col">This host</th>{% if q.compared %}<th scope="col">Real model</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for row in q.rows %}
+      <tr><th scope="row">{{ row.word }}</th>
+        <td><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="share-host" width="{{ row.host }}" height="8"/></svg><span>{{ row.host|round|int }}%</span></td>
+        {% if q.compared %}<td><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="share-real" width="{{ row.reference }}" height="8"/></svg><span>{{ row.reference|round|int }}%</span></td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if q.reference_texts %}
+  <h4>The real model</h4>
+  <ul class="answers real">{% for text in q.reference_texts %}<li><p>{{ text }}</p></li>{% endfor %}</ul>
+  <h4>This host</h4>
+  {% endif %}
+  {% macro answer(a) %}<li{% if not a.ok %} data-failed{% endif %}><p>{{ a.text or "An empty answer" }}</p>{% if q.session %}<a href="/sessions/{{ q.session }}/turns/{{ a.index }}" title="Everything saved for this answer">Details</a>{% endif %}</li>{% endmacro %}
+  {% if not q.rows %}<ul class="answers">{% for a in q.answers[:q.first] %}{{ answer(a) }}{% endfor %}</ul>{% endif %}
+  {% set rest = q.answers if q.rows else q.answers[q.first:] %}
+  {% if rest %}
+  <details class="all"><summary>{{ "All " ~ words.plural(q.answers|length, "answer") if q.rows else "The other " ~ rest|length }}</summary><ul class="answers">{% for a in rest %}{{ answer(a) }}{% endfor %}</ul></details>
+  {% endif %}
+</div>

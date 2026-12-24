@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Verifies an answer that came with a FlashProve 2 proof, for the adapter "proofs". See spec/proofs.md.
+
+    flashprove-2 <folder> [--answer <file>] [--proof <file>]
+
+FlashProve 2 is at https://github.com/anthropics/FlashProve. Its client has to be built once,
+as its README says, and it needs Node. This program looks for it in the folder that the
+variable FLASHPROVE_2 names, or else in ~/.local/share/oiv/flashprove-2.
+
+The proof's folder holds what the client is called with. That is `kit`, which says what is
+proved, `given`, which is what the host sent, and where they are there `ids` and `requests`.
+The files with the question and the answer hold token numbers.
+
+The last line of its output is one JSON object. The words in it are the client's own last
+line, whole, since that line says what was taken on trust. It ends with 0 when the proof
+holds, 1 when it does not and 3 when the client could not tell.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def tokens(path: Path) -> list[int]:
+    return [int(piece) for piece in path.read_text(encoding="utf-8").split()]
+
+
+def end(verified, reason: str, status: int, **more) -> None:
+    print(json.dumps({"verified": verified, "reason": reason, **more}))
+    sys.exit(status)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Verifies an answer that came with a FlashProve 2 proof.")
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--answer", type=Path, help="another answer to try in place of the one in the folder")
+    parser.add_argument("--proof", type=Path, help="another proof to try in place of the one in the folder")
+    args = parser.parse_args()
+    client = Path(os.environ.get("FLASHPROVE_2") or "~/.local/share/oiv/flashprove-2").expanduser()
+    page, node = client / "tests" / "page.mjs", shutil.which("node") or shutil.which("node", path="/opt/homebrew/bin:/usr/local/bin")
+    if not page.is_file():
+        end(None, f"FlashProve 2's client is not in {client}.", 3)
+    if node is None:
+        end(None, "FlashProve 2's client needs Node, which was not found.", 3)
+    folder = args.folder.resolve()
+    about = json.loads((folder / "about.json").read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix="oiv-") as made:
+        given, requests = folder / "given", folder / "requests"
+        try:
+            asked = json.loads(requests.read_text(encoding="utf-8")) if requests.is_file() else {}
+            asked["prompt"], asked["reply"] = tokens(folder / about["question"]), tokens(args.answer or folder / about["answer"])
+        except ValueError:
+            end(False, "The question or the answer holds something that is no token number.", 1)
+        requests = Path(made) / "requests"
+        requests.write_text(json.dumps(asked) + "\n", encoding="utf-8")
+        if args.proof:
+            shutil.copytree(given, Path(made) / "given")
+            given = Path(made) / "given"
+            shutil.copyfile(args.proof, given / "proof")
+        call = [node, str(page), str(folder / "kit"), *([str(folder / "ids")] if (folder / "ids").is_file() else []), str(given), "--requests", str(requests), "--alone"]
+        began = time.monotonic()
+        ran = subprocess.run([*call, *(["--toy"] if about.get("toy") else [])], capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=client)
+        took = 1000 * (time.monotonic() - began)
+    lines = [line for line in ran.stdout.splitlines() if line.strip()]
+    model = next((line.split()[1] for line in lines if line.startswith("model ") and len(line.split()) > 1), "")
+    last = lines[-1] if lines else "FlashProve 2's client said nothing."
+    holds = {0: True, 1: False}.get(ran.returncode)
+    if holds and not last.startswith("PASSED"):
+        holds = None
+    end(holds, last, {True: 0, False: 1, None: 3}[holds], model=model, proof_ms=round(took))
+
+
+if __name__ == "__main__":
+    main()

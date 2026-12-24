@@ -1,69 +1,36 @@
+{% import "parts.html" as ui with context %}
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ frame.theme }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
-<title>{{ page_title }}, Open Inference Verifier</title>
+<meta name="color-scheme" content="{{ frame.theme }}">
+<title>{{ frame.title }}, Open Inference Verifier</title>
 <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/studio.css">
-<script src="/static/studio.js"></script>
+<link rel="stylesheet" href="/static/studio.css?v={{ version }}">
+{% block styles %}{% endblock %}
+<script src="/static/studio.js?v={{ version }}" defer></script>
 </head>
-<body data-state="{{ shell.state.state }}"{% if shell.presenting %} class="presenting"{% endif %}>
+<body{% if "side" in frame.folded %} class="side-folded"{% endif %} data-folds>
 <a class="skip" href="#main">Skip to the page</a>
-<div class="shell">
-  <div class="topbar">
-    <button class="icon-button" type="button" data-side-open aria-controls="side" aria-expanded="false">
-      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M3 5.5h14M3 10h14M3 14.5h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-      <span class="visually-hidden">Open the sidebar</span>
-    </button>
-    <a class="brand" href="/">Open Inference Verifier</a>
-  </div>
-  <nav class="side" id="side" aria-label="Studio">
-    <div class="side-top">
-      <a class="brand" href="/">Open Inference Verifier</a>
-      <button class="icon-button" type="button" data-side-toggle aria-controls="side" aria-expanded="true">
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><rect x="2.8" y="3.8" width="14.4" height="12.4" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.6 4v12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-        <span class="visually-hidden">Collapse or expand the sidebar</span>
-      </button>
-    </div>
-    <ul class="side-nav">
-      <li><a href="/"{% if shell.current == "sessions" %} aria-current="page"{% endif %}>
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M3.5 5.2h13M3.5 10h13M3.5 14.8h13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
-        <span class="side-label">Sessions</span></a></li>
-      <li><a href="/rules"{% if shell.current == "rules" %} aria-current="page"{% endif %}>
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M3 6h14M3 14h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="7.5" cy="6" r="2.2" fill="currentColor"/><circle cx="12.5" cy="14" r="2.2" fill="currentColor"/></svg>
-        <span class="side-label">Rules</span></a></li>
+<header class="top">
+  <button class="icon-button" type="button" data-fold="side" aria-controls="side" aria-expanded="{{ 'false' if 'side' in frame.folded else 'true' }}" aria-label="Fold or open the sidebar">{{ ui.icon("menu") }}</button>
+  <a class="brand" href="/"><img src="/static/mark.svg" width="26" height="26" alt=""><span>Open Inference Verifier</span></a>
+  <button class="icon-button theme" type="button" data-theme-button aria-label="Switch between dark and light">{{ ui.icon("sun" if frame.theme == "dark" else "moon") }}</button>
+</header>
+<div class="body">
+  <nav class="side" id="side" aria-label="Pages">
+    <ul>
+{% for name, (address, label, icon, step) in places.items() %}
+      <li><a href="{{ address }}"{% if frame.place == name %} aria-current="page"{% endif %} title="{{ label }}">{{ ui.icon(icon) }}<span class="side-label">{{ label }}</span></a></li>
+{% endfor %}
     </ul>
-    <div class="side-recent">
-      <h2>Recent sessions</h2>
-      {% for group in shell.nav %}
-      <h3>{{ group.day }}</h3>
-      <ul>
-        {% for s in group.sessions %}
-        <li><a href="/sessions/{{ s.id }}"{% if s.current %} aria-current="page"{% endif %} data-kind="{{ s.kind }}"><span class="dot" aria-hidden="true"></span><span class="name">{{ s.title }}</span><span class="clock">{{ s.clock }}</span></a></li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="side-none">None yet.</p>
-      {% endfor %}
-    </div>
-    <div class="side-foot">
-      <form method="post" action="/presenting">
-        <input type="hidden" name="next" value="{{ shell.path }}">
-        <input type="hidden" name="to" value="{{ 'off' if shell.presenting else 'on' }}">
-        <button class="switch" type="submit" role="switch" aria-checked="{{ 'true' if shell.presenting else 'false' }}">
-          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-          <span class="side-label">Presenting</span>
-        </button>
-        <p class="hint">{% if shell.presenting %}Host names are hidden.{% else %}Hides host names while others can see the screen.{% endif %}</p>
-      </form>
-      <p class="local">Local only. This page comes from this machine and loads nothing from anywhere else.</p>
-    </div>
+    <ul class="side-foot">
+      <li><a href="/settings"{% if frame.place == "settings" %} aria-current="page"{% endif %} title="Keys">{{ ui.icon("key") }}<span class="side-label">Keys</span></a></li>
+    </ul>
   </nav>
-  <div class="scrim" data-side-close hidden></div>
-  <main id="main" tabindex="-1">
-{% if shell.stale %}<p class="banner" role="status">The files changed and could not be read again, so these pages show what was read before. {{ shell.stale }}</p>{% endif %}
+  <main id="main" tabindex="-1" data-place="{{ frame.place }}">
+{% if frame.stale %}<p class="banner" role="status">The files changed and could not be read again, so this page shows what was read before. {{ frame.stale }}</p>{% endif %}
 {% block main %}{% endblock %}
   </main>
 </div>

@@ -139,6 +139,7 @@ def redact(value: Any, depth: int = DEPTH) -> Any:
         if depth <= 0:
             return MASK
         if isinstance(value, dict):
-            return {k: MASK if _secret(k) else redact(v, depth - 1) for k, v in value.items()}
+            named = lambda name: redact(name, depth - 1) if isinstance(name, str) else name  # a name can be a secret itself
+            return {named(k): MASK if _secret(k) else redact(v, depth - 1) for k, v in value.items()}
         return [redact(v, depth - 1) for v in value]
     return value

@@ -1,0 +1,128 @@
+"""One press of the button. Gets the answers that are missing, judges all of them and keeps a report.
+
+The answers are the ones a session saved. Where a session holds none that a mechanism can
+use, its host is asked the reference's questions first, which costs money and is only done
+after somebody saw the price and pressed the button. An answer that came with a proof is
+held against that proof and nothing else.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+from oiv.library import PROOF, Choice, Library
+from oiv.pipeline import ReferenceInfo
+from oiv.reports import Reports, make, part_of
+from oiv.sessions import proofs
+from oiv.verify import CANNOT, DIFFERS, MATCH, METHODS, Judge, Part, Result, held, outcome_of
+
+NAMES = {"token-count": "token count", "first-token": "first-token probabilities", "text-audit": "text audit"}
+
+
+@dataclass(frozen=True)
+class Subject:
+    """Whose answers are verified."""
+    session: str  # the session's id
+    host: str
+    model: str
+    source: str
+    kind: str
+    started: float | None
+
+
+def _about(reference: ReferenceInfo, library: Library) -> dict:
+    by = next((held.source.name for held in library.references() if held.id == reference.id), "")
+    return {"id": reference.id, "label": reference.label, "kind": reference.kind, "model": reference.model, "weights": reference.weights,
+            "digest": reference.run_digest, "by": by, "answers": reference.facts.get("answers")}
+
+
+def rounds(choices: list[Choice]) -> list[tuple[ReferenceInfo, list[Choice]]]:
+    """The choices that can run, by the reference they rest on, since each reference is loaded once."""
+    found: dict[str, tuple[ReferenceInfo, list[Choice]]] = {}
+    for choice in choices:
+        if choice.how != "cannot":
+            found.setdefault(choice.reference.fingerprint, (choice.reference, []))[1].append(choice)
+    return list(found.values())
+
+
+def _named(choice: Choice, method: str) -> str:
+    """What a reader calls a method of a mechanism. One built here has a name of its own in front."""
+    mechanism = choice.mechanism
+    return mechanism.name if mechanism.reference is None else f"{mechanism.name}, {NAMES[method]}"
+
+
+def _parts(choice: Choice, by_method: dict[str, Part]) -> list[dict]:
+    """What a mechanism found, held against its own marks."""
+    return [part_of(held(by_method[method], choice.mechanism.marks), _named(choice, method), mechanism=choice.mechanism.id,
+                    by=choice.mechanism.source.name, reference=choice.reference.id)
+            for method in choice.mechanism.methods if method in by_method]
+
+
+def verify(library: Library, reports: Reports, subject: Subject, choices: list[Choice], turns: list, job, exclude: str | None = None,
+           ask=None) -> str:
+    """Judges a session's answers with the mechanisms that were chosen and returns the id of the report.
+
+    `job` hears how far it has come. `ask` gets answers for the choices that need them. It is
+    called with a reference, the methods that will read the answers and a function that takes
+    the answers so far, and returns all of them and what they cost.
+    """
+    work = rounds(choices)
+    if not work:
+        raise ValueError("choose at least one mechanism that can run on this session")
+    found: dict[str, list[dict]] = {
+        choice.mechanism.id: [part_of(Part(method, CANNOT, why=choice.why), _named(choice, method), mechanism=choice.mechanism.id,
+                                      by=choice.mechanism.source.name) for method in choice.mechanism.methods]
+        for choice in choices if choice.how == "cannot"}
+    before, total, asked = 0, 0, None
+    for reference, mine in work:
+        total += len(turns) if mine[0].how == "saved" else 0
+    job.tell("Loading the reference", stage="loading", found=dict(found), answers=0, total=total, outcome=None, report=None)
+    for reference, mine in work:
+        methods = [m for m in METHODS if any(m in choice.mechanism.methods for choice in mine)]
+        judge: Judge = library.judge(reference, methods)
+
+        def told(result: Result) -> None:
+            by_method = {part.method: part for part in result.parts}
+            for choice in mine:
+                found[choice.mechanism.id] = _parts(choice, by_method)
+            job.tell("Comparing the answers", stage="judging", found=dict(found), answers=before + result.answers, total=max(total, before + result.total))
+
+        if mine[0].how == "ask":
+            def so_far(got: list, /, said: str = "Asking the host", **view) -> None:
+                told(judge.judge(got, methods))
+                job.tell(said, stage="asking", **view)
+
+            answers, asked = ask(reference, methods, so_far)
+            total += len(answers)
+        else:
+            answers = turns
+        told(judge.judge(answers, methods, exclude=exclude, told=told))
+        before += len(answers)
+    order = {choice.mechanism.id: place for place, choice in enumerate(choices)}
+    parts = [part for key in sorted(found, key=order.get) for part in found[key]]
+    outcome = outcome_of(Part(part["method"], part["outcome"]) for part in parts)
+    made = _keep(reports, subject, Result(outcome, (), before, total), parts, [_about(reference, library) for reference, _ in work], asked)
+    job.tell("Done", stage="done", outcome=outcome, report=made, answers=before, total=total)
+    return made
+
+
+def _keep(reports: Reports, subject: Subject, result: Result, parts: list[dict], references: list[dict], asked: dict | None = None) -> str:
+    session = {"id": subject.session, "source": subject.source, "kind": subject.kind, "started": subject.started}
+    return reports.save(make(result, at=time.time(), host=subject.host, model=subject.model, session=None if subject.kind == "live" else session,
+                             kind="live" if subject.kind == "live" else "session", names={}, reference=references, asked=asked, mechanisms=parts))
+
+
+def prove(library: Library, reports: Reports, subject: Subject, choices: list[Choice], proven: proofs.Proven, job) -> str:
+    """Has the proof that came with an answer verified and returns the id of the report."""
+    parts: list[dict] = []
+    for choice in choices:
+        job.tell("Verifying the proof", stage="proving")
+        verdict = proofs.verify(library.verifier(choice.mechanism), proven)
+        detail = {"made_with": proven.made_with, "bytes": proven.bytes, "seconds": verdict.seconds, "model": verdict.model, "note": proven.note}
+        parts.append(part_of(Part(PROOF, MATCH if verdict.holds else DIFFERS, answers=1, detail=detail, why=verdict.reason), choice.mechanism.name,
+                             mechanism=choice.mechanism.id, by=choice.mechanism.source.name))
+        job.tell(found={part["mechanism"]: [part] for part in parts})
+    outcome = outcome_of(Part(part["method"], part["outcome"]) for part in parts)
+    made = _keep(reports, subject, Result(outcome, (), 1, 1), parts, [])
+    job.tell("Done", stage="done", outcome=outcome, report=made)
+    return made

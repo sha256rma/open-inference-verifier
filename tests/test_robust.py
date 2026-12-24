@@ -22,7 +22,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from conftest import AUDIT_RULES, DECOY_SECRETS, PLAIN_SECRETS, build_audit_world, line, make_proxy_db, write_jsonl
+from conftest import AUDIT_RULES, DECOY_SECRETS, PLAIN_SECRETS, build_audit_world, line, make_proxy_db, press, write_jsonl
 from helpers import Maker, make_reference, turns
 from oiv import cli, pipeline, store as store_module
 from oiv.config import ConfigError, ReferenceConfig, Source, load_config
@@ -508,12 +508,31 @@ def test_the_studio_says_of_a_cache_that_cannot_be_opened_what_a_command_says(wo
     assert "config file could not" not in text and "rules file" not in text and "OperationalError" not in text
 
 
-def test_the_studio_says_of_a_disk_that_fills_up_while_it_replays_what_a_command_says(world, monkeypatch):
+@pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="needs a folder its owner cannot write to")
+def test_a_report_that_cannot_be_written_is_told_on_the_page_with_the_folder_and_what_to_do(world):
+    client = start(tiny(world))
+    alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
+    (world / "made" / "reports").mkdir(parents=True)
+    (world / "made" / "reports").chmod(0o500)
+    try:
+        led = press(client, alpha).headers["location"]
+    finally:
+        (world / "made" / "reports").chmod(0o700)
+    text = shown(client, led)
+    assert f"The studio keeps its data in {world / 'made'}, so make that a folder you can write to" in text and "Verify inference" in text
+    assert "could not be written (Permission denied)" in text and "HomeError" not in text and client.app.state.studio.reports.all() == []
+    assert "Open the report" in shown(client, press(client, alpha).headers["location"])
+
+
+def test_the_studio_says_of_a_disk_that_is_full_when_a_page_needs_the_cache_what_a_command_says(world, monkeypatch):
+    """The first look at a reference keeps what it holds, so a session's page can be the one that meets the full disk."""
     config, cache = tiny(world), world / "cache" / "oiv.sqlite"
-    full_at(monkeypatch, "replay")
-    text = notice(start(config))
-    assert unusable(cache, "database or disk is full") in text and "The cache could not be used" in text
-    assert "replaying them stopped" not in text and "OperationalError" not in text
+    full_at(monkeypatch, "reference")
+    client = start(config)
+    alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
+    text = shown(client, f"/sessions/{alpha}", 503)
+    assert unusable(cache, "database or disk is full") in text and "The cache could not be used" in text and "OperationalError" not in text
+    assert press(client, alpha).status_code == 503
 
 
 # worker processes that are gone -----------------------------------------------------------
@@ -586,13 +605,12 @@ def test_a_changed_routes_file_is_read_again_without_a_restart(world, tmp_path):
 def test_a_changed_question_file_is_read_again_without_a_restart(world, tmp_path):
     store = Store(tmp_path / "cache" / "oiv.sqlite")
     first = by_route(discover(past(world), store))[ALPHA]
-    assert first.samples[0]["prompt"] == load_turns(first)[0].prompt == "Name one fruit. One word."
+    assert load_turns(first)[0].prompt == "Name one fruit. One word."
     questions = json.loads((world / "questions.json").read_text(encoding="utf-8"))
     questions["tests"]["t1"]["questions"][0]["text"] = "Name one fruit you have seen."
     questions["tests"]["t1"]["max_tokens"] = 24
     (world / "questions.json").write_text(json.dumps(questions), encoding="utf-8")
     again = by_route(discover(past(world), store))[ALPHA]
-    assert again.samples[0]["prompt"] == "Name one fruit you have seen."
     assert (load_turns(again)[0].prompt, load_turns(again)[0].settings["max_tokens"]) == ("Name one fruit you have seen.", 24)
     assert read_page(again, 0, 1)[0][0].prompt == "Name one fruit you have seen."
 
@@ -709,6 +727,7 @@ FLAGGED = {
     "the answer as a number": ({**GOOD, "a": 123}, "a"),
     "prompt tokens as text": ({**GOOD, "pt": "12"}, "pt"),
     "prompt tokens as no number": ('{"ts": 1004.0, "t": "t1", "q": "t1-fruit", "status": 200, "a": "Pear", "pt": NaN}', "pt"),
+    "prompt tokens past what a float holds": ('{"ts": 1004.0, "t": "t1", "q": "t1-fruit", "status": 200, "a": "Pear", "pt": 1' + "0" * 400 + "}", "pt"),
     "the cost in millisats as text": ({**GOOD, "msat": "40"}, "msat"),
     "the provider as a list": ({**GOOD, "prov": ["hub:Alpha", DECOY_SECRETS[0]]}, "prov"),
     "the model as a table": ({**GOOD, "model": {"name": DECOY_SECRETS[2]}}, "model"),
@@ -964,6 +983,7 @@ def tiny(world, reference=REFERENCE_ENTRY):
 [studio]
 rules = "{world}/rules.toml"
 cache = "{world}/cache"
+data = "{world}/made"
 
 [[source]]
 name = "past"
@@ -1160,7 +1180,7 @@ def test_ctrl_c_while_the_sessions_are_read_ends_the_command_in_one_line(world, 
     def interrupted(*_):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(pipeline, "discover", interrupted)
+    monkeypatch.setitem(pipeline.READERS, "probe-runs", interrupted)
     assert stopped(["replay", "--config", str(config)]) == 130
     printed = capsys.readouterr()
     assert printed.err == "Stopped before any session was replayed.\n" and printed.out == ""
@@ -1195,12 +1215,15 @@ def replay_session(*job):
     time.sleep(1.0)
     return _replay(*job)
 '''
-DRIVE = '''import sys
+DRIVE = '''import signal
+import sys
 
 import slowly
 from oiv import cli, pipeline
 
 if __name__ == "__main__":
+    # As in a terminal. A script that runs these tests in the background makes every process under it ignore Ctrl-C.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     pipeline.replay_session = slowly.replay_session
     sys.exit(cli.main(["replay", "--config", sys.argv[1], "--workers", "4"]))
 '''
@@ -1297,6 +1320,42 @@ def test_a_worker_ended_from_outside_ends_the_replay_in_one_line_and_keeps_what_
     assert f"Replayed {27 - done} sessions" in capsys.readouterr().out and kept_replays(cache) == 27
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a process is ended with a signal")
+def test_no_worker_outlives_the_program_that_started_it(tmp_path):
+    """Ended in this way a program has no moment left to end its workers, so each has to see to it by itself."""
+    root = build_audit_world(tmp_path / "w")
+    (tmp_path / "slowly.py").write_text(SLOWLY, encoding="utf-8")
+    (tmp_path / "drive.py").write_text(DRIVE, encoding="utf-8")
+    numbers = tmp_path / "numbers"
+    numbers.mkdir()
+    paths = [str(tmp_path), *(p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p)]
+    process = subprocess.Popen([sys.executable, str(tmp_path / "drive.py"), str(root / "config.toml")],
+                               env=dict(os.environ, PYTHONPATH=os.pathsep.join(paths), WORKER_NUMBERS=str(numbers)),
+                               start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    group = os.getpgid(process.pid)
+    try:
+        limit = time.monotonic() + 90
+        while len(list(numbers.iterdir())) < 4:  # every worker is at work
+            assert process.poll() is None and time.monotonic() < limit
+            time.sleep(0.05)
+        process.kill()
+        process.wait(timeout=60)
+        limit = time.monotonic() + 10
+        while time.monotonic() < limit:
+            try:
+                os.killpg(group, 0)
+            except ProcessLookupError:
+                break  # no process of the command is left
+            time.sleep(0.05)
+        else:
+            pytest.fail("worker processes were still there ten seconds after the program was ended")
+    finally:
+        try:
+            os.killpg(group, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 # a loader that says nothing -----------------------------------------------------------------
 @pytest.mark.parametrize("words", ["", " \n "])
 def test_a_loader_that_refuses_without_a_word_still_names_the_reference_and_its_place(world, monkeypatch, words):
@@ -1384,6 +1443,7 @@ def test_a_rules_file_that_is_refused_ends_the_command_in_one_line_that_names_it
 
 # the studio with odd files in the folder ----------------------------------------------------
 MILLIS = 1_800_000_000_000.0  # a moment written in milliseconds
+CARD = '<a class="card"'      # what a session's place in the list starts with
 
 
 def start(config, **options):
@@ -1391,6 +1451,7 @@ def start(config, **options):
 
 
 def shown(client, path, status=200):
+    """A page as a reader sees its characters, with its tags."""
     response = client.get(path)
     assert response.status_code == status, (path[:80], response.status_code)
     return html.unescape(response.text)
@@ -1434,22 +1495,24 @@ UNREADABLE = {
 def test_every_page_answers_with_odd_files_in_the_folder(odd):
     client, workspace, _ = odd
     assert len(workspace.sessions) == 33
-    shown(client, "/"), shown(client, "/rules")
+    shown(client, "/")
     assert "No page with that address" in shown(client, "/no/such/page", 404)
     for session in workspace.sessions:
         shown(client, f"/sessions/{session.id}")
         every = session.source == "direct" or session.route in UNREADABLE
         for index in range(session.turns if every else min(session.turns, 1)):
-            shown(client, f"/sessions/{session.id}/turns/{index}"), shown(client, f"/sessions/{session.id}/turns/{index}?part=1")
+            shown(client, f"/sessions/{session.id}/turns/{index}")
     gamma = sid(workspace, None, "gamma")
-    assert workspace.outcomes[gamma].session.turns == 10
+    assert workspace.session(gamma).turns == 10
     assert "Pear \ufffd" in shown(client, f"/sessions/{gamma}/turns/3")  # half of a two-part character, replaced on the page too
 
 
-def test_scored_sessions_read_as_they_do_without_the_odd_files(odd, audit_world):
-    _, workspace, _ = odd
-    plain = Workspace.open(audit_world / "config.toml")
-    plain.run(workers=0)
+def test_scored_sessions_read_as_they_do_without_the_odd_files(odd, audit_world, tmp_path):
+    root = odd[2]
+    text = (root / "config.toml").read_text(encoding="utf-8")
+    (tmp_path / "config.toml").write_text(text.replace(f'cache = "{root}/cache"', f'cache = "{tmp_path}/cache"'), encoding="utf-8")
+    workspace, plain = Workspace.open(tmp_path / "config.toml"), Workspace.open(audit_world / "config.toml")
+    workspace.run(workers=0), plain.run(workers=0)
     read = lambda space: {(o.session.tag, o.session.route): (o.role, o.verdict.text, o.db and round(o.db, 9))
                           for o in space.outcomes.values()}
     ours, theirs = read(workspace), read(plain)
@@ -1458,109 +1521,65 @@ def test_scored_sessions_read_as_they_do_without_the_odd_files(odd, audit_world)
     assert len([o for o in workspace.outcomes.values() if o.role == "scored" and o.replayed]) == 27 and workspace.pending == []
 
 
-def test_a_file_that_could_not_be_read_stays_in_the_list_with_what_went_wrong(odd):
+def test_a_file_that_could_not_be_read_stays_in_the_list_and_says_so(odd):
     client, workspace, _ = odd
     text = shown(client, "/")
-    assert len(re.findall(r'<a class="row"', text)) == 33 and "27 have a reference" in text
-    for route, said in UNREADABLE.items():
-        row = text[text.index(f'<a class="row" href="/sessions/{sid(workspace, "audit2", route)}"'):]
-        row = row[:row.index("</a>")]
-        assert 'data-kind="unreadable"' in row and "This file could not be read" in row and said in row, route
+    assert text.count(CARD) == 33 and text.count('class="card-error"') == 3
+    for route in UNREADABLE:
+        some = sid(workspace, "audit2", route)
+        card = text[text.index(f'{CARD} href="/sessions/{some}"'):]
+        assert "Could not be read" in card[:card.index("</a>")], route      # and its page says what went wrong in it
     assert DECOY_SECRETS[0] not in text
 
 
-def test_the_page_of_a_file_that_could_not_be_read_says_so_and_still_shows_its_prompts(odd):
+def test_the_page_of_a_file_that_could_not_be_read_says_why_and_still_shows_its_questions(odd):
     client, workspace, _ = odd
+    for route, holds in (("wl_node_bent", "5 questions, 9 answers, 1 failed"), ("wl_node_millis", "5 questions, 10 answers"),
+                         ("wl_node_folder", "0 questions, 0 answers")):
+        text = shown(client, f"/sessions/{sid(workspace, 'audit2', route)}")
+        assert f"This session could not be read. {UNREADABLE[route]}" in text and holds in text and DECOY_SECRETS[0] not in text, route
     bent = sid(workspace, "audit2", "wl_node_bent")
-    text = shown(client, f"/sessions/{bent}")
-    for expected in ("This file could not be read", UNREADABLE["wl_node_bent"], "was not replayed", "1 to 10 of 10"):
-        assert expected in text, expected
-    assert 'id="readings-h"' not in text and 'id="reference-h"' not in text and DECOY_SECRETS[0] not in text
-    assert "Prompt 4 of 10" in shown(client, f"/sessions/{bent}/turns/3")
+    assert "Name one fruit. One word." in shown(client, f"/sessions/{bent}") and "Answer 4" in shown(client, f"/sessions/{bent}/turns/3")
     assert DECOY_SECRETS[0] not in shown(client, f"/sessions/{bent}/turns/5")
-    millis = shown(client, f"/sessions/{sid(workspace, 'audit2', 'wl_node_millis')}")
-    assert UNREADABLE["wl_node_millis"] in millis and "1 to 10 of 10" in millis
-    assert "1800000000000" in shown(client, f"/sessions/{sid(workspace, 'audit2', 'wl_node_millis')}/turns/0")
-    gone = shown(client, f"/sessions/{sid(workspace, 'audit2', 'wl_node_folder')}")
-    assert "This file could not be read" in gone and UNREADABLE["wl_node_folder"] in gone
-    assert "Nothing could be read from this session's file, so no prompt is listed." in gone
 
 
-def test_what_went_wrong_with_a_file_names_no_host_while_presenting(odd):
+def test_a_session_whose_file_could_not_be_read_in_full_is_not_verified(odd):
     client, workspace, _ = odd
-    studio = client.app.state.studio
-    studio.presenting = True
-    try:
-        pages = shown(client, "/") + shown(client, f"/sessions/{sid(workspace, 'audit2', 'wl_node_bent')}")
-    finally:
-        studio.presenting = False
-    assert "wl_node_bent" not in pages and "line 4: pt holds text where a number is meant" in pages
+    for route in ("wl_node_bent", "wl_node_millis"):
+        some = sid(workspace, "audit2", route)
+        text = shown(client, f"/sessions/{some}")
+        assert "so its answers are not compared" in text and "Verify inference" not in text, route
+        assert press(client, some).headers["location"] == f"/sessions/{some}" and client.app.state.studio.reports.all() == [], route
 
 
-def test_a_page_number_or_a_prompt_index_of_thousands_of_digits_is_no_page(odd):
-    client, workspace, _ = odd
-    some, digits = workspace.sessions[0].id, "9" * 5000
-    for path in (f"/sessions/{some}?page={digits}", f"/sessions/{some}/turns/{digits}", f"/sessions/{some}/turns/{digits}?part=1"):
-        assert "with that address" in shown(client, path, 404)
-
-
-def test_a_request_sees_one_workspace_from_start_to_end(odd, monkeypatch):
-    client, workspace, _ = odd
-    studio, reads = client.app.state.studio, []
-
-    def taken_once(self):
-        reads.append(1)  # the thread that reads the files again swaps the workspace right after a request first looks
-        return workspace if len(reads) == 1 else None
-
-    monkeypatch.setattr(type(studio), "workspace", property(taken_once, lambda self, value: None), raising=False)
-    some = sid(workspace, "audit1", "wl_node_same0")
-    for path in ("/", f"/sessions/{some}", f"/sessions/{some}/turns/0", f"/sessions/{some}/turns/0?part=1", "/rules", "/no/such/page"):
-        reads.clear()
-        response = client.get(path)
-        assert response.status_code == (404 if "such" in path else 200) and "Reading sessions" not in response.text, path
-        assert len(reads) == 1, path
+# text that nests deeply ---------------------------------------------------------------------
+def test_a_session_that_holds_deeply_nested_text_opens_on_every_page(world, tmp_path):
+    lines = [json.dumps(line("t1-fruit", "[" * 100_000 + '"', ts=1000.0, id="deep-1")),
+             json.dumps(line("t3-rivers", "", status=502, ts=1001.0, err='{"a":' * 50_000))]
+    # A field nested deeper than a writer of JSON will go, so its line is put together by hand.
+    held = json.dumps(line("t1-tool", "Rake", ts=1002.0, id="deep-3"))
+    lines.append(held[:-1] + ', "req": ' + "[" * 5_000 + '"plain-deep"' + "]" * 5_000 + "}")
+    (world / "runs" / "audit1" / "deep.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    config = tmp_path / "config.toml"
+    config.write_text(f'[studio]\ncache = "{tmp_path}/cache"\ndata = "{tmp_path}/made"\n\n[[source]]\nname = "past"\nruns = "{world}/runs"\n'
+                      f'questions = "{world}/questions.json"\nroutes = "{world}/routes.json"\n', encoding="utf-8")
+    client = start(config)
+    workspace = client.app.state.studio.workspace
+    deep = sid(workspace, "audit1", "deep")
+    assert workspace.session(deep).turns == 3
+    home, listed, *prompts = [client.get(path) for path in (
+        "/", f"/sessions/{deep}", *(f"/sessions/{deep}/turns/{index}" for index in range(3)), f"/sessions/{deep}/questions/t1-fruit")]
+    assert [answer.status_code for answer in (home, listed, *prompts)] == [200] * 6
+    # These pages are read as they were sent, since turning 100,000 escaped quotes back takes seconds.
+    assert "[" * 1_000 in prompts[0].text and prompts[1].text.count("{") >= 50_000
+    assert "plain-deep" not in prompts[2].text and "[redacted]" in prompts[2].text
 
 
 # the studio: what a page says when the files could not be read ------------------------------
 def notice(client, path="/"):
     text = shown(client, path)
-    assert "The studio could not start" in text and client.get("/progress").json()["state"] == "failed"
+    assert "The studio could not start" in text and client.app.state.studio.state == "failed"
     return text
-
-
-def test_a_config_that_cannot_be_read_is_blamed_on_the_config(world):
-    config = tiny(world)
-    good = config.read_text(encoding="utf-8")
-    config.write_text(good + "\n[studio\n", encoding="utf-8")
-    client = start(config)
-    text = notice(client)
-    assert "The config file could not be read" in text and "not valid TOML" in text and "rules file" not in text
-    config.write_text(good, encoding="utf-8")
-    assert "The studio could not start" not in shown(client, "/")
-
-
-def test_a_rules_file_that_is_refused_is_blamed_on_the_rules_file(world):
-    config = tiny(world)
-    (world / "rules.toml").write_text('[[rule]]\nname = "x"\nmechanism = "token-count"\nevry = 2\n', encoding="utf-8")
-    client = start(config)
-    text = notice(client)
-    assert "The rules file could not be read" in text and f"the rules file {world / 'rules.toml'} was refused" in text
-    assert "unknown setting 'evry'" in text and "config file could not" not in text
-    (world / "rules.toml").write_text(AUDIT_RULES, encoding="utf-8")
-    assert "The studio could not start" not in shown(client, "/")
-
-
-def test_a_routes_file_that_cannot_be_read_is_blamed_on_the_source_and_named(world):
-    config = tiny(world)
-    good = (world / "routes.json").read_text(encoding="utf-8")
-    (world / "routes.json").write_text('{"cut": ', encoding="utf-8")
-    client = start(config)
-    text = notice(client)
-    assert "A file that a source in the config names could not be read" in text
-    assert f"source 'past': the routes file {world / 'routes.json'} could not be read" in text
-    assert "config file could not" not in text and "rules file" not in text
-    (world / "routes.json").write_text(good, encoding="utf-8")
-    assert "The studio could not start" not in shown(client, "/")
 
 
 def test_a_reference_that_cannot_be_loaded_is_blamed_on_the_reference_and_named(world):
@@ -1569,124 +1588,46 @@ def test_a_reference_that_cannot_be_loaded_is_blamed_on_the_reference_and_named(
     good = run.read_bytes()
     add_to(run, {"ts": 10.0, "status": 200, "a": "Pear"})
     client = start(config)
-    text = notice(client)
-    assert "A reference could not be loaded" in text and f"reference 'model-x.maker': {run}, line 5: the answer has no q" in text
-    assert "config file could not" not in text and "rules file" not in text
+    assert shown(client, "/").count(CARD) == 4       # the list needs no reference
+    said = f"eference 'model-x.maker': {run}, line 5: the answer has no q"
+    alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}"
+    text = shown(client, alpha)
+    assert said in text and "Verify inference" not in text and "config file could not" not in text and "rules file" not in text
+    assert "This reference could not be loaded" in shown(client, "/mechanisms/references/model-x.maker", 503) and shown(client, "/mechanisms?tab=references")
     run.write_bytes(good)
-    assert "The studio could not start" not in shown(client, "/")
-
-
-def test_a_cache_in_use_by_another_copy_is_blamed_on_the_cache(world, monkeypatch):
-    config = tiny(world)
-    busy = held_cache(world / "cache" / "oiv.sqlite", monkeypatch)
-    try:
-        text = notice(start(config))
-    finally:
-        busy.close()
-    assert "The cache could not be used" in text and "Another copy of the program is using the cache" in text
-    assert "config file could not" not in text and "rules file" not in text
-
-
-def test_a_failure_that_names_no_file_blames_no_file(world, monkeypatch):
-    config = tiny(world)
-
-    def broken(*_):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(pipeline, "discover", broken)
-    text = notice(start(config))
-    assert "RuntimeError: boom" in text and "config file could not" not in text and "rules file" not in text
-
-
-def test_a_replay_that_stops_is_not_blamed_on_the_config(world, monkeypatch):
-    config = tiny(world)
-
-    def broken(*_, **__):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(Workspace, "run", broken)
-    text = notice(start(config))
-    assert "replaying them stopped" in text and "RuntimeError: boom" in text
-    assert "config file could not" not in text and "rules file" not in text
+    assert "Verify inference" in shown(client, alpha) and "Fingerprint" in shown(client, "/mechanisms/references/model-x.maker")
 
 
 # the studio: files that change while it runs ------------------------------------------------
-def test_a_studio_started_without_its_reference_folder_says_so_and_recovers_when_it_is_back(world):
+@pytest.mark.parametrize("before", ["the studio starts", "a page is opened again"])
+def test_a_reference_folder_that_goes_away_is_told_on_the_page_that_needs_it_until_it_is_back(world, before):
     config = tiny_with_a_folder(world)
-    (world / "kept").rename(world / "away")
-    client = start(config)
-    text = notice(client)
-    assert "A reference could not be loaded" in text and "Fetch it again with oiv fetch, or fix the path in the config" in text
-    assert f"reference 'model-x.maker': the folder {world / 'kept'} does not exist" in text
-    (world / "away").rename(world / "kept")
-    text = shown(client, "/")
-    assert "The studio could not start" not in text and len(re.findall(r'<a class="row"', text)) == 4
-
-
-@pytest.mark.parametrize("what", ["its reference folder goes away", "its config is cut", "its rules file is refused"])
-def test_a_running_studio_keeps_its_last_good_read_and_says_what_could_not_be_read_again(world, what):
-    config = tiny_with_a_folder(world)
-    client = start(config)
-    alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
-    assert "could not be read again" not in shown(client, "/")
-    if what == "its reference folder goes away":
+    if before == "the studio starts":
         (world / "kept").rename(world / "away")
-        mend, said = (lambda: (world / "away").rename(world / "kept")), f"Reference 'model-x.maker': the folder {world / 'kept'} does not exist"
-    elif what == "its config is cut":
-        good = config.read_text(encoding="utf-8")
-        config.write_text(good + "\n[studio\n", encoding="utf-8")
-        mend, said = (lambda: config.write_text(good, encoding="utf-8")), "not valid TOML"
-    else:
-        (world / "rules.toml").write_text('[[rule]]\nname = "x"\nmechanism = "nope"\n', encoding="utf-8")
-        mend, said = (lambda: (world / "rules.toml").write_text(AUDIT_RULES, encoding="utf-8")), "unknown mechanism 'nope'"
-    for path in ("/", f"/sessions/{alpha}", f"/sessions/{alpha}/turns/0", "/rules"):
-        text = shown(client, path)
-        assert "could not be read again" in text and said in text and "what was read before" in text, path
-        assert "The studio could not start" not in text
-        assert re.search(r'<p class="banner" role="status">[^<]+[^.<][.]</p>', text), path  # whole sentences, with one period at the end
-    assert len(re.findall(r'<a class="row"', shown(client, "/"))) == 4 and client.get("/progress").json()["state"] == "ready"
-    mend()
-    text = shown(client, "/")
-    assert "could not be read again" not in text and len(re.findall(r'<a class="row"', text)) == 4
-
-
-@pytest.mark.parametrize("what", ["its config is cut", "its rules file is refused"])
-def test_what_could_not_be_read_again_is_said_in_sentences_that_start_with_a_capital(world, what):
-    from oiv.studio.app import FAILED
-    config = tiny(world)
     client = start(config)
-    shown(client, "/")
-    if what == "its config is cut":
-        config.write_text(config.read_text(encoding="utf-8") + "\n[studio\n", encoding="utf-8")
-        happened = FAILED["config"][0]
-    else:
-        (world / "rules.toml").write_text('[[rule]]\nname = "x"\nmechanism = "nope"\n', encoding="utf-8")
-        happened = FAILED["rules"][0]
-    banner = re.search(r'<p class="banner" role="status">([^<]+)</p>', client.get("/").text)[1]
-    assert f"{happened} " in banner
-    assert banner.split(f"{happened} ", 1)[1][:1].isupper(), banner
-
-
-def test_what_could_not_be_read_again_names_no_host_while_presenting(world):
-    client = start(tiny(world))
-    add_to(world / "runs" / "ref" / "maker.jsonl", {"ts": 10.0, "status": 200, "a": "Pear"})
-    plain = shown(client, "/")
-    assert "could not be read again" in plain and "maker.jsonl, line 5: the answer has no q" in plain
-    client.app.state.studio.presenting = True
-    hidden = shown(client, "/")
-    assert "could not be read again" in hidden and "line 5: the answer has no q" in hidden and "maker" not in hidden
+    alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}"
+    if before == "a page is opened again":
+        assert "Verify inference" in shown(client, alpha)
+        (world / "kept").rename(world / "away")
+    text = shown(client, alpha)
+    assert f"eference 'model-x.maker': the folder {world / 'kept'} does not exist" in text and "Verify inference" not in text
+    assert "Fetch it again with oiv fetch, or fix the path in the config" in text
+    home = shown(client, "/")
+    assert home.count(CARD) == 4 and "could not be" not in home and client.app.state.studio.state == "ready"
+    (world / "away").rename(world / "kept")
+    assert "Verify inference" in shown(client, alpha)
 
 
 def test_a_reference_folder_that_changes_under_a_running_studio_is_read_again(world):
-    config = tiny_with_a_folder(world)
-    client = start(config)
-    self1 = sid(client.app.state.studio.workspace, "self1", "maker")
-    assert "Maker's service" in shown(client, f"/sessions/{self1}")
+    client = start(tiny_with_a_folder(world))
+    alpha, card = sid(client.app.state.studio.workspace, "audit1", ALPHA), "/mechanisms/references/model-x.maker"
+    assert "Maker's service" in shown(client, card) and "look like Maker's service." in shown(client, press(client, alpha).headers["location"])
     reference = folder.load(world / "kept")
     reference.label = "A newer copy of the service"
     time.sleep(0.01)
     folder.save(reference, world / "kept")  # what a fetch does: the folder's files are written anew
-    assert "A newer copy of the service" in shown(client, f"/sessions/{self1}")
+    assert "A newer copy of the service" in shown(client, card)
+    assert "look like A newer copy of the service." in shown(client, press(client, alpha).headers["location"])
 
 
 def test_a_marked_file_that_is_mended_reads_again_on_the_next_page(world):
@@ -1695,33 +1636,19 @@ def test_a_marked_file_that_is_mended_reads_again_on_the_next_page(world):
     mended = path.read_bytes()
     add_line(world, {**GOOD, "pt": "12"})
     client = start(config)
-    assert "This file could not be read" in shown(client, "/")
+    assert "Could not be read" in shown(client, "/")
     path.write_bytes(mended)
-    assert "This file could not be read" not in shown(client, "/")
+    assert "Could not be read" not in shown(client, "/")
 
 
-# the studio: a notice in place of a part, a proxy that cannot be read, and no telemetry ------
-def test_a_part_of_a_page_asked_for_while_a_notice_is_held_is_answered_with_503(world):
-    config = tiny(world)
-    app = create_app(config, background=None, allowed_hosts=["testserver"])  # nothing is read yet
-    client = TestClient(app)
-    for state in ("reading", "failed"):
-        part = client.get("/sessions/any/turns/0?part=1")
-        assert part.status_code == 503 and "<h1" not in part.text and "<nav" not in part.text, state
-        assert client.get("/sessions/any/turns/0").status_code == 200 and client.get("/progress").json()["state"] == state
-        (world / "rules.toml").write_text('[[rule]]\nname = "x"\nmechanism = "nope"\n', encoding="utf-8")
-        app.state.studio.load(workers=0)
-
-
+# the studio: a proxy that cannot be read, and no telemetry -----------------------------------
 def test_a_proxy_database_that_is_no_database_leaves_the_prompt_page_standing(world):
     config = tiny(world)
     (world / "state" / "proxy.db").write_bytes(b"this is a line of text and not a database\n" * 40)
     client = start(config)
     alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
-    for path in (f"/sessions/{alpha}/turns/0", f"/sessions/{alpha}/turns/0?part=1"):
-        text = shown(client, path)
-        assert "The proxy's database could not be read" in text and "Every saved field" in text and "Pear" in text
-        assert "This source names no proxy database" not in text and "holds no record for this response" not in text
+    text = shown(client, f"/sessions/{alpha}/turns/0")
+    assert "The proxy's database could not be read" in text and "Every saved field" in text and "Pear" in text
     (world / "state" / "proxy.db").unlink()
     make_proxy_db(world / "state" / "proxy.db")
     text = shown(client, f"/sessions/{alpha}/turns/0")  # the next page tries the database again

@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 from oiv.config import ConfigError, ReferenceConfig
-from oiv.references.model import Answer, Reference, Run
+from oiv.references.model import STATISTIC_KEYS, Answer, Reference, Run
 from oiv.sessions.probe_runs import each_line, reason
 
 # Which statistics score which test, as the audit's criterion note fixed them.
@@ -84,6 +84,13 @@ def _declared(path: Path) -> dict:
         raise Unloadable(f"the question file {path} could not be read ({reason(error)})") from None
 
 
+def _statistics(test: str, named, path: Path) -> list[str]:
+    """The statistics a question file names for a test, or the usual ones where it names none."""
+    if named and not (isinstance(named, list) and all(isinstance(one, str) and one in STATISTIC_KEYS for one in named)):
+        raise Unloadable(f"the question file {path} names statistics for the test {test!r} that are not known. The known ones are {', '.join(STATISTIC_KEYS)}")
+    return list(named or DEFAULT_STATISTICS.get(test, []))
+
+
 def _load(config: ReferenceConfig) -> Reference:
     if not config.reference_run:
         raise Unloadable("the config entry names no reference_run, the file that holds its answers")
@@ -105,7 +112,7 @@ def _load(config: ReferenceConfig) -> Reference:
             if test in asked:
                 tests[test] = {
                     "temperature": spec.get("temperature"), "max_tokens": spec.get("max_tokens"),
-                    "statistics": list(spec.get("statistics") or DEFAULT_STATISTICS.get(test, [])),
+                    "statistics": _statistics(test, spec.get("statistics"), config.questions),
                 }
     for test in sorted(asked - set(tests)):
         tests[test] = {"temperature": None, "max_tokens": None, "statistics": list(DEFAULT_STATISTICS.get(test, []))}

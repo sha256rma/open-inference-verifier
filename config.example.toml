@@ -1,46 +1,35 @@
 # Open Inference Verifier, example config.
 #
-# Copy this file to ~/.config/oiv/config.toml and point it at your own files. Every path
-# in it is made up. Your files are read where they are and are never copied.
+# Copy this file to ~/.config/oiv/config.toml. As it stands it lists the conversations
+# OpenCode saves on this machine. Everything else in it is optional, and every path is made
+# up. Your files are read where they are and are never changed.
 #
 # A line that starts with # and no space is an optional setting. Remove the # to switch it on.
 
 [studio]
 # The port the studio listens on. It listens on this machine only.
 port = 8740
-# true starts the studio with host names hidden, for when others can see the screen.
-presenting = false
-# A rules file of your own (spec/rules.md). Left out, the rules that ship with the program run.
-#rules = "~/.config/oiv/rules.toml"
-# Where replays are kept so they are worked out once.
+# Where the studio keeps what you make in it, which is keys, references, reports and receipts.
+#data = "~/.local/share/oiv"
+# Where a summary of each session and each measurement is kept, so they are worked out once.
 #cache = "~/.cache/oiv"
+# A rules file for the replay command (spec/rules.md). Left out, the rules that ship with the
+# program run.
+#rules = "~/.config/oiv/rules.toml"
 
-# A reference service hands out reference folders (spec/reference.md). The fetch command
-# downloads them and prints the entry to paste into this file for each one. The token is
-# read from a file, so it is never typed on a command line.
-#[service]
-#url = "https://service.example/references"
-#token_file = "~/.config/oiv/service-token"
-
-# Names shown on screen. A response reports its provider as "router:Name", as "generic:host"
-# or as a bare name. These tables give each part the name a person reads.
-[display.routers]
-router = "Router"
-
-[display.hosts]
-"api.example.com" = "Example API"
-
-[display.providers]
-example = "Example"
-
-# A source is a folder of past sessions, one probe-run file per session (spec/probe-runs.md).
+# Sessions of open models that OpenCode saved. It opens OpenCode's database read-only.
 [[source]]
-name = "past-sessions"
-runs = "/path/to/sessions/runs"
+name = "opencode"
+adapter = "opencode"
+
+# A folder of test sessions, one probe-run file per session (spec/probe-runs.md).
+#[[source]]
+#name = "past-sessions"
+#runs = "/path/to/sessions/runs"
 # The question file gives each question its text and each test its request settings.
-questions = "/path/to/sessions/questions.json"
+#questions = "/path/to/sessions/questions.json"
 # The model the sessions asked for. Left out, the model most answers reported is used.
-model = "model-name"
+#model = "model-name"
 # Details of each route, shown on the session page.
 #routes = "/path/to/sessions/routes.json"
 # A local proxy's database, opened read-only, for what the proxy recorded about each response.
@@ -48,33 +37,51 @@ model = "model-name"
 # Request settings per test, when they differ from the question file.
 #settings = { t1 = { temperature = 1.0, max_tokens = 16 } }
 
-# A second source, a flat folder of sessions that all went through one router.
+# Another folder, flat this time, with sessions that all went through one router.
 #[[source]]
 #name = "direct-sessions"
 #runs = "/path/to/direct/runs"
-#via = "router"
+#via = "openrouter"
+
+# Answers that came with a proof, one folder for each, and the program that verifies them
+# (spec/proofs.md).
+#[[source]]
+#name = "proved-answers"
+#adapter = "proofs"
+#runs = "/path/to/proofs"
+#verifier = "/path/to/open-inference-verifier/verifiers/flashprove-2"
+
+# Who gives you references. The name is shown for the references listed in this file. A
+# reference service hands out reference folders (spec/reference.md), and the fetch command
+# downloads them and prints the entry to paste here for each one. The token is read from a
+# file, so it is never typed on a command line.
+#[service]
+#name = "Example Lab"
+#url = "https://service.example/references"
+#token_file = "~/.config/oiv/service-token"
 
 # A reference is a set of answers from a source you trust, for one model (spec/reference.md).
-# A session is paired with the first reference listed for its model and reasoning mode.
-# This one is read in place from probe-run files.
-[[reference]]
-id = "model-name.maker-api"
-# The label finishes the result, as in "Matches the maker's service".
-label = "the maker's service"
-kind = "maker-api"
-model = "model-name"
-adapter = "probe-runs"
-reference_run = "/path/to/sessions/runs/ref/maker.jsonl"
-honest_runs = ["/path/to/sessions/runs/self1/maker.jsonl", "/path/to/sessions/runs/self2/maker.jsonl"]
-questions = "/path/to/sessions/questions.json"
+# You can build one in the studio, and then it needs no entry here. A session is paired with
+# the first reference listed for its model and reasoning mode. This one is read in place from
+# probe-run files.
+#[[reference]]
+#id = "model-name.maker-api"
+# The label finishes the result, as in "These answers look like the maker's service".
+#label = "the maker's service"
+#kind = "maker-api"
+#model = "model-name"
+#adapter = "probe-runs"
+#reference_run = "/path/to/sessions/runs/ref/maker.jsonl"
+#honest_runs = ["/path/to/sessions/runs/self1/maker.jsonl", "/path/to/sessions/runs/self2/maker.jsonl"]
+#questions = "/path/to/sessions/questions.json"
 # Providers known to be the reference's own source, as sessions report them.
-same_service = ["generic:api.example.com", "router:Example"]
+#same_service = ["generic:api.example.com", "openrouter:Example"]
 # The seed fixes how the reference is split in halves, so a result repeats from run to run.
-seed = 1
+#seed = 1
 # A mechanism can split with a seed of its own.
 #seeds = { first-token = 1 }
 
-# A reference kept as a folder, here one built from weights run on your own machine.
+# A reference kept as a folder, here one built from weights run on a machine of your own.
 # The folder says what its answers are, so kind, weights and model have to agree with it
 # when they are given. label and same_service are yours to set.
 #[[reference]]
@@ -86,6 +93,17 @@ seed = 1
 #path = "/path/to/references/other-model.own-gpu"
 #weights = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 #same_service = ["own-machine"]
+
+# Names shown on screen. A response reports its provider as "router:Name", as "generic:host"
+# or as a bare name. These tables give each part the name a person reads.
+#[display.routers]
+#router = "Router"
+
+#[display.hosts]
+#"api.example.com" = "Example API"
+
+#[display.providers]
+#example = "Example"
 
 # Score files an earlier scoring run left behind. The validate command scores the same
 # sessions again, with the same number of answers per test, and lists every difference.

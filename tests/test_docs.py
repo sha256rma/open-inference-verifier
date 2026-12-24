@@ -1,6 +1,5 @@
 """The docs are held to the code. Examples in them have to load, and names in them have to exist."""
 import argparse
-import dataclasses
 import inspect
 import json
 import re
@@ -8,19 +7,22 @@ import tomllib
 from pathlib import Path
 
 from helpers import make_reference
-from oiv import cli, fetch
+from oiv import asking, cli, config as settings, fetch, gate, home, library, reports
 from oiv.config import DEFAULT_PORT, Config, Source, load_config
-from oiv.mechanisms import first_token, text_audit, token_count
+from oiv.mechanisms import first_token, samples, text_audit, token_count
 from oiv.references import folder
 from oiv.references.model import KINDS, STATISTIC_KEYS
 from oiv.rules.model import MECHANISMS, RESULT_KEYS, RULE_KEYS, WHEN_KEYS, load_rules, parse_rules
 from oiv.score import decibans, wording
-from oiv.sessions import proxy_db
+from oiv.sessions import probe_runs, proofs, proxy_db
 from oiv.sessions.probe_runs import discover, load_turns
+from oiv.verify import MANY_ANSWERS, MANY_HELD, Result
+from oiv.studio import words as studio_words
+from oiv.studio.records import LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ["README.md", "spec/reference.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
-PATH_KEYS = {"runs", "questions", "routes", "proxy_db", "path", "reference_run", "honest_runs", "rules", "cache",
+DOCS = ["README.md", "spec/results.md", "spec/reference.md", "spec/proofs.md", "spec/live.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
+PATH_KEYS = {"runs", "questions", "routes", "proxy_db", "path", "reference_run", "honest_runs", "rules", "cache", "data", "database", "verifier",
              "text_audit", "text_audit_honest", "first_token", "token_file"}
 SERVICE = "References from a reference service"
 
@@ -105,12 +107,11 @@ def switched_on(text: str) -> str:
     return "\n".join(line[1:] if re.match(r"#[^\s#]", line) else line for line in text.splitlines()) + "\n"
 
 
-def test_the_example_config_loads_and_every_path_in_it_is_made_up():
+def test_the_example_config_reads_opencode_and_nothing_else_until_a_setting_is_switched_on():
     text = doc("config.example.toml")
     config = load_config(ROOT / "config.example.toml")
-    assert config.sources and config.references and config.port == DEFAULT_PORT
-    paths = paths_in(tomllib.loads(text))
-    assert len(paths) >= 4 and all(made_up(p) for p in paths), paths
+    assert [source.adapter for source in config.sources] == ["opencode"] and not config.references and config.port == DEFAULT_PORT
+    assert not paths_in(tomllib.loads(text)), "a path that is made up could not be read"
 
 
 def test_the_example_config_loads_with_every_optional_setting_switched_on(tmp_path):
@@ -119,9 +120,11 @@ def test_the_example_config_loads_with_every_optional_setting_switched_on(tmp_pa
     assert full != text
     (tmp_path / "config.toml").write_text(full, encoding="utf-8")
     config = load_config(tmp_path / "config.toml")
-    assert all(made_up(p) for p in paths_in(tomllib.loads(full)))
-    assert config.rules is not None and config.port == DEFAULT_PORT and config.validations
-    assert {r.kind for r in config.references} == set(KINDS)
+    paths = paths_in(tomllib.loads(full))
+    assert len(paths) >= 10 and all(made_up(p) for p in paths), paths
+    assert config.rules is not None and config.port == DEFAULT_PORT and config.validations and config.service_name
+    assert {s.adapter for s in config.sources} == set(settings.ADAPTERS["source"])
+    assert {r.kind for r in config.references} == {"maker-api", "own-gpu"}
     assert all(r.weights for r in config.references if r.kind == "own-gpu")
     assert {r.adapter for r in config.references} == {"probe-runs", "folder"}
     assert {v.reference for v in config.validations} <= {r.id for r in config.references}
@@ -238,8 +241,6 @@ def test_the_rules_spec_shows_the_rules_that_ship():
 
 # probe-run files --------------------------------------------------------------------------
 def test_the_probe_run_spec_names_every_stored_field():
-    from oiv.studio.views import LABELS
-
     text = doc("spec/probe-runs.md")
     for key in LABELS:
         assert f"`{key}`" in text, key
@@ -270,7 +271,6 @@ def test_the_example_files_in_the_probe_run_spec_are_read_as_a_session(tmp_path)
     failed = next(t for t in turns if not t.ok)
     assert failed.error and failed.status != 200
     stored = {key for line in files[runs[0]].splitlines() for key in json.loads(line)}
-    from oiv.studio.views import LABELS
     assert stored == set(LABELS) - {"cost"}
 
 
@@ -289,10 +289,12 @@ def test_the_example_reference_in_the_spec_loads(tmp_path):
         "format", "id", "label", "kind", "model", "weights", "seed", "seeds", "reasoning", "same_service", "source", "tests"}
 
 
-def test_the_reference_spec_names_both_kinds_and_every_statistic():
+def test_the_reference_spec_names_every_kind_and_every_statistic():
     text = doc("spec/reference.md")
     for name in (*KINDS, *STATISTIC_KEYS, "probe-runs", "folder", "same_service", "seed", "seeds", "weights"):
         assert f"`{name}`" in text, name
+    listed = ", ".join(f"`{kind}`" for kind in KINDS[:-1]) + f" or `{KINDS[-1]}`"
+    assert text.count(listed) == 2 and "any other kind than these three" in text
 
 
 def test_the_seeds_paragraph_names_every_mechanism_that_reads_a_seed_of_its_own():
@@ -381,23 +383,88 @@ def test_the_reading_spec_states_the_marks_and_names_as_the_code_has_them():
 
 
 def test_the_reading_spec_words_results_as_the_code_does():
-    text = doc("spec/reading.md")
-    reference = make_reference()
-    own = dataclasses.replace(reference, kind="own-gpu", weights="sha256:abc")
-    shown = [wording.NOT_MEASURED, wording.NOT_ENOUGH, decibans.FEW, decibans.NOBODY, decibans.EVEN,
+    text, reference = doc("spec/reading.md"), make_reference()
+    shown = [wording.NOT_ENOUGH, wording.TOO_FEW, decibans.FEW, decibans.NOBODY, decibans.EVEN,
              wording.verdict(None, None, 3.0).text, wording.verdict(reference, None, 3.0, is_reference=True).text]
     shown += [wording.verdict(reference, db, 3.0).text.replace(reference.label, "").strip() for db in (5.0, -5.0)]
-    for kind in (reference, own):
-        shown += [name.replace(kind.label, "").strip() for name, _ in wording.ledgers(kind, None)]
-        shown += wording.limits(kind)
-    shown.append(wording.ledgers(reference, None)[0][1])
     for words in shown:
         assert words in text, words
 
 
-def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_config_may_set():
-    import inspect
+def test_the_reading_spec_shows_the_figure_with_its_words():
+    label = re.search(r"<title>([^<]+)</title>", doc("docs/figures/decibans.svg"))[1]
+    assert f'src="../docs/figures/decibans.svg" width="100%" alt="{label}"' in doc("spec/reading.md")
 
+
+# results ----------------------------------------------------------------------------------
+def test_the_result_spec_states_every_number_as_the_code_has_it():
+    text = " ".join(doc("spec/results.md").split())
+    few = part(doc("spec/results.md"), "Few answers")
+    assert str(text_audit.MARK) in text and f"{first_token.FACTOR} times the largest distance" in text
+    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "With fewer than ten answers to a question" in text and "fewer than thirty" in text
+    for number in (samples.POOL, samples.LEAST_QUESTIONS, samples.DRAWS, samples.FIRST_DRAWS):
+        assert f"{number:,}" in few, number
+    assert f"{samples.LEVEL:.0%}" in few and f"{samples.MIN_ANSWERS} answers to each of {samples.LEAST_QUESTIONS} questions" in " ".join(few.split())
+    size = asking.Size()
+    asked = part(doc("spec/results.md"), "What a host is asked")
+    assert f"{size.texts} questions, each up to {size.times} times" in asked and f"{size.firsts} questions in all" in asked and f"{size.counts} questions, once each" in asked
+
+
+def test_the_result_spec_names_the_results_the_mechanisms_and_the_parts_of_a_report():
+    text = doc("spec/results.md")
+    for shown in ("match", "differs", "unclear"):
+        assert f"| {studio_words.OUTCOMES[shown].replace(chr(0x2019), chr(39))} |" in part(text, "The three results"), shown
+    assert all(f"| `{name}` |" in part(text, "Marks") for name in MECHANISMS)
+    report = reports.make(Result("match", (), 8, 8), at=1_800_000_000.0, host="Alpha", model="model-x", session=None, kind="session", names={}, reference=[], asked=None)
+    listed = part(text, "Reports")
+    assert f"`{reports.FORMAT}`" in listed
+    for field in report:
+        assert f"`{field}`" in listed, field
+
+
+# proofs -----------------------------------------------------------------------------------
+def test_the_example_proof_in_the_spec_is_read_as_a_session(tmp_path):
+    text = doc("spec/proofs.md")
+    about = json.loads(named_files(text)["about.json"])
+    assert about["format"] == proofs.FORMAT and f"longer than {proofs.PATIENCE:g} seconds" in text
+    folder_of = tmp_path / "proofs" / "first-example"
+    folder_of.mkdir(parents=True)
+    (folder_of / "about.json").write_text(json.dumps(about), encoding="utf-8")
+    for name, content in (("question.txt", "Name one fruit."), ("answer.txt", "Pear"), ("proof", "made up")):
+        (folder_of / name).write_text(content, encoding="utf-8")
+    (session,) = proofs.discover(Source(name="proved", runs=tmp_path / "proofs", adapter="proofs", verifier=tmp_path / "none"))
+    assert not session.error and session.claimed_model == about["model"]
+    proven = proofs.load(session)
+    assert (proven.made_with, proven.note) == (about["made_with"], about["note"])
+    table = part(text, "`about.json`")
+    assert all(f"`{field}`" in table for field in about)
+    code = inspect.getsource(proofs.verify)
+    assert all(f'"{field}"' in code and f"| `{field}` |" in part(text, "The verifier") for field in ("verified", "reason", "model", "proof_ms"))
+    (entry,) = tomllib.loads(fenced(text, "toml")[0])["source"]
+    assert entry["adapter"] == "proofs" and (ROOT / "verifiers" / Path(entry["verifier"]).name).is_file()
+
+
+# live calls -------------------------------------------------------------------------------
+def test_the_live_spec_says_what_the_gate_does_as_the_code_has_it():
+    text = " ".join(doc("spec/live.md").split())
+    listed = f"{', '.join(str(n) for n in gate.EVERY[:-1])} or {gate.EVERY[-1]}"
+    assert listed in text and "status 422" in text and "`x-should-retry: false`" in text
+    status, headers, body = gate.refusal("Example did not pass: this call was not sent and nothing was paid for it.")
+    assert status == 422 and headers["x-should-retry"] == "false"
+    assert json.loads(body) in [json.loads(block) for block in fenced(doc("spec/live.md"), "json")]
+    for state in (gate.PAID, gate.HELD, gate.PASSED, gate.FAILED, gate.STOPPED):
+        assert f"`{state}`" in text, state
+
+
+def test_the_setting_the_live_spec_shows_is_the_one_that_connects_opencode(tmp_path, monkeypatch):
+    from oiv import opencode_config
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    opencode_config.connect("http://127.0.0.1:8740/v1")
+    written = json.loads((tmp_path / "opencode" / "opencode.json").read_text(encoding="utf-8"))
+    assert written in [json.loads(block) for block in fenced(part(doc("spec/live.md"), "OpenCode"), "json")]
+
+
+def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_config_may_set():
     from oiv import pipeline
     section = " ".join(part(doc("spec/reference.md"), "A reference in the config").split())
     assert "`kind`, `weights` and `model` come from the folder's `reference.json`" in section
@@ -426,7 +493,6 @@ def test_the_readme_privacy_lines_name_everything_the_program_writes():
 
 
 def test_the_docs_name_every_setting_the_config_takes_and_say_that_others_are_refused():
-    from oiv import config as settings
     source = part(doc("spec/probe-runs.md"), "A source in the config")
     assert all(f"`{name}`" in source for name in settings._EACH["source"][0])
     reference = part(doc("spec/reference.md"), "A reference in the config")
@@ -443,22 +509,61 @@ def test_the_docs_name_every_setting_the_config_takes_and_say_that_others_are_re
     assert "required for `folder`" in said and "required for `probe-runs`" in said
 
 
-def test_the_docs_say_what_is_masked_and_what_the_presenting_switch_hides():
-    from oiv import naming, redact
+def test_the_docs_say_what_is_masked():
+    from oiv import redact
     privacy = " ".join(part(doc("README.md"), "Privacy").split())
     # every shape the code knows is named by its word, and so are the rules for text
     assert all(f"`{word.strip()}" in privacy for word, _ in redact._SHAPES)
     for said in ("`Basic`", "`Authorization` header", "the user and password inside an address", "`name=value` pair",
                  "only when the value has one of those shapes"):
         assert said in privacy, said
-    for said in ("dealt at random", "keeps its letter", "It hides every address from its host to its end", "It hides the folders above every file a page names"):
-        assert said in privacy, said
-    assert "the letter each host was dealt" in privacy
-    proxy = " ".join(part(doc("spec/probe-runs.md"), "The proxy database").split())
-    assert "While presenting" in proxy and all(f"`{column}`" in proxy.split("While presenting")[1] for column in naming.HOST_COLUMNS)
-    assert "every address hidden from its host to its end" in proxy.split("While presenting")[1]
-    routes = " ".join(part(doc("spec/probe-runs.md"), "The routes file").split())
-    assert "the host name inside `node` and `upstream`" in routes
+
+
+def test_no_doc_speaks_of_a_switch_a_page_or_a_result_that_is_gone():
+    for name in (*DOCS, "config.example.toml", "docs/figures/make_figures.py", "docs/figures/how-it-works.svg"):
+        text = " ".join(doc(name).lower().split())
+        for gone in ("presenting", "host names hidden", "rules page", "rules tab", "not replayed yet", "no reference loaded for this model",
+                     "for every session, a replay"):
+            assert gone not in text, (name, gone)
+
+
+# the studio, as the readme walks through it ------------------------------------------------
+def test_the_readme_leads_with_the_studio_and_names_its_button_as_the_page_does():
+    text = doc("README.md")
+    start = part(text, "Quick start")
+    assert ">Verify inference</button>" in doc("src/oiv/studio/templates/sessions.html") and "press Verify inference" in start
+    assert "uv run oiv studio" in start and "uv run oiv replay" not in start
+    for page in ("Sessions", "Verification mechanisms", "Live calls"):
+        assert part(text, page), page
+    table = part(text, "What you can do with it")
+    assert all(f"| {step} |" in table for step in ("Attest", "Audit", "Prove", "Pay", "Attack", "Report"))
+
+
+def test_the_readme_speaks_of_no_part_of_the_studio_that_is_gone():
+    said = " ".join(doc("README.md").split())
+    for gone in ("tall row", "sample prompt", "in the samples", "Each row", "Verify inference integrity", "Not measured"):
+        assert gone not in said, gone
+
+
+def test_the_readme_words_results_as_the_studio_does():
+    table = part(doc("README.md"), "What a result means")
+    for outcome in ("match", "differs", "unclear"):
+        assert f"| {studio_words.OUTCOMES[outcome].replace(chr(0x2019), chr(39))} |" in table, outcome
+
+
+def test_the_readme_names_the_mechanisms_and_the_adapters_there_are():
+    text = doc("README.md")
+    assert all(f"| {name} |" in part(text, "Verification mechanisms") for name in [*(name for name, _, _ in library.STANDARD.values()), "Proof"])
+    assert all(f"| `{adapter}` |" in part(text, "Sessions") for adapter in settings.ADAPTERS["source"])
+
+
+def test_the_figures_are_the_ones_their_script_draws_and_the_readme_says_what_they_show():
+    import runpy
+    drawn = runpy.run_path(str(ROOT / "docs/figures/make_figures.py"))
+    assert doc("docs/figures/how-it-works.svg") == drawn["how_it_works"]()
+    assert doc("docs/figures/decibans.svg") == drawn["scale"]()
+    label = re.search(r"<title>([^<]+)</title>", doc("docs/figures/how-it-works.svg"))[1]
+    assert f'src="docs/figures/how-it-works.svg" width="100%" alt="{label}"' in doc("README.md")
 
 
 # what the docs say about files that cannot be read and commands that stop ------------------
@@ -468,12 +573,10 @@ UNREADABLE = "This file could not be read"
 def test_the_docs_list_the_result_of_a_file_that_could_not_be_read():
     from oiv import pipeline
     assert f'"{UNREADABLE}"' in inspect.getsource(pipeline)  # the result as the code words it
-    assert f"| {UNREADABLE} |" in part(doc("README.md"), "What a result means")
     assert f"| {UNREADABLE} |" in part(doc("spec/reading.md"), "How a result is worded")
 
 
 def test_the_probe_run_spec_says_what_follows_when_a_field_holds_another_type():
-    from oiv.sessions import probe_runs
     line = " ".join(part(doc("spec/probe-runs.md"), "A line").split())
     for said in (UNREADABLE, "is shown with every line and is not scored until the file is mended", "the first such line",
                  "a time in milliseconds is not", "A reference with such a line is refused",
@@ -494,10 +597,12 @@ def test_the_readme_gives_every_status_a_command_ends_with():
     assert shown == ended | {2} == {0, 1, 2, 130}  # 2 is also what a wrong flag ends with
     said = " ".join(section.split())
     for words in ("says why in one line", "Ctrl-C", "kept, and the next run carries on from there", "started over",
-                  UNREADABLE, "the last read that worked", "what could not be read again"):
+                  "It is not compared until the file is mended", "the last read that worked", "what could not be read again"):
         assert words in said, words
-    for watched in ("the config", "the rules file", "a routes or question file", "a reference", "a run file it could not read"):
-        assert watched in said[said.index("The studio reads its files again"):], watched
+    again = said[said.index("The studio reads its files again"):]
+    for watched in ("the config", "the rules file", "a routes or question file", "OpenCode's database", "a run file it could not read", "a run file is added or removed"):
+        assert watched in again[:again.index(". ")], watched
+    assert "A reference is looked up each time a session is opened" in again
 
 
 def test_the_reference_spec_says_a_file_an_entry_names_has_to_exist():
@@ -514,6 +619,8 @@ def test_the_readme_says_where_the_validation_table_is_kept_and_what_a_failed_fe
     assert '"validation.txt"' in inspect.getsource(cli._validate)       # a file beside the database, as the code has it
     assert "`validation.txt`" in privacy and "the last validation table, and the letter" not in privacy
     assert "by their owner alone" in privacy
+    assert "It holds none of your prompts and answers" in privacy
+    assert str(home.DEFAULT) == "~/.local/share/oiv" and f"`{home.DEFAULT}`" in privacy
     fetching = " ".join(part(doc("README.md"), "Fetching references").split())
     assert "A fetch that fails or is stopped from the keyboard leaves the folder as it was" in fetching
     assert "for this account alone" in fetching

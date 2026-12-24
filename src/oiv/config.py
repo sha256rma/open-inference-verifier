@@ -6,6 +6,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from oiv.home import DEFAULT as DEFAULT_DATA
 from oiv.naming import Display
 from oiv.references.model import KINDS
 
@@ -22,15 +23,19 @@ def _path(value: str | None) -> Path | None:
 
 @dataclass(frozen=True)
 class Source:
-    """A folder of past sessions, one probe-run file per session."""
+    """Past sessions and where they are kept: a folder with one probe-run file per session, a folder of answers that
+    came with a proof, or OpenCode's own database."""
     name: str
-    runs: Path
+    runs: Path | None = None  # the folder, which the adapters "probe-runs" and "proofs" read
     questions: Path | None = None
     routes: Path | None = None
     proxy_db: Path | None = None
     model: str | None = None
     via: str | None = None
     settings: dict = field(default_factory=dict)
+    adapter: str = "probe-runs"
+    database: Path | None = None  # the database, which the adapter "opencode" reads
+    verifier: Path | None = None  # the program that verifies a proof, which the adapter "proofs" calls
 
 
 @dataclass(frozen=True)
@@ -71,8 +76,9 @@ class Config:
     display: Display = field(default_factory=Display)
     rules: Path | None = None
     cache: Path = field(default_factory=lambda: Path(os.path.expanduser("~/.cache/oiv")))
+    data: Path = field(default_factory=lambda: Path(os.path.expanduser(DEFAULT_DATA)))
     port: int = DEFAULT_PORT
-    presenting: bool = False
+    service_name: str | None = None
     service_url: str | None = None
     service_token_file: Path | None = None
 
@@ -90,19 +96,23 @@ def _held_to_its_kind(reference: ReferenceConfig) -> ReferenceConfig:
     return reference
 
 
-_TEXT, _WHOLE, _YES, _TEXTS, _TABLE = "text", "a whole number", "true or false", "a list of text", "a table"
+_TEXT, _WHOLE, _TEXTS, _TABLES = "text", "a whole number", "a list of text", "a table with one table for each test"
 _WHOLES, _NAMES = "a table of whole numbers", "a table of text"
-ADAPTERS = ("folder", "probe-runs")
+# What can read an entry, by the name the entry gives as its adapter, and the settings each one needs. The first is meant when none is named.
+ADAPTERS = {
+    "source": {"probe-runs": ["runs"], "opencode": [], "proofs": ["runs", "verifier"]},
+    "reference": {"folder": ["path"], "probe-runs": ["reference_run"]},
+}
 # The sections written once, as [name], and the settings each may hold.
 _ONCE = {
-    "studio": {"port": _WHOLE, "presenting": _YES, "rules": _TEXT, "cache": _TEXT},
-    "service": {"url": _TEXT, "token_file": _TEXT},
+    "studio": {"port": _WHOLE, "rules": _TEXT, "cache": _TEXT, "data": _TEXT},
+    "service": {"name": _TEXT, "url": _TEXT, "token_file": _TEXT},
     "display": {"routers": _NAMES, "hosts": _NAMES, "providers": _NAMES},
 }
 # The sections written once for each entry, as [[name]]: their settings, the ones an entry needs, and the one that names it.
 _EACH = {
-    "source": ({"name": _TEXT, "runs": _TEXT, "questions": _TEXT, "routes": _TEXT, "proxy_db": _TEXT, "model": _TEXT,
-                "via": _TEXT, "settings": _TABLE}, ("name", "runs"), "name"),
+    "source": ({"name": _TEXT, "adapter": _TEXT, "runs": _TEXT, "database": _TEXT, "questions": _TEXT, "routes": _TEXT,
+                "proxy_db": _TEXT, "model": _TEXT, "via": _TEXT, "settings": _TABLES, "verifier": _TEXT}, ("name",), "name"),
     "reference": ({"id": _TEXT, "label": _TEXT, "kind": _TEXT, "model": _TEXT, "adapter": _TEXT, "path": _TEXT,
                    "reference_run": _TEXT, "honest_runs": _TEXTS, "questions": _TEXT, "same_service": _TEXTS,
                    "seed": _WHOLE, "weights": _TEXT, "seeds": _WHOLES}, ("id", "model"), "id"),
@@ -126,15 +136,13 @@ def _is(kind: str, value) -> bool:
         return isinstance(value, str)
     if kind == _WHOLE:
         return whole(value)
-    if kind == _YES:
-        return isinstance(value, bool)
     if kind == _TEXTS:
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     if kind == _WHOLES:
         return isinstance(value, dict) and all(whole(v) for v in value.values())
     if kind == _NAMES:
         return isinstance(value, dict) and all(isinstance(v, str) for v in value.values())
-    return isinstance(value, dict)
+    return isinstance(value, dict) and all(isinstance(v, dict) for v in value.values())
 
 
 def _held_to_its_settings(where: str, table: dict, settings: dict) -> None:
@@ -178,14 +186,24 @@ def _held_to_its_shape(data: dict) -> None:
             where = f"{name} {named!r}" if isinstance(named, str) and named else f"the {_nth(place)} {name}"
             _held_to_its_settings(where, entry, settings)
             needs = list(needed)
-            if name == "reference":
-                adapter = entry.get("adapter", "folder")
-                if adapter not in ADAPTERS:
-                    raise ConfigError(f"{where}: unknown adapter {adapter!r}. Adapters are {_listed(ADAPTERS)}")
-                needs.append("path" if adapter == "folder" else "reference_run")
+            if name in ADAPTERS:
+                known = ADAPTERS[name]
+                adapter = entry.get("adapter", next(iter(known)))
+                if adapter not in known:
+                    raise ConfigError(f"{where}: unknown adapter {adapter!r}. Adapters are {_listed(known)}")
+                needs += known[adapter]
             for setting in needs:
                 if not entry.get(setting):  # left out, or left as empty text
                     raise ConfigError(f"{where} needs {setting}")
+
+
+def _database(source: dict) -> Path | None:
+    """The database a source is read from. OpenCode's is where OpenCode puts it, unless the entry says otherwise."""
+    if source.get("adapter") != "opencode":
+        return None
+    from oiv.sessions.opencode import DATABASE  # imported here, since that module needs this one
+
+    return _path(source.get("database")) or DATABASE.expanduser()
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -202,8 +220,9 @@ def load_config(path: Path | None = None) -> Config:
     shown = data.get("display", {})
     sources = [
         Source(
-            name=s["name"], runs=_path(s["runs"]), questions=_path(s.get("questions")), routes=_path(s.get("routes")),
+            name=s["name"], runs=_path(s.get("runs")), questions=_path(s.get("questions")), routes=_path(s.get("routes")),
             proxy_db=_path(s.get("proxy_db")), model=s.get("model"), via=s.get("via"), settings=dict(s.get("settings", {})),
+            adapter=s.get("adapter", "probe-runs"), database=_database(s), verifier=_path(s.get("verifier")),
         )
         for s in data.get("source", [])
     ]
@@ -230,6 +249,6 @@ def load_config(path: Path | None = None) -> Config:
         display=Display(routers=dict(shown.get("routers", {})), hosts=dict(shown.get("hosts", {})),
                         providers=dict(shown.get("providers", {}))),
         rules=_path(studio.get("rules")), cache=_path(studio.get("cache")) or Path(os.path.expanduser("~/.cache/oiv")),
-        port=int(studio.get("port", DEFAULT_PORT)), presenting=bool(studio.get("presenting", False)),
-        service_url=service.get("url"), service_token_file=_path(service.get("token_file")),
+        data=_path(studio.get("data")) or Path(os.path.expanduser(DEFAULT_DATA)), port=int(studio.get("port", DEFAULT_PORT)),
+        service_name=service.get("name") or None, service_url=service.get("url"), service_token_file=_path(service.get("token_file")),
     )

@@ -89,7 +89,7 @@ class FirstToken:
         self.reference = reference
         self._requests = _by_question(reference.run.answers)
         self._expected = {q: _values(requests) for q, requests in self._requests.items()}
-        self.usable = bool(self._requests)
+        self.usable = self.can_use(reference)
         rng = np.random.default_rng(reference.seed_for(NAME))
         self._splits: list[dict[str, tuple[dict[str, float], Requests]]] = []
         self.half_baseline: list[float] = []
@@ -104,6 +104,11 @@ class FirstToken:
                 _distance(values, rest) for values, rest in split.values() if len(rest) >= MIN_REQUESTS))
         self._honest = [(run.digest, _by_question(run.answers)) for run in reference.honest]
         self._cache: dict[tuple, float] = {}
+
+    @staticmethod
+    def can_use(reference: Reference) -> bool:
+        """True when the reference holds something this mechanism can compare with."""
+        return any(answer.first_token is not None for answer in reference.run.answers)
 
     def reference_values(self, question: str) -> dict[str, float]:
         return dict(self._expected.get(question, {}))

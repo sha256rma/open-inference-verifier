@@ -27,7 +27,6 @@ from oiv.redact import redact
 from oiv.references.model import answers_digest, whole
 
 BUCKETS = 96
-SAMPLES = 6
 
 
 class SourceError(ConfigError):
@@ -72,7 +71,7 @@ class Turn:
 
 @dataclass
 class Session:
-    """One run file, summarised. Turns are loaded on demand with load_turns."""
+    """One run file, or one session of another kind of store, summarised. Turns are loaded on demand with load_turns."""
     id: str
     source: str
     path: Path
@@ -100,9 +99,11 @@ class Session:
     reasoning: bool = False
     activity: list[int] = field(default_factory=list)
     failures: list[int] = field(default_factory=list)
-    samples: list[dict] = field(default_factory=list)
     digest: str = ""  # of its questions and answers in file order, as references.model.answers_digest takes it
     error: str | None = None  # what kept the file from being read or replayed, in words that are safe to keep
+    kind: str = "probe-run"  # what keeps it: a run file, or "opencode" for OpenCode's database
+    title: str | None = None  # the name the program that kept it gave it
+    key: str = ""  # what a store of many sessions knows it by
 
     @property
     def provider(self) -> str | None:
@@ -126,6 +127,35 @@ def _read_questions(path: Path | None, stamp: str) -> dict[str, tuple[str, dict]
         for q in spec.get("questions", []):
             out[q["id"]] = (q.get("text"), settings)
     return out
+
+
+def question_tests(session: Session) -> dict[str, dict]:
+    """The tests of a session's question file, each with its settings and without its questions."""
+    return _read_tests(session.questions, _stamp(session.questions))
+
+
+@lru_cache(maxsize=16)
+def _read_tests(path: Path | None, stamp: str) -> dict[str, dict]:
+    try:
+        tests = json.loads(path.read_text(encoding="utf-8")).get("tests", {})
+        fits = lambda key, value: isinstance(value, list) if key == "statistics" else key != "questions"
+        return {name: {key: value for key, value in spec.items() if fits(key, value)} for name, spec in tests.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def question_counts(session: Session) -> dict[str, int]:
+    """How many questions each test of a session's question file holds."""
+    return _read_counts(session.questions, _stamp(session.questions))
+
+
+@lru_cache(maxsize=16)
+def _read_counts(path: Path | None, stamp: str) -> dict[str, int]:
+    try:
+        tests = json.loads(path.read_text(encoding="utf-8")).get("tests", {})
+        return {name: len(spec["questions"]) for name, spec in tests.items() if isinstance(spec.get("questions"), list)}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def _routes(path: Path | None) -> dict[str, dict]:
@@ -164,7 +194,10 @@ def _lines(path: Path) -> Iterator[tuple[int, dict]]:
 # what a field may hold --------------------------------------------------------------------
 def _real(value) -> bool:
     """True for a finite number. JSON's true and false are not numbers here."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:  # JSON has whole numbers of any length, and a float has not
+        return False
 
 
 def _moment(value) -> bool:
@@ -195,6 +228,8 @@ def _number(value):
 def _kind(value) -> str:
     if isinstance(value, float) and not math.isfinite(value):
         return "NaN or an infinity"
+    if isinstance(value, int) and not isinstance(value, bool) and not _real(value):
+        return "a number with hundreds of digits"
     kinds = ((bool, "true or false"), (str, "text"), ((int, float), "a number"), (list, "a list"), (dict, "a group of fields"))
     return next((words for kind, words in kinds if isinstance(value, kind)), "an unknown kind of value")
 
@@ -254,7 +289,7 @@ def each_line(path: Path) -> Iterator[tuple[int, dict, Turn, str | None]]:
         yield number, record, _turn(index, record, {}, {}), _problem(record)
 
 
-def _masked(counts: Counter) -> dict[str, int]:
+def masked(counts: Counter) -> dict[str, int]:
     """Counts by name, with any secret in a name masked before the summary is kept. Names
     that read the same once masked are counted together."""
     out: dict[str, int] = {}
@@ -264,12 +299,22 @@ def _masked(counts: Counter) -> dict[str, int]:
     return out
 
 
+def spread(session: Session, stamps: list[tuple[float, bool]]) -> None:
+    """Notes when a session began and ended, and how its answers and its failures are spread over that time.
+    Each stamp is the time of one prompt, with True for one that was answered."""
+    session.activity, session.failures = [0] * BUCKETS, [0] * BUCKETS
+    if stamps:
+        session.started, session.ended = min(t for t, _ in stamps), max(t for t, _ in stamps)
+        span = (session.ended - session.started) or 1.0
+        for t, ok in stamps:
+            bucket = min(BUCKETS - 1, int((t - session.started) / span * BUCKETS))
+            (session.activity if ok else session.failures)[bucket] += 1
+
+
 def _summarise(session: Session) -> None:
-    lookup = _questions(session.questions)
     stamps: list[tuple[float, bool]] = []
     providers, models, tests, statuses = Counter(), Counter(), Counter(), Counter()
     reasoning, odd = 0, 0
-    answered: list[tuple[str, str]] = []
     pairs: list[tuple[str | None, str]] = []
     for number, record, turn, problem in each_line(session.path):
         session.turns += 1
@@ -298,32 +343,21 @@ def _summarise(session: Session) -> None:
             session.cost += turn.cost or 0.0
             session.cost_unit = session.cost_unit or "usd"
         pairs.append((turn.question, turn.answer))
-        if turn.answer.strip():
-            answered.append((turn.question, turn.answer))
-    # A summary is kept in the cache, so names a host reported are masked here and no secret is written there.
-    session.providers, session.models, session.tests = _masked(providers), _masked(models), _masked(tests)
+    # A summary is kept in the cache. It holds no prompt and no answer, and names a host reported are masked here, so no
+    # secret is written there.
+    session.providers, session.models, session.tests = masked(providers), masked(models), masked(tests)
     session.statuses = dict(statuses)
     session.reasoning = session.ok > 0 and reasoning > session.ok / 2
     if not session.claimed_model and session.models:
         session.claimed_model = max(session.models, key=session.models.get)
-    session.activity, session.failures = [0] * BUCKETS, [0] * BUCKETS
-    if stamps:
-        session.started, session.ended = min(t for t, _ in stamps), max(t for t, _ in stamps)
-        span = (session.ended - session.started) or 1.0
-        for t, ok in stamps:
-            bucket = min(BUCKETS - 1, int((t - session.started) / span * BUCKETS))
-            (session.activity if ok else session.failures)[bucket] += 1
-    step = max(1, len(answered) // SAMPLES)
-    for q, answer in answered[::step][:SAMPLES]:
-        # The samples are masked for the same reason.
-        session.samples.append(redact({"question": q, "prompt": lookup.get(q, (None, {}))[0], "answer": answer}))
+    spread(session, stamps)
     if session.error is None:
         session.digest = answers_digest(pairs)
     elif odd > 1:
         session.error += f" ({odd - 1} more line{'s' if odd > 2 else ''} with something unexpected)"
 
 
-SUMMARY = "3"
+SUMMARY = "5"  # Another one makes every reader work its summaries out again. It changes with their fields and with how they are filled.
 
 
 def _stamp(path: Path | None) -> str:
@@ -334,13 +368,15 @@ def _stamp(path: Path | None) -> str:
         return "absent"
 
 
-def _pack(session: Session) -> dict:
+def pack(session: Session) -> dict:
+    """A summary in the form the cache keeps it."""
     data = dataclasses.asdict(session)
     data["path"], data["questions"] = str(session.path), str(session.questions) if session.questions else None
     return data
 
 
-def _unpack(data: dict) -> Session:
+def unpack(data: dict) -> Session:
+    """The summary that was packed."""
     data = dict(data)
     data["path"] = Path(data["path"])
     data["questions"] = Path(data["questions"]) if data.get("questions") else None
@@ -357,7 +393,8 @@ def _forget(source: Source, store, found: set[str]) -> None:
         path = Path(key)
         if key not in found and path.is_relative_to(source.runs) and not path.exists():
             store.drop("summary", key)
-            store.drop("replay", _id(source, path.relative_to(source.runs)))
+            for kind in ("replay", "verified"):
+                store.drop(kind, _id(source, path.relative_to(source.runs)))
 
 
 def _aside(source: Source, what: str, path: Path | None, read):
@@ -385,8 +422,8 @@ def discover(source: Source, store=None) -> list[Session]:
     sessions = []
     if not source.runs.is_dir():
         return sessions
-    setup = json.dumps([SUMMARY, source.name, str(source.runs), str(source.questions), _stamp(source.questions),
-                        str(source.routes), _stamp(source.routes), source.model, source.via, source.settings], sort_keys=True)
+    setup = json.dumps([SUMMARY, source.name, str(source.runs), str(source.questions), str(source.routes), _stamp(source.routes),
+                        source.model, source.via, source.settings], sort_keys=True)
     paths = sorted(list(source.runs.glob("*/*.jsonl")) + list(source.runs.glob("*.jsonl")))
     if store:
         _forget(source, store, {str(path) for path in paths})
@@ -395,7 +432,7 @@ def discover(source: Source, store=None) -> list[Session]:
         fingerprint = f"{_stamp(path)}:{setup}"
         kept = store.get("summary", str(path), fingerprint) if store else None
         if kept:
-            sessions.append(_unpack(kept))
+            sessions.append(unpack(kept))
             continue
         tag = relative.parts[0] if len(relative.parts) > 1 else None
 
@@ -418,8 +455,13 @@ def discover(source: Source, store=None) -> list[Session]:
             session.error = redact(f"{relative.as_posix()}: {reason(error)}")
         sessions.append(session)
         if store and not session.error:
-            store.put("summary", str(path), fingerprint, _pack(session))
+            store.put("summary", str(path), fingerprint, pack(session))
     return sessions
+
+
+def turn_of(index: int, record: dict) -> Turn:
+    """One line of a run file as a turn, without the text of its question."""
+    return _turn(index, record, {}, {})
 
 
 def _turn(index: int, record: dict, lookup: dict, overrides: dict) -> Turn:

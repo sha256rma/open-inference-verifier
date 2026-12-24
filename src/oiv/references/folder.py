@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 
-from oiv.references.model import KINDS, STATISTIC_KEYS, Answer, Reference, Run
+from oiv.references.model import KINDS, STATISTIC_KEYS, Answer, Reference, Run, change
 
 FORMAT = "oiv-reference/1"
 
@@ -129,8 +129,20 @@ def _manifest(path: Path) -> dict:
     return manifest
 
 
+def _write_runs(path: Path, runs: list[Run]) -> None:
+    for run in runs:
+        name = run.name.replace("/", "_").replace("\\", "_")
+        _write_answers(path / f"{name}.jsonl", run.answers)
+
+
+def _read_runs(path: Path) -> list[Run]:
+    return [Run(f.stem, _read_answers(f, f"{path.name}/{f.name}"), f) for f in sorted(path.glob("*.jsonl"))]
+
+
 def save(reference: Reference, path: Path) -> None:
     path = Path(path)
+    for run in reference.altered:
+        change(run)     # refused here, before anything is written, when its name says no kind
     (path / "honest").mkdir(parents=True, exist_ok=True)
     manifest = {
         "format": FORMAT, "id": reference.id, "label": reference.label, "kind": reference.kind,
@@ -140,9 +152,10 @@ def save(reference: Reference, path: Path) -> None:
     }
     (path / "reference.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     _write_answers(path / "answers.jsonl", reference.run.answers)
-    for run in reference.honest:
-        name = run.name.replace("/", "_").replace("\\", "_")
-        _write_answers(path / "honest" / f"{name}.jsonl", run.answers)
+    _write_runs(path / "honest", reference.honest)
+    if reference.altered:
+        (path / "altered").mkdir(exist_ok=True)
+        _write_runs(path / "altered", reference.altered)
 
 
 def load(path: Path) -> Reference:
@@ -150,11 +163,14 @@ def load(path: Path) -> Reference:
     ValueError that names the file, the line and the field, so that it cannot break a replay later."""
     path = Path(path)
     manifest = _manifest(path / "reference.json")
-    honest = [Run(f.stem, _read_answers(f, f"honest/{f.name}"), f) for f in sorted((path / "honest").glob("*.jsonl"))]
+    honest, altered = _read_runs(path / "honest"), _read_runs(path / "altered")
+    for run in altered:
+        change(run)
     return Reference(
         id=manifest["id"], label=manifest.get("label", manifest["id"]), kind=manifest["kind"], model=manifest["model"],
         tests=manifest["tests"], run=Run("reference", _read_answers(path / "answers.jsonl", "answers.jsonl"), path / "answers.jsonl"),
         honest=honest, same_service=list(manifest.get("same_service", [])), seed=int(manifest.get("seed", 0)),
         reasoning=manifest.get("reasoning", False), source=dict(manifest.get("source", {})),
         weights=manifest.get("weights"), seeds={mechanism: int(seed) for mechanism, seed in manifest.get("seeds", {}).items()},
+        altered=altered,
     )

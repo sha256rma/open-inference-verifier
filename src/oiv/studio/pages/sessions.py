@@ -1,0 +1,501 @@
+"""Sessions. Every past session as a card, one open session with what was asked in it, and what it can be verified with.
+
+Opening a session measures nothing and tells no earlier result. The scoring starts when
+somebody presses the button, and it moves on the page while it goes on.
+"""
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import os
+import re
+import sqlite3
+import threading
+from collections import Counter, OrderedDict
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+
+from oiv import asking, hosts
+from oiv.config import ConfigError
+from oiv.library import Choice, Library
+from oiv.naming import host_label, route_numbers
+from oiv.pipeline import Workspace
+from oiv.references.probe_runs import DEFAULT_STATISTICS
+from oiv.sessions import opencode, proofs
+from oiv.sessions.probe_runs import Session, SourceError, load_turns, question_tests, read_page, reason
+from oiv.studio import records, words
+from oiv.studio.core import Now, Studio, failure, form, whole
+from oiv.verify import NO_QUESTION
+from oiv.verifying import Subject, prove, verify
+from oiv.wire import WireError
+
+ANSWERS = 3  # how many answers to a question are shown before somebody asks for all
+LINE, WHOLE = 150, 70  # letters of a question on its line, and how many are sure to fit on it
+KEPT = 6  # sessions whose lines stay in memory
+TOLD = 4000  # letters of what a tool was given or gave back that are shown
+# What a test's questions are called, by the way its answers are compared.
+KINDS = (("one-word", "One-word questions"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
+STOPPED = {
+    "config": "The config file could not be read. Fix it and press the button again.",
+    "reference": "The reference could not be loaded.",
+    "cache": "The cache could not be used.",
+}
+
+
+class Opened:
+    """What the last few open sessions hold, so that a page that asks again does not read their files again."""
+
+    def __init__(self):
+        self._kept: OrderedDict[tuple, object] = OrderedDict()
+        self._lock = threading.Lock()  # requests are answered on several threads
+        self.said: dict[str, str] = {}  # what a press led to and the next page has to tell, by session
+
+    def _once(self, key: tuple, read):
+        with self._lock:
+            if key in self._kept:
+                self._kept.move_to_end(key)
+                return self._kept[key]
+        found = read()
+        with self._lock:
+            self._kept[key] = found
+            while len(self._kept) > KEPT * 3:
+                self._kept.popitem(last=False)
+        return found
+
+    @staticmethod
+    def _stamp(session: Session) -> tuple:
+        files = [session.path, session.path.with_name(session.path.name + "-wal"), *([session.questions] if session.questions else [])]
+        return tuple((status.st_size, status.st_mtime_ns) for file in files if file.exists() for status in [file.stat()])
+
+    def _held(self, session: Session, what: str, read):
+        """What a session holds, read once. What keeps its file from being opened is said in words for a reader."""
+        try:
+            return self._once((what, session.id, self._stamp(session)), lambda: read(session))
+        except OSError as error:
+            raise SourceError(f"This session could not be read. {reason(error)}.") from None
+
+    def turns(self, session: Session) -> list:
+        """The answers of a session that holds some to questions of a reference, and none for one of another kind."""
+        return self._held(session, "turns", load_turns) if session.kind == "probe-run" else []
+
+    def exchanges(self, session: Session) -> list[opencode.Exchange]:
+        return self._held(session, "exchanges", opencode.exchanges)
+
+    def host(self, session: Session, library: Library) -> hosts.Found:
+        prices = hosts.path(library.home, asked_model(session))
+        stamp = prices.stat().st_mtime_ns if prices.exists() else 0
+        try:
+            return self._once(("host", session.id, self._stamp(session), str(prices), stamp), lambda: hosts.of(session, library.home))
+        except (OSError, SourceError):
+            return hosts.Found()  # nothing can be known of it until its file opens again
+
+
+def made_here(run: Session) -> list:
+    """The answers of a run made for a verification. It grows while its host is asked, so nothing of it is kept in memory."""
+    try:
+        return load_turns(run)
+    except OSError as error:
+        raise SourceError(f"What was asked for this verification could not be read. {reason(error)}.") from None
+
+
+def asked_model(session: Session) -> str:
+    """The name the router knows the session's model by."""
+    return str((session.route_info or {}).get("model") or session.claimed_model or "")
+
+
+# the cards ------------------------------------------------------------------------------
+def name_of(workspace: Workspace, session: Session) -> tuple[str, str]:
+    """What a session is called, and the router it went through."""
+    if session.title:
+        return words.shown(session.title), ""
+    route = session.route_info or {}  # whoever made the session can have named the host and which of its services was asked
+    host, _, router = host_label(session.provider or route.get("host"), session.via, workspace.config.display).partition(" via ")
+    service = str(route.get("tag") or "").partition("/")[2]
+    return words.shown(f"{host}, {service}" if service else host), words.shown(router)
+
+
+def cards(workspace: Workspace, source: str = "") -> list[dict]:
+    """The sessions as cards, newest first, by the day they started."""
+    titles = {s.id: name_of(workspace, s)[0] for s in workspace.sessions}
+    routes = route_numbers(workspace.sessions, titles)
+    reads = {s.id: (titles[s.id], s.claimed_model, words.when(s.started)) for s in workspace.sessions}
+    alike, days = Counter(reads.values()), OrderedDict()
+    for s in workspace.sessions:
+        if source and words.shown(s.source) != source:
+            continue
+        model = words.short_model(s.claimed_model)
+        card = {"id": s.id, "name": titles[s.id], "model": model, "at": words.clock(s.started), "unreadable": bool(s.error),
+                "route": routes[s.id] if alike[reads[s.id]] > 1 else ""}
+        card["words"] = " ".join([card["name"], model, words.shown(s.source), words.day(s.started)]).lower()
+        days.setdefault(words.day(s.started), []).append(card)
+    return [{"day": day, "cards": found} for day, found in days.items()]
+
+
+# one session ----------------------------------------------------------------------------
+def address(question: str) -> str:
+    """What stands for a question in an address. It is the question's id where that is plain. An id can also hold a slash, a
+    secret or nothing at all, and then a few digits of its hash stand for it."""
+    plain = re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_. -]*", question) and words.shown(question) == question
+    return question if plain else "~" + hashlib.sha256(question.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def told_apart(texts: list[str]) -> list[str]:
+    """Questions as they go on their lines. Long ones that all open with the same words are shown from where they differ."""
+    flat = [" ".join(text.split()) for text in texts]
+    opening = os.path.commonprefix(flat)
+    same = opening.rfind(" ") + 1 if len(flat) > 1 and min(map(len, flat)) > WHOLE else 0
+    return [words.excerpt(f"\u2026 {text[same:]}" if same > WHOLE // 2 else text, LINE) or "A question without a name" for text in flat]
+
+
+def groups(tests: dict, turns: list, judged: int) -> list[dict]:
+    """The questions that were asked, by kind, with how many of the answers to each were judged so far."""
+    found = OrderedDict()
+    for place, turn in enumerate(turns):
+        name, questions = turn.question or "", found.setdefault(turn.test or "", OrderedDict())
+        if name not in questions:
+            questions[name] = {"id": address(name), "text": words.shown(turn.prompt or name),
+                               "answers": 0, "failed": 0, "judged": 0}
+        row = questions[name]
+        row["answers" if turn.ok else "failed"] += 1
+        row["judged"] += 1 if place < judged and turn.ok else 0
+    order = {test: place for place, test in enumerate(tests)}
+    out = []
+    for test, questions in sorted(found.items(), key=lambda item: order.get(item[0], len(order))):
+        ways = (tests.get(test) or {}).get("statistics") or DEFAULT_STATISTICS.get(test, [])
+        for row, text in zip(questions.values(), told_apart([row["text"] for row in questions.values()])):
+            row["text"] = text
+        out.append({"key": words.shown(test or "none"), "name": next((name for way, name in KINDS if way in ways), "Questions"),
+                    "questions": list(questions.values())})
+    return out
+
+
+def host_view(session: Session, found: hosts.Found) -> dict:
+    """What is known about the host of a session that did not write it down."""
+    if len(found.shares) > 1:
+        return {"name": ", ".join(f"{words.shown(host)} ({words.plural(calls, 'call')})" for host, calls in Counter(found.shares).most_common()), "find": False}
+    if found.listing:
+        return {"name": words.shown(found.name), "find": False}
+    if found.alike:
+        return {"name": f"{' or '.join(words.shown(host) for host in found.alike)}, which ask the same price", "find": False}
+    return {"name": "No host asks the price it paid" if found.read_at else "", "find": True}
+
+
+def session_view(workspace: Workspace, session: Session, turns: list, judged: int, exchanges: list, found: hosts.Found) -> dict:
+    name, router = name_of(workspace, session)
+    view = {"id": session.id, "name": name, "kind": session.kind, "groups": [], "messages": [], "host": None, "proven": None, "error": words.shown(session.error or "")}
+    if session.kind == opencode.KIND:
+        view["messages"] = [{"at": exchange.index, "text": words.excerpt(words.shown(exchange.text), LINE) or "Before the first message",
+                             "calls": words.plural(len(exchange.steps), "call")} for exchange in exchanges]
+        view["host"] = host_view(session, found)
+        router, said = workspace.config.display.router(session.via or ""), f"{words.plural(session.turns, 'message')}, {words.plural(session.ok, 'model call')}"
+    elif session.kind == proofs.KIND:
+        said = "" if session.error else "1 answer with its proof"
+    else:
+        view["groups"] = groups(question_tests(session), turns, judged)
+        count = sum(len(group["questions"]) for group in view["groups"])
+        said = f"{words.plural(count, 'question')}, {words.plural(session.ok, 'answer')}"
+    said += f", {words.number(session.failed)} failed" if session.failed else ""
+    facts = [("Model", words.shown(session.claimed_model or "Not named")), ("Router", router), ("Asked", words.when(session.started)),
+             ("Holds", said), ("Cost", words.money(session.cost, session.cost_unit))]
+    return dict(view, facts=[(key, words.shown(value)) for key, value in facts if value])
+
+
+def proof_view(proven: proofs.Proven) -> dict:
+    """The question, the answer and what is known about the proof that came with it."""
+    facts = [("Made with", words.shown(proven.made_with)), ("Size", words.size(proven.bytes)), ("Time to make it", words.duration(proven.seconds))]
+    return {"question": words.shown(proven.question).strip(), "answer": words.shown(proven.answer).strip(), "note": words.shown(proven.note),
+            "facts": [(name, value) for name, value in facts if value]}
+
+
+def _piece(part: opencode.Part) -> dict:
+    """One piece of a model's answer. A tool is told in one line, with what it was given and what it gave back under it."""
+    if part.kind != "tool":
+        return {"kind": part.kind, "text": words.shown(part.text)}
+    given, gave = words.shown(part.input), words.shown(part.output)
+    return {"kind": "tool", "name": words.shown(part.name), "line": words.excerpt(given, LINE), "given": given[:TOLD], "gave": gave[:TOLD],
+            "failed": part.status == "error"}
+
+
+def message_view(exchange: opencode.Exchange) -> dict:
+    """One message of the user with everything the model did until the next one."""
+    steps = []
+    for step in exchange.steps:
+        tokens = step.input + step.cache_read + step.cache_write
+        line = ", ".join(piece for piece in (f"{words.plural(tokens, 'token')} in", f"{words.number(step.output + step.reasoning)} out",
+                                            words.money(step.cost, "usd"), words.duration(step.seconds)) if piece)
+        steps.append({"pieces": [_piece(part) for part in step.parts], "line": line, "error": words.shown(step.error)})
+    text = words.shown(exchange.text)
+    return {"text": text if words.excerpt(text, WHOLE) != text else "", "steps": steps}
+
+
+def named_references(report: dict | None, session_id: str) -> list[dict]:
+    """The references a report on this session names. A file somebody changed by hand can hold anything in their place."""
+    about, named = (report or {}).get("session"), (report or {}).get("reference")
+    if not isinstance(about, dict) or about.get("id") != session_id:
+        return []
+    return [one for one in (named if isinstance(named, list) else [named]) if isinstance(one, dict) and isinstance(one.get("id"), str)]
+
+
+def question_view(session_id: str, tests: dict, turns: list, question: str, beside: dict | None, details: bool = True) -> dict | None:
+    """One question with every answer to it, and the reference's answers beside them once the session was verified."""
+    mine = [turn for turn in turns if (turn.question or "") == question]
+    if not mine:
+        return None
+    ways = (tests.get(mine[0].test) or {}).get("statistics") or DEFAULT_STATISTICS.get(mine[0].test or "", [])
+    answered = [turn for turn in mine if turn.ok]
+    rows, lists = [], []
+    if beside:
+        rows = [{"word": words.shown(row["word"]) or "no answer", "host": round(100 * row["host"], 1), "reference": round(100 * row["reference"], 1)}
+                for row in beside["words"]]
+        if rows and max(beside["rest"].values()) > 0:
+            rows.append({"word": "other words", "host": round(100 * beside["rest"]["host"], 1), "reference": round(100 * beside["rest"]["reference"], 1)})
+        lists = [words.shown(text) for text in beside["texts"]["reference"]]
+    elif "one-word" in ways and answered:
+        tally = Counter(words.shown(turn.answer or "").strip() for turn in answered)
+        rows = [{"word": word or "no answer", "host": round(100 * count / len(answered), 1), "reference": None} for word, count in tally.most_common(8)]
+    text = words.shown(mine[0].prompt or "The text of this question was not saved.")
+    first = ANSWERS + 1 if len(mine) == ANSWERS + 1 else ANSWERS  # one more takes no more room than the line that would hide it
+    return {
+        "text": text if words.excerpt(text, WHOLE) != text else "", "rows": rows, "reference_texts": lists,
+        "tokens": beside["tokens"] if beside and None not in beside["tokens"].values() else None,
+        "answers": [{"index": turn.index, "text": words.shown(turn.answer or "") if turn.ok else f"Failed with status {turn.status}", "ok": turn.ok} for turn in mine],
+        "first": first, "session": session_id if details else "", "compared": beside is not None,
+    }
+
+
+# what it can be verified with -----------------------------------------------------------
+def choice_view(choice: Choice, on: bool, found: list[dict] | None) -> dict:
+    mechanism = choice.mechanism
+    parts = [{"name": part["name"], "outcome": part["outcome"], "said": words.finding(part), "gauge": words.gauge(part)} for part in found or []]
+    return {"id": mechanism.id, "name": mechanism.name, "what": mechanism.what, "how": choice.how, "why": choice.why,
+            "on": on and choice.how != "cannot", "parts": parts}
+
+
+def add(app: FastAPI, studio: Studio) -> None:
+    opened = Opened()
+
+    def choices_for(library: Library, session: Session, turns: list) -> tuple[list[Choice], list[asking.Plan]]:
+        """What a session can be verified with, and what its host would be asked for it."""
+        listing = opened.host(session, library).listing if session.kind != proofs.KIND else None
+        choices = library.choices(session, {turn.question for turn in turns if turn.ok and turn.question}, can_ask=listing is not None)
+        read: dict[str, tuple] = {}
+        for choice in choices:
+            if choice.how == "ask":
+                read.setdefault(choice.reference.id, (choice.reference, set()))[1].update(choice.mechanism.methods)
+        return choices, [asking.plan(library, reference, listing, asked_model(session), methods) for reference, methods in read.values()]
+
+    def nothing(library: Library, session: Session, choices: list[Choice], shown: dict) -> dict:
+        """Why no mechanism can run on a session, and what would help."""
+        if session.kind == proofs.KIND:
+            shown["why"] = "This answer could not be read, so there is nothing to verify." if session.error else "The config file names no verifier for this proof."
+            return shown
+        if session.kind == opencode.KIND and any(c.reference is not None for c in choices):
+            found = opened.host(session, library)
+            shown["why"] = ("These hosts ask the same price, so nobody can say which of them answered." if found.alike else
+                            "No host that serves this model now asks the price this session paid." if found.read_at else
+                            "OpenCode does not save which host answered. The price it paid can tell. Press Find the host.")
+            return shown
+        whys = [c.why for c in choices]  # one mechanism can have a reason of its own, and what stands in the way of most is told
+        shown["why"] = "No mechanism is there for this session." if not whys else whys[0] if choices[0].reference is None else max(whys, key=whys.count)
+        shown["build"] = not choices or any(c.reference is None or c.why == NO_QUESTION for c in choices)
+        return shown
+
+    def panel(now: Now, session: Session, turns: list, run: str) -> dict:
+        """The verification pane, before, while and after the scoring goes on."""
+        library, job = now.library, studio.jobs.get(run) if run else None
+        if job is not None and (job.kind, job.about) != ("verify", session.id):
+            job = None
+        choices, plans = choices_for(library, session, turns)
+        key = library.home.has_key(asking.KEY) if plans else True
+        if not key:
+            choices = [c if c.how != "ask" else dataclasses.replace(c, how="cannot", why="It has to ask the host, and there is no key for that yet.") for c in choices]
+        state = job.state if job else ""  # taken before the view, since work that ends in between is told in full on the next page
+        view = job.view if job else {}
+        chosen, found = view.get("chosen", set()), view.get("found", {})
+        can = [c for c in choices if c.how != "cannot"] if session.kind != proofs.KIND or not session.error else []
+        last = studio.reports.last_for(session.id)
+        shown = {
+            "trusted": library.trusted().name if session.kind != proofs.KIND else "", "state": "ready" if can else "none" if key else "key", "run": run if job else "",
+            "cards": [choice_view(c, c.mechanism.id in chosen if job else c.mechanism.on, found.get(c.mechanism.id)) for c in choices],
+            "why": "", "build": False, "said": "", "answers": view.get("answers", 0), "total": view.get("total", 0), "result": None, "trouble": "",
+            "detail": "", "asked": view.get("asked", ""), "last": {"id": last["id"], "at": words.when(last.get("at"))} if last and not job else None,
+            "ask": {"host": words.shown(plans[0].listing.host), "requests": sum(len(plan.jobs) for plan in plans),
+                    "dollars": f"${sum(plan.most for plan in plans):,.2f}"} if plans else None,
+        }
+        if not can and key and job is None:
+            return nothing(library, session, choices, shown)
+        if job is None:
+            return shown
+        if state == "running":
+            return dict(shown, state="running", said=job.said)
+        if state == "failed":
+            if isinstance(job.error, (asking.Stopped, WireError, proofs.NotVerified)):
+                return dict(shown, state="failed", trouble=words.shown(str(job.error)))
+            where, said = failure(job.error)
+            return dict(shown, state="failed", trouble=STOPPED.get(where, "The verification stopped."), detail=words.shown(said))
+        report = studio.reports.load(job.result)
+        if report is None:
+            return dict(shown, run="")
+        return dict(shown, state="done", result={"outcome": report["outcome"], "said": words.conclusion(report), "report": report["id"]})
+
+    def asked_view(run: str, judged: int, report: str) -> dict | None:
+        """The questions a host was asked for a verification."""
+        made = asking.run_of(studio.home, run) if run else None
+        if made is None:
+            return None
+        return {"groups": groups(question_tests(made), made_here(made), judged), "query": f"asked={run}" + (f"&report={report}" if report else "")}
+
+    def draw(request: Request, now: Now, session: Session | None = None, run: str = "", status: int = 200) -> HTMLResponse:
+        sources = list(dict.fromkeys(words.shown(s.source) for s in now.workspace.sessions))
+        source = next((name for name in sources if name == request.query_params.get("from")), "")
+        context = {"days": cards(now.workspace, source), "sources": sources, "source": source,
+                   "total": len(now.workspace.sessions), "config": words.shown(str(now.workspace.config_path)), "session": None, "panel": None, "opened": "",
+                   "from_opencode": any(source.adapter == opencode.KIND for source in now.workspace.config.sources), "asked": None, "trouble": ""}
+        title = "Sessions"
+        if session is not None:
+            turns, exchanges, trouble, unread = [], [], opened.said.pop(session.id, ""), ""
+            try:
+                turns = opened.turns(session)
+                exchanges = opened.exchanges(session) if session.kind == opencode.KIND else []
+            except SourceError as error:
+                unread = str(error)
+                trouble = trouble if session.error else unread  # the page says already what was wrong when the sessions were read
+            view = panel(now, session, turns, run)
+            if unread and view["state"] == "none":
+                view.update(why="Nothing can be compared while the session cannot be read.", build=False)
+            judged, asked = view["answers"], None
+            try:
+                asked = asked_view(view["asked"], judged, view["result"]["report"] if view["result"] else "")
+            except SourceError as error:
+                trouble = trouble or str(error)
+            context.update(session=session_view(now.workspace, session, turns, 0 if view["asked"] else judged, exchanges, opened.host(session, now.library)),
+                           panel=view, opened=session.id, trouble=words.shown(trouble), asked=asked)
+            title = context["session"]["name"]
+            if session.kind == proofs.KIND and not session.error:
+                try:
+                    context["session"]["proven"] = proof_view(proofs.load(session))
+                except (OSError, ValueError) as error:  # a file went away since the list was read
+                    context["session"]["error"] = words.shown(str(error))
+        return studio.page(request, "sessions.html", place="sessions", title=title, status=status, **context)
+
+    @app.get("/")
+    def every(request: Request):
+        now, waiting = studio.taken(request)
+        return waiting or draw(request, now)
+
+    @app.get("/sessions/{session_id}")
+    def one(request: Request, session_id: str, run: str = ""):
+        now, waiting = studio.taken(request)
+        if waiting is not None:
+            return waiting
+        session = now.workspace.session(session_id)
+        return draw(request, now, session, run) if session else studio.not_found(request, "session")
+
+    @app.post("/sessions/{session_id}/verify")
+    def press(request: Request, session_id: str, sent=Depends(form)):
+        now, waiting = studio.taken(request)
+        if waiting is not None:
+            return waiting
+        session = now.workspace.session(session_id)
+        if session is None:
+            return studio.not_found(request, "session")
+        chosen, library = set(sent.getlist("mechanism")), now.library
+        try:
+            turns = opened.turns(session)
+        except SourceError:  # its page says why
+            return RedirectResponse(f"/sessions/{session_id}", status_code=303)
+        choices, plans = choices_for(library, session, turns)
+        choices, key = [c for c in choices if c.mechanism.id in chosen], library.home.key(asking.KEY)
+        if not any(c.how in ("saved", "proof") or c.how == "ask" and key for c in choices):
+            return RedirectResponse(f"/sessions/{session_id}", status_code=303)
+        host = " via ".join(part for part in name_of(now.workspace, session) if part) if session.kind == "probe-run" else \
+            session.provider or "" if session.kind == proofs.KIND else opened.host(session, library).name
+        subject = Subject(session.id, host, session.claimed_model or "", session.source, session.kind, session.started)
+
+        def work(job) -> str:
+            if session.kind == proofs.KIND:
+                return prove(library, studio.reports, subject, choices, proofs.load(session), job)
+            ask = asking.asker(library, key, plans[0].listing, asked_model(session), {"session": session.id}, job) if plans else None
+            return verify(library, studio.reports, subject, choices, turns, job, exclude=session.digest or None, ask=ask)
+
+        job = studio.jobs.start("verify", session.id, work, chosen=chosen)
+        return RedirectResponse(f"/sessions/{session_id}?run={job.id}", status_code=303)
+
+    @app.post("/sessions/{session_id}/host")
+    def find_host(request: Request, session_id: str):
+        """Reads the router's public list of hosts for the session's model. The request names the model and nothing else."""
+        now, waiting = studio.taken(request)
+        if waiting is not None:
+            return waiting
+        session = now.workspace.session(session_id)
+        if session is None:
+            return studio.not_found(request, "session")
+        try:
+            hosts.read(now.library.home, asked_model(session))
+        except (WireError, hosts.NoHosts) as error:
+            opened.said[session.id] = str(error)
+        return RedirectResponse(f"/sessions/{session_id}", status_code=303)
+
+    @app.get("/sessions/{session_id}/messages/{index}")
+    def message(session_id: str, index: str):
+        now = studio.now()
+        session, place = now.workspace.session(session_id) if now.workspace else None, whole(index)
+        try:
+            exchanges = opened.exchanges(session) if session and session.kind == opencode.KIND else []
+        except SourceError as error:
+            return PlainTextResponse(words.shown(str(error)), status_code=503)
+        if place is None or place >= len(exchanges):
+            return PlainTextResponse("This session holds no such message.", status_code=404)
+        return studio.part("message.html", m=message_view(exchanges[place]))
+
+    @app.get("/sessions/{session_id}/questions/{question}")
+    def question(session_id: str, question: str, report: str = "", asked: str = ""):
+        now = studio.now()
+        session = now.workspace.session(session_id) if now.workspace else None
+        if session is None:
+            return PlainTextResponse("This session is not there any more.", status_code=404)
+        made = asking.run_of(studio.home, asked) if asked else session
+        try:
+            turns, beside = (made_here(made) if asked else opened.turns(session)) if made else [], None
+        except SourceError as error:
+            return PlainTextResponse(words.shown(str(error)), status_code=503)
+        question = next((name for name in dict.fromkeys(turn.question or "" for turn in turns) if address(name) == question), question)
+        verified = studio.reports.load(report) if report else None
+        for reference in named_references(verified, session_id):
+            try:
+                held = now.library.info(reference["id"])
+                if held.run_digest == reference.get("digest"):  # else it holds other answers now than the ones the session was compared with
+                    beside = beside or now.library.judge(held).beside(question, turns)
+            except (ConfigError, ValueError):
+                continue  # the reference is gone, and the session's own answers can still be shown
+        view = question_view(session_id, question_tests(made) if made else {}, turns, question, beside, details=not asked)
+        if view is None:
+            return PlainTextResponse("This session holds no such question.", status_code=404)
+        return studio.part("question.html", q=view)
+
+    @app.get("/sessions/{session_id}/turns/{index}")
+    def turn(request: Request, session_id: str, index: str):
+        now, waiting = studio.taken(request)
+        if waiting is not None:
+            return waiting
+        session, position = now.workspace.session(session_id), whole(index)
+        back = (f"/sessions/{session_id}", "Back to the session") if session else ("/", "Sessions")
+        if session is None or position is None:
+            return studio.not_found(request, "session" if session is None else "answer", back)
+        try:
+            found = read_page(session, position, 1)
+        except OSError:
+            return studio.not_found(request, "session file", back)
+        if not found:
+            return studio.not_found(request, "answer", back)
+        asked, record = found[0]
+        proxy, lifecycle, trouble = None, None, ""
+        try:
+            proxy = studio.proxy(now.workspace, session.source)
+            if proxy and asked.response_id:
+                lifecycle = proxy.lifecycle([asked.response_id]).get(asked.response_id)
+        except sqlite3.Error as error:  # not a database, or held just now by the program that writes it
+            trouble = str(error) or type(error).__name__
+        view = dict(records.turn_view(asked, record, lifecycle, proxy is not None), proxy_trouble=words.shown(trouble))
+        return studio.page(request, "turn.html", place="sessions", title=f"Answer {view['number']}", t=view, back=back, name=name_of(now.workspace, session)[0])

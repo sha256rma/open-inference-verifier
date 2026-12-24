@@ -1,0 +1,96 @@
+/* Reports. The list, whose rows open in place, and the page of one report. */
+main[data-place="reports"] { scrollbar-gutter: stable; }
+
+/* the list */
+.report-list { margin-bottom: 90px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 14.5px; }
+/* The head, the rows and what a row opens to share one grid, so the columns line up and stay where they are. */
+.report-line { display: grid; grid-template-columns: 18px minmax(0, 1.5fr) minmax(0, 1.6fr) minmax(112px, .7fr) minmax(0, 1.3fr); align-items: start; gap: 16px; padding: 16px 64px 16px 16px; }
+.report-line > * { min-width: 0; overflow-wrap: anywhere; }
+.report-line > .icon { margin-top: 2px; }
+.report-line .outcome, .report-line .pill { margin-block: -1px; }
+.report-head { padding-block: 13px; border-radius: 11px 11px 0 0; background: var(--table-head); font-size: 14px; font-weight: 600; }
+.report { position: relative; border-top: 1px solid var(--line-soft); }
+.report > .menu { position: absolute; top: 11px; right: 16px; }
+.opens > summary { list-style: none; cursor: pointer; }
+.opens > summary::-webkit-details-marker { display: none; }
+.opens > summary > .icon { color: var(--soft); transition: transform .15s; }
+.opens[open] > summary > .icon { transform: rotate(90deg); }
+.opens > summary:hover, .opens[open] > summary { background: var(--card-over); }
+.opens > summary:focus-visible { outline-offset: -2px; }
+.report:last-child .opens:not([open]) > summary, .report:last-child .founds { border-radius: 0 0 11px 11px; }
+.report-host { font-weight: 600; }
+.report-result { display: flex; flex-wrap: wrap; gap: 6px; }
+.report-when { color: var(--soft); }
+.founds { padding: 6px 0; border-top: 1px solid var(--line-soft); background: var(--pane); }
+.found { padding-block: 11px; }
+.found-name { grid-column: 2; }
+.found p { grid-area: 1 / 3; color: var(--soft); }
+.found .outcome { grid-area: 1 / 4; justify-self: start; }
+.found .track { grid-area: 1 / 5; margin-top: 8px; }
+
+/* one report */
+.one-report { max-width: 1040px; }
+.one-report .page-head { margin-top: 10px; }
+.one-report .page-acts { flex-wrap: wrap; }
+.verdict { display: grid; justify-items: start; gap: 10px; margin-bottom: 16px; padding: 20px 22px; border: 1px solid color-mix(in srgb, var(--odd) 50%, transparent); border-radius: 14px; background: var(--card); }
+.verdict[data-outcome="match"] { border-color: color-mix(in srgb, var(--good) 55%, transparent); }
+.verdict[data-outcome="differs"] { border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
+.verdict > p { max-width: 80ch; }
+.sealed { display: flex; align-items: center; gap: 5px; margin-left: -3px; color: var(--soft); font-size: 13.5px; }
+.verdict:has([data-changed]) { border-color: var(--line); }
+.sealed[data-changed] { margin-left: 0; padding: 8px 14px 8px 9px; border: 1px solid color-mix(in srgb, var(--bad) 50%, transparent); border-radius: 9px; background: var(--bad-wash); color: var(--text); font-size: 15px; }
+.sealed[data-changed] .icon { color: var(--bad); }
+/* The explanations behind the small marks reach out of the table, so nothing may cut them off. The frame draws the head's color, since it has the round corners. */
+.table-wrap:has(.beside) { overflow: visible; background: var(--table-head) top / 100% 47px no-repeat var(--card); }
+.beside thead tr, .beside tbody tr:hover { background: none; }
+.beside { table-layout: fixed; font-size: 14.5px; }
+.beside th, .beside td { vertical-align: top; }
+.beside th:nth-child(1) { width: 25%; }
+.beside th:nth-child(4) { width: 130px; }
+.beside tbody th { padding-right: 34px; font-weight: 600; }
+.beside tbody th .info { margin: 0 -21px 0 6px; }  /* it takes no room, so it never stands on a line of its own */
+.beside .cell-sub { display: block; color: var(--soft); font-size: 13.5px; font-weight: 400; }
+.note { margin-top: 10px; color: var(--soft); font-size: 13.5px; }
+.behind { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
+.behind .box { margin: 0; }
+.behind .facts + .facts { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.behind .facts + p { margin-top: 10px; }
+.behind .icon-button { margin-block: -5px; vertical-align: middle; }
+.how > summary { display: flex; align-items: center; justify-content: space-between; list-style: none; font-weight: 600; cursor: pointer; }
+.how > summary::-webkit-details-marker { display: none; }
+.how > summary .icon { color: var(--soft); transition: transform .15s; }
+.how[open] > summary .icon { transform: rotate(180deg); }
+.how .facts { margin: 16px 0 12px; }
+
+@media screen and (max-width: 1200px) {
+  .report-line { column-gap: 12px; padding-right: 56px; }
+}
+@media screen and (max-width: 720px) {
+  .report-head, .opens > summary > .icon { display: none; }
+  .report-line { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 56px 14px 14px; }
+  .report:first-child { border-top: 0; }
+  .report:first-child .opens > summary { border-radius: 11px 11px 0 0; }
+  .found > * { grid-area: auto !important; }
+  .behind { grid-template-columns: minmax(0, 1fr); }
+  .beside, .beside tbody, .beside tr, .beside th, .beside td { display: block; width: auto !important; }
+  .beside thead { display: none; }
+  .table-wrap:has(.beside) { background: var(--card); }
+  .beside tr { padding: 12px 0; }
+  .beside tr:first-child { border-top: 0; }
+  .beside tbody th, .beside tbody td { padding: 4px 14px; }
+  .beside td[data-name]::before { content: attr(data-name); display: block; color: var(--soft); font-size: 13px; }
+}
+
+/* On paper a report is dark ink on white, whatever the screen shows, and nothing that only works on a screen. */
+@media print {
+  [data-theme] {
+    --page: #fff; --pane: #fff; --card: #fff; --card-over: #fff; --well: #fff; --table-head: none; --line: #c4c6d2; --line-soft: #dfe0e8; --text: #15161d;
+    --soft: #4b5062; --violet-text: #15161d; --good: #0d7a4c; --bad: #b8232c; --odd: #875400; color-scheme: light;
+  }
+  main[data-place="reports"] { scrollbar-gutter: auto; }
+  .page { max-width: none; padding: 0; zoom: .84; }
+  .info, .icon-button, .how > summary .icon { display: none; }
+  .outcome, .outcome.big { padding-inline: 0; }
+  .box, .verdict, .beside tr { break-inside: avoid; }
+  a { text-decoration: none; }
+}

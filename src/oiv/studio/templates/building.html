@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/mechanisms.css?v={{ version }}">{% endblock %}
+{% macro picks(name, rows, label, empty) %}
+{% if rows %}<label class="field"><span>{{ label }}</span><select name="{{ name }}"><option value="">Choose one</option>{% for r in rows %}<option value="{{ r.id }}"{% if r.on %} selected{% endif %}>{{ r.text }}</option>{% endfor %}</select></label>
+{% else %}<p class="soft">{{ empty }}</p>{% endif %}
+{% endmacro %}
+{% macro acts(step, label="Next") %}
+<div class="guide-acts">{% if step > 1 %}<a class="button" href="/mechanisms/new?step={{ step - 1 }}">{{ ui.icon("left", 18) }}Back</a>{% else %}<a class="button quiet" href="/mechanisms">Cancel</a>{% endif %}<button class="button main" type="submit" name="go" value="next">{{ label }}{{ ui.icon("right", 18) }}</button></div>
+{% endmacro %}
+{% block main %}
+<div class="page"{% if v.running %} data-live{% endif %}>
+  {% call ui.head("Add a mechanism", "Build your own from answers you trust, and verify sessions with it.", "Attest", "shield") %}
+  {% if choices and not v.running and not v.built %}<form method="post" action="/mechanisms/new/clear"><button class="button quiet" type="submit">Start over</button></form>{% endif %}
+  {% endcall %}
+  <div class="guide">
+    <div class="guide-steps">
+      <ol>
+      {% for s in steps %}
+        <li>{% if s.open and not s.at %}<a class="guide-step" href="/mechanisms/new?step={{ s.number }}"{% if s.done %} data-done{% endif %}>{% else %}<div class="guide-step"{% if s.at %} aria-current="step"{% endif %}{% if s.done %} data-done{% endif %}>{% endif %}<span class="guide-number">{% if s.done %}{{ ui.icon("check", 17) }}{% else %}{{ s.number }}{% endif %}</span><span><strong>{{ s.name }}</strong><span>{{ s.text }}</span></span>{% if s.open and not s.at %}</a>{% else %}</div>{% endif %}</li>
+      {% endfor %}
+      </ol>
+      {% if choices and not v.built %}<div class="guide-choices"><h3>Current choices</h3><dl>{% for name, value in choices %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl></div>{% endif %}
+    </div>
+    <div class="guide-main">
+      <p class="step-word">Step {{ v.step }} of 4</p>
+      {% if v.running %}
+      <h2 data-heading>Building</h2>
+      <p class="lede" role="status">{{ v.running.said }}.</p>
+      {{ ui.progress(v.running.done, v.running.total, "Answers so far") }}
+      <p class="building-count"><strong>{{ words.number(v.running.done) }}</strong> of {{ words.number(v.running.total) }} answers{% if v.running.spent %}<span class="soft">{{ v.running.spent }}</span>{% endif %}</p>
+      <form class="guide-acts" method="post" action="/mechanisms/new/stop"><span class="soft">You can leave this page. The building goes on.</span><button class="button" type="submit"{% if v.running.stopping %} disabled{% endif %}>{{ "Stopping" if v.running.stopping else "Stop" }}</button></form>
+      {% elif v.built %}
+      <h2 data-heading>{{ v.built.name }} is ready</h2>
+      <p class="lede">It rests on {{ v.built.holds }} from {{ v.built.label }}, and compares {{ words.several(v.built.methods)|lower }}.</p>
+      <div class="row"><a class="button" href="/mechanisms/references/{{ v.built.reference|urlencode }}">{{ ui.icon("report", 18) }}Open the reference</a><a class="button" href="/live?with={{ v.built.id }}">{{ ui.icon("bolt", 18) }}Use it on live calls</a><a class="button" href="/attack">{{ ui.icon("target", 18) }}Attack it</a></div>
+      <h3 class="after">Verify a session with it</h3>
+      {% if v.built.sessions %}<ul class="picks">{% for s in v.built.sessions %}<li><a href="/sessions/{{ s.id }}"><span>{{ s.name }}</span><span class="soft">{{ s.at }}</span>{{ ui.icon("right", 17) }}</a></li>{% endfor %}</ul>
+      {% if v.built.more %}<p class="soft">{{ words.plural(v.built.more, "more session") }} on the <a href="/">Sessions</a> page.</p>{% endif %}
+      {% else %}<p class="soft">There is no session of this model that it can verify yet.</p>{% endif %}
+      {% else %}
+      {% if v.trouble %}<p class="trouble" role="alert">{{ v.trouble }}</p>{% endif %}
+      {% if v.step == 1 %}
+      <h2 data-heading>What should it compare?</h2>
+      <p class="lede">Each method compares a host's answers with the real model's in its own way.</p>
+      <form class="stack" method="post" action="/mechanisms/new"><input type="hidden" name="step" value="1">
+        <div class="two"><label class="field"><span>Name</span><input type="text" name="name" value="{{ f.name }}" maxlength="80" placeholder="My own mechanism" autocomplete="off"></label>
+        <label class="field"><span>Model</span><input type="text" name="model" value="{{ f.model }}" list="models" placeholder="maker/model" autocomplete="off" spellcheck="false"><datalist id="models">{% for m in f.models %}<option value="{{ m }}"></option>{% endfor %}</datalist></label></div>
+        <div class="choices">{% for m in f.methods %}{{ ui.choice("method", m.id, m.name, m.text, checked=m.on, type="checkbox") }}{% endfor %}</div>
+        {{ acts(1) }}
+      </form>
+      {% elif v.step == 2 %}
+      <h2 data-heading>Whose answers count as the real model's?</h2>
+      <p class="lede">Every other host is held against them, so choose somebody you trust.</p>
+      <form class="stack" method="post" action="/mechanisms/new"><input type="hidden" name="step" value="2">
+        <div class="choices">
+        {% for g in f.givers %}
+          <label class="choice"><input type="radio" name="from" value="{{ g.id }}"{% if g.on %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ g.name }}</span><span class="choice-text">{{ g.text }}</span></span></label>
+          {% if g.on %}<div class="under">
+          {% if g.id == "host" %}
+            {% if f.hosts %}<label class="field"><span>Host</span><select name="host"><option value="">Choose one</option>{% for h in f.hosts %}<option value="{{ h.tag }}"{% if h.on %} selected{% endif %}>{{ h.text }}</option>{% endfor %}</select><small>Prices as read on {{ f.read_at }}. <button class="link" type="submit" formaction="/mechanisms/new/hosts">Read them again</button></small></label>
+            {% else %}<div class="row apart"><p class="soft">OpenRouter lists who serves {{ f.router_model }} and what they charge. The list is public.</p><button class="button" type="submit" formaction="/mechanisms/new/hosts">Show the hosts</button></div>{% endif %}
+            {% if f.needs_key %}<label class="field"><span>Your OpenRouter key</span><input type="password" name="key" autocomplete="off" placeholder="sk-or-..."><small>It stays on this computer, in a file only you can read.</small></label>{% endif %}
+          {% elif g.id in ("maker", "server") %}
+            <div class="two"><label class="field"><span>Address</span><input type="text" name="address" value="{{ f.address }}" placeholder="{{ "https://api.example.com/v1" if g.id == "maker" else "http://127.0.0.1:11434/v1" }}" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>What it calls the model</span><input type="text" name="there" value="{{ f.there }}" autocomplete="off" spellcheck="false"></label></div>
+            <label class="field"><span>Key</span><input type="password" name="key" autocomplete="off" placeholder="{{ "Saved. Type another one to change it" if f.has_key else "Leave it empty if the server wants none" }}"><small>It stays on this computer, in a file only you can read, and is sent to this address alone.</small></label>
+            <div class="two"><label class="field"><span>Dollars for a million tokens in</span><input type="text" inputmode="decimal" name="in" value="{{ f.in }}" placeholder="0" autocomplete="off"></label>
+            <label class="field"><span>Dollars for a million tokens out</span><input type="text" inputmode="decimal" name="out" value="{{ f.out }}" placeholder="0" autocomplete="off"></label></div>
+          {% elif g.id == "session" %}
+            {{ picks("session", f.sessions, "Session", "No session of this model holds enough answers to its questions.") }}
+          {% else %}
+            {{ picks("reference", f.references, "Reference", "There is no reference for this model yet.") }}
+          {% endif %}
+          </div>{% endif %}
+        {% endfor %}
+        </div>
+        {{ acts(2) }}
+      </form>
+      {% elif v.step == 3 %}
+      <h2 data-heading>What should be asked?</h2>
+      <p class="lede">Short questions with many possible answers. How often a model gives each answer tells it from others.</p>
+      <form class="stack" method="post" action="/mechanisms/new"><input type="hidden" name="step" value="3">
+        <div class="choices">
+          <label class="choice"><input type="radio" name="questions" value="fresh"{% if f.questions == "fresh" %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">New questions <span class="tag">Recommended</span></span><span class="choice-text">The model writes them now, so no host can have prepared for them. To verify a session, its host is asked the same ones.</span></span></label>
+          <label class="choice"><input type="radio" name="questions" value="session"{% if f.questions == "session" %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">The questions of a past session</span><span class="choice-text">Sessions that asked them can then be verified from the answers they saved.</span></span></label>
+          {% if f.questions == "session" %}<div class="under">{{ picks("asks", f.sessions, "Session", "No session of this model holds questions whose text is known.") }}</div>{% endif %}
+        </div>
+        <fieldset class="sizes"><legend>How much is asked</legend><div class="choices across">{% for s in f.sizes %}
+          <label class="choice"><input type="radio" name="size" value="{{ s.id }}"{% if s.on %} checked{% endif %}><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ s.name }}</span><span class="choice-text">{{ s.text }}</span>{% if s.cost %}<span class="choice-cost">{{ s.cost }}</span>{% endif %}</span></label>
+        {% endfor %}</div></fieldset>
+        {{ acts(3) }}
+      </form>
+      {% else %}
+      <h2 data-heading>Build it</h2>
+      {% if v.failed %}<div class="trouble" role="alert"><strong>Nothing was built.</strong> {{ v.failed }}</div>{% endif %}
+      <p class="lede">{{ f.line }}{% if f.most %} It costs at most {{ f.most }}. {{ f.after }}{% elif f.after is defined %} It costs nothing. {{ f.after }}{% endif %}</p>
+      <form method="post" action="/mechanisms/new/build"><div class="guide-acts"><a class="button" href="/mechanisms/new?step={{ 3 if f.after is defined else 2 }}">{{ ui.icon("left", 18) }}Back</a><button class="button main large" type="submit">Build it{% if f.most %} for at most {{ f.most }}{% endif %}</button></div></form>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

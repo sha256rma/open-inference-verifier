@@ -1,31 +1,40 @@
 """Brings sessions, references, rules and readings together.
 
-A workspace finds every past session, pairs it with the reference for its model, replays
-it through the rules, and weighs each reading against the other sessions scored the same
-way. Replays are cached, so only new or changed sessions are replayed again.
+A workspace reads every past session a config names, for the studio and for the commands. The
+replay command measures a session by replaying it through the rules, and each reading is
+weighed against the other sessions scored on the same reference. Replays are cached, so
+only new or changed sessions are replayed again.
 """
 from __future__ import annotations
 
 import json
+import multiprocessing
 import os
+import signal
+import threading
 import time
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from oiv.config import Config, ConfigError, ReferenceConfig, default_path, load_config
+from oiv.mechanisms.base import NOT_ENOUGH
 from oiv.mechanisms.first_token import FirstToken
 from oiv.mechanisms.text_audit import TextAudit
 from oiv.mechanisms.token_count import TokenCount
-from oiv.naming import Masker, titles
+from oiv.naming import titles
+from oiv.redact import redact
 from oiv.references import folder, probe_runs as reference_runs
 from oiv.references.model import Reference
 from oiv.rules.engine import replay
 from oiv.rules.model import RuleSet, load_rules, parse_rules
 from oiv.score.calibrate import Track, weigh_rule
+from oiv.score.decibans import FEW, NOBODY
 from oiv.score.result import running
 from oiv.score.wording import Verdict, verdict
-from oiv.sessions.probe_runs import Session, discover, load_turns
+from oiv.sessions import opencode, probe_runs, proofs
+from oiv.sessions.probe_runs import Session, load_turns
 from oiv.store import Store
 
 ENGINE = "3"
@@ -59,6 +68,20 @@ class ReferenceInfo:
     tests: dict
     weights: str | None
     fingerprint: str
+    usable: dict  # by a mechanism's name, True when the reference holds something it can compare with
+    questions: tuple[str, ...] = ()  # the ids of the questions it holds answers to
+    honest_each: dict = field(default_factory=dict)  # by question, how many answers its honest runs hold together
+    spread: dict = field(default_factory=dict)  # by question, how much its answers differ among themselves, from 0 to 1
+
+
+def _fits(reference: ReferenceInfo, session: Session) -> bool:
+    """A reference is for sessions with its model in its reasoning mode."""
+    return _model(reference.model) == _model(session.claimed_model) and reference.reasoning == session.reasoning
+
+
+def usable(reference: Reference) -> dict[str, bool]:
+    """Which mechanisms the reference holds something for."""
+    return {name: builder.can_use(reference) for name, builder in BUILDERS.items()}
 
 
 def load_reference(config: ReferenceConfig) -> Reference:
@@ -122,22 +145,26 @@ def _held_to_its_folder(config: ReferenceConfig, folder_says: dict) -> tuple:
 def _info(config: ReferenceConfig, store: Store) -> ReferenceInfo:
     fingerprint = reference_fingerprint(config)
     kept = store.get("reference", config.id, fingerprint)
-    if kept is None or "run_digest" not in kept:
+    if kept is None or not {"run_digest", "usable", "questions", "honest_each", "spread"} <= set(kept):
         reference = load_reference(config)
+        texts, honest = reference.run.texts(), Counter(answer.question for run in reference.honest for answer in run.answers)
         kept = {
             "reasoning": reference.reasoning, "facts": reference.source, "tests": reference.tests,
             "run_digest": reference.run.digest, "honest_digests": [run.digest for run in reference.honest],
             "honest_answers": [len(run.answers) for run in reference.honest],
             "label": reference.label, "kind": reference.kind, "model": reference.model,
-            "weights": reference.weights, "same_service": list(reference.same_service),
+            "weights": reference.weights, "same_service": list(reference.same_service), "usable": usable(reference),
+            "questions": list(texts), "honest_each": {q: honest[q] for q in texts},
+            "spread": {q: round(len({a[:50] for a in answers}) / len(answers), 3) for q, answers in texts.items()},
         }
         store.put("reference", config.id, fingerprint, kept)
     facts = dict(kept["facts"], honest_answers=kept.get("honest_answers", []))
     label, kind, weights, same_service = config.label, config.kind, config.weights, tuple(config.same_service)
     if config.adapter == "folder":
         label, kind, weights, same_service = _held_to_its_folder(config, kept)
-    return ReferenceInfo(config.id, label, kind, config.model, bool(kept["reasoning"]), same_service,
-                         kept["run_digest"], tuple(kept["honest_digests"]), facts, kept["tests"], weights, fingerprint)
+    return ReferenceInfo(config.id, redact(label), kind, config.model, bool(kept["reasoning"]), same_service,
+                         kept["run_digest"], tuple(kept["honest_digests"]), facts, kept["tests"], weights, fingerprint, kept["usable"],
+                         tuple(kept["questions"]), kept["honest_each"], kept["spread"])
 
 
 # replaying one session, in this process or a worker -------------------------------------
@@ -169,6 +196,21 @@ def replay_session(config_path: str, session: Session, reference_id: str, finger
         for f in result.firings
     ]
     return json.loads(json.dumps({"firings": firings, "skipped": result.skipped, "seconds": time.perf_counter() - started}))
+
+
+def _worker() -> None:
+    """Sets a worker process up to end when the work does, however that ends.
+
+    A terminal sends Ctrl-C to every process of the command. A worker takes it the plain way
+    and ends without a word. A program that is ended from outside cannot end its workers, so
+    each one waits on it and goes when it is gone.
+    """
+    def follow() -> None:
+        multiprocessing.parent_process().join()
+        os._exit(1)
+
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    threading.Thread(target=follow, name="oiv-follow", daemon=True).start()
 
 
 # results --------------------------------------------------------------------------------
@@ -203,6 +245,11 @@ class Scored:
 
 @dataclass
 class Outcome:
+    """A session, the reference it is held against and what came of it.
+
+    `role` is "scored" for a session that can be measured, "reference" for the reference's
+    own run, "no-reference", and "unreadable" for a session whose file cannot be read.
+    """
     session: Session
     reference: ReferenceInfo | None
     role: str
@@ -214,49 +261,44 @@ class Outcome:
     seconds: float | None = None
     db: float | None = None
     lead: Scored | None = None
-    verdict: Verdict = Verdict("pending", "Not replayed yet")
+    verdict: Verdict = Verdict("pending", "Not verified yet")
     trail: list[dict] = field(default_factory=list)
 
 
-class Workspace:
-    def __init__(self, config: Config, config_path: Path):
-        self.config, self.config_path = config, Path(config_path)
-        self.store = Store(config.cache / "oiv.sqlite")
-        self.rules: RuleSet = load_rules(config.rules)
-        found = [s for source in config.sources for s in discover(source, self.store)]
-        self.sessions = sorted(found, key=lambda s: (s.started is None, -(s.started or 0.0), s.id))
-        self.references = [_info(r, self.store) for r in config.references]
-        self.titles = titles(self.sessions, config.display)
+class Pool:
+    """Sessions replayed through the same rules and weighed against each other."""
+
+    def __init__(self, config_path: Path, store: Store, rules: RuleSet):
+        self.config_path, self.store, self.rules = Path(config_path), store, rules
         self.outcomes: dict[str, Outcome] = {}
         self.progress = {"state": "idle", "done": 0, "total": 0, "seconds": None}
-        for session in self.sessions:
+
+    def pair(self, session: Session, reference: ReferenceInfo | None) -> Outcome:
+        """What a session is to the reference for its model, before anything is measured."""
+        if session.error:
             # A file that could not be read is paired with nothing, so it is never replayed and weighs on no other session.
-            self.outcomes[session.id] = Outcome(session, None, "unreadable") if session.error else self._pair(session)
-        self.weigh()
-
-    @classmethod
-    def open(cls, config_path: Path | None = None) -> "Workspace":
-        path = Path(config_path) if config_path else default_path()
-        return cls(load_config(path), path)
-
-    # pairing ----------------------------------------------------------------------------
-    def _pair(self, session: Session) -> Outcome:
-        reference = next((r for r in self.references
-                          if _model(r.model) == _model(session.claimed_model) and r.reasoning == session.reasoning), None)
+            return Outcome(session, None, "unreadable")
+        if session.kind != "probe-run":  # it holds no answers to a reference's questions
+            return Outcome(session, None, "no-reference")
         if reference is None:
             return Outcome(session, None, "no-reference")
         if session.ok and session.digest == reference.run_digest:  # the same answers in the same order, wherever the file sits
             return Outcome(session, reference, "reference")
-        outcome = Outcome(session, reference, "scored", same_service=session.provider in reference.same_service)
-        outcome.fingerprint = f"{ENGINE}:{_stamp(session.path)}:{self.rules.digest}:{reference.fingerprint}"
-        kept = self.store.get("replay", session.id, outcome.fingerprint)
+        return Outcome(session, reference, "scored", same_service=session.provider in reference.same_service,
+                       fingerprint=f"{ENGINE}:{_stamp(session.path)}:{self.rules.digest}:{reference.fingerprint}")
+
+    def add(self, session: Session, reference: ReferenceInfo | None) -> None:
+        """Takes a session in, with its replay when the cache holds one."""
+        outcome = self.outcomes[session.id] = self.pair(session, reference)
+        kept = self.store.get("replay", session.id, outcome.fingerprint) if outcome.role == "scored" else None
         if kept is not None:
             self._take(outcome, kept)
-        return outcome
 
     @staticmethod
     def _take(outcome: Outcome, kept: dict) -> None:
-        outcome.firings = [Scored(**f) for f in kept["firings"]]
+        # Counts are pairs, and the cache gives a pair back as a list.
+        outcome.firings = [Scored(**{name: tuple(value) if name in ("same", "other") else value for name, value in f.items()})
+                           for f in kept["firings"]]
         outcome.skipped, outcome.seconds, outcome.replayed = kept["skipped"], kept["seconds"], True
 
     @property
@@ -273,10 +315,8 @@ class Workspace:
         When the run ends early, by Ctrl-C or by such a failure, the workers are ended at once
         and every replay that was done by then stays in the cache.
         """
-        import signal
         from concurrent.futures.process import BrokenProcessPool
 
-        from oiv.redact import redact
         from oiv.sessions.probe_runs import reason
 
         todo = sorted(self.pending, key=lambda i: -self.outcomes[i].session.turns)
@@ -317,8 +357,7 @@ class Workspace:
                     finished(session_id, kept)
         else:
             count = workers or max(1, min(len(todo), (os.cpu_count() or 2) - 2, 10))
-            # A terminal sends Ctrl-C to every process of the command. A worker takes it the plain way and ends without a word.
-            pool = ProcessPoolExecutor(max_workers=count, initializer=signal.signal, initargs=(signal.SIGINT, signal.SIG_DFL))
+            pool = ProcessPoolExecutor(max_workers=count, initializer=_worker)
             try:
                 futures = {pool.submit(replay_session, *job): session_id for session_id, job in jobs.items()}
                 for future in as_completed(futures):
@@ -367,27 +406,46 @@ class Workspace:
             outcome.verdict = verdict(outcome.reference, None, self.rules.label_at, is_reference=outcome.role == "reference")
             return
         if not outcome.replayed:
-            outcome.verdict, outcome.db, outcome.lead, outcome.trail = Verdict("pending", "Not replayed yet"), None, None, []
             return
         # The result is the leading one of the rules' latest readings, see spec/reading.md.
         outcome.trail, outcome.lead = running(sorted(outcome.firings, key=lambda f: f.turn_first), self.rules.label_at)
         outcome.db = outcome.lead.db if outcome.lead else None
-        outcome.verdict = verdict(outcome.reference, outcome.db, self.rules.label_at)
+        compared = [f for f in {f.rule: f for f in outcome.firings}.values() if f.outcome != NOT_ENOUGH]
+        alone = bool(compared) and all(f.note in (NOBODY, FEW) for f in compared)
+        outcome.verdict = verdict(outcome.reference, outcome.db, self.rules.label_at, alone=alone)
 
-    # naming -----------------------------------------------------------------------------
-    _masker: Masker | None = None  # Built on first use and then kept, since the sessions stay as they were read.
 
-    def masker(self) -> Masker:
-        """What hides host names while presenting. A host keeps its letter from one run to the next, since the store keeps the letters."""
-        if self._masker is None:
-            identifiers: dict[str, list[str]] = {}
-            for s in self.sessions:
-                known = [s.route, s.path.stem, *s.providers]
-                known += [p.split(":", 1)[1] for p in s.providers if ":" in p]
-                info = s.route_info or {}
-                known += [str(info[k]) for k in ("key", "node", "upstream", "endpoint", "model_path") if info.get(k)]
-                # An error often names a host without the rest of its address, so the bare host is known as well.
-                known += [Masker.host(info.get(k)) for k in ("node", "upstream")]
-                identifiers[s.id] = [k for k in known if k and len(k) > 2]
-            self._masker = Masker.kept(self.store, [title for title, _ in self.titles.values()], identifiers)
-        return self._masker
+# What reads a source's sessions, by the adapter its entry in the config names.
+READERS = {"probe-runs": probe_runs.discover, "opencode": opencode.discover, "proofs": proofs.discover}
+
+
+class Workspace(Pool):
+    """Every past session a config names, read and given a title.
+
+    Reading pairs no session with a reference and measures nothing. A command that works on
+    every session at once asks for that with `open` and `run`. The studio has one session
+    verified at a time, which `verifying.py` does.
+    """
+
+    def __init__(self, config: Config, config_path: Path):
+        super().__init__(config_path, Store(config.cache / "oiv.sqlite"), load_rules(config.rules))
+        self.config = config
+        found = [s for source in config.sources for s in READERS[source.adapter](source, self.store)]
+        self.sessions = sorted(found, key=lambda s: (s.started is None, -(s.started or 0.0), s.id))
+        self.titles = titles(self.sessions, config.display)
+        self.references: list[ReferenceInfo] = []
+        self._by_id = {session.id: session for session in self.sessions}
+
+    @classmethod
+    def open(cls, config_path: Path | None = None) -> "Workspace":
+        """Reads the sessions, loads every reference, and pairs each session with the first reference that is for it."""
+        path = Path(config_path) if config_path else default_path()
+        workspace = cls(load_config(path), path)
+        workspace.references = [_info(entry, workspace.store) for entry in workspace.config.references]
+        for session in workspace.sessions:
+            workspace.add(session, next((r for r in workspace.references if _fits(r, session)), None))
+        workspace.weigh()
+        return workspace
+
+    def session(self, session_id: str) -> Session | None:
+        return self._by_id.get(session_id)

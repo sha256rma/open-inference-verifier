@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/settings.css?v={{ version }}">{% endblock %}
+{% block main %}
+<div class="page keys">
+  {{ ui.head("Keys", "Kept in " ~ data ~ ". Only the studio on this machine reads them.") }}
+  {% for key in keys %}
+  {% set field = key.replacing or not key.kept %}
+  <section class="box" aria-label="{{ key.label }}" data-key="{{ key.name }}-{{ 'field' if field else 'kept' }}">
+    <h2>{{ key.label }}</h2>
+    <p class="soft">{{ key.what }}</p>
+    {% if field %}
+    <form method="post" action="/settings">
+      <input type="hidden" name="name" value="{{ key.name }}">
+      <label class="field"><span>API key</span><input type="password" name="key" autocomplete="off"{% if key.trouble %} aria-invalid="true" aria-describedby="trouble-{{ key.name }}"{% endif %}></label>
+      <button class="button main" type="submit">Save</button>
+      {% if key.kept %}<a class="button" href="/settings">Cancel</a>{% endif %}
+    </form>
+    {% else %}
+    <div class="row apart">
+      <p class="kept">{{ ui.icon("check", 18) }}<span>Saved{% if key.end %}, ends in <code>{{ key.end }}</code>{% endif %}</span></p>
+      <div class="row">
+        <a class="button" href="/settings?replace={{ key.name }}">Replace</a>
+        <form method="post" action="/settings/forget" data-sure="Forget this key? Nothing can be asked through {{ key.label }} until you save one again."><input type="hidden" name="name" value="{{ key.name }}"><button class="button danger" type="submit">Forget</button></form>
+      </div>
+    </div>
+    {% endif %}
+    {% if key.trouble %}<p class="trouble" id="trouble-{{ key.name }}" role="alert">{{ key.trouble }}</p>{% endif %}
+  </section>
+  {% endfor %}
+  <section class="box" aria-label="Where things are kept">
+    <h2>Where things are kept</h2>
+    <dl class="facts">
+      <div><dt>Config file</dt><dd>{{ ui.copied(config, "Copy the path of the config file") }}</dd></div>
+      <div><dt>Data folder</dt><dd>{{ ui.copied(data, "Copy the path of the data folder") }}</dd></div>
+    </dl>
+  </section>
+</div>
+{% endblock %}

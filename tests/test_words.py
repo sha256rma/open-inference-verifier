@@ -1,0 +1,204 @@
+"""How numbers, times, findings and one saved answer read on a page, odd values among them."""
+import math
+from datetime import timezone
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import DECOY_SECRETS
+from oiv.studio import records, words
+
+UTC = timezone.utc
+NEW_YEAR = 1_798_761_600.0  # the first minute of 2027 in UTC
+NO_MOMENT = [None, "2027-01-01", 1_800_000_000_000.0, math.nan, math.inf, -1e30, [1]]  # what a file can hold where a time is meant
+
+
+# numbers and money ------------------------------------------------------------------------
+@pytest.mark.parametrize("count, said", [(0, "0 prompts"), (1, "1 prompt"), (2, "2 prompts"), (4800, "4,800 prompts")])
+def test_a_count_is_written_with_its_word(count, said):
+    assert words.plural(count, "prompt") == said
+
+
+def test_several_things_are_named_as_in_a_sentence():
+    assert words.several(["Token count"]) == "Token count" and words.several(["Token count", "Text audit"]) == "Token count and Text audit"
+    assert words.several(["One", "Two", "Three"]) == "One, Two and Three" and words.several([]) == ""
+
+
+def test_money_is_shown_in_the_unit_it_was_paid_in():
+    assert words.money(84800.0, "msat") == "84.8 sats"
+    assert words.money(0.001234, "usd") == "$0.0012"
+    assert words.money(0.0, None) == words.money(None, "usd") == words.money(3.0, None) == ""
+
+
+@pytest.mark.parametrize("amount, said", [
+    (None, "an unknown amount"), (0, "$0"), (12.5, "$12.50"), (1234.5, "$1,234.50"), (0.25, "$0.2500"), (0.001, "$0.0010"),
+    (0.00002, "$0.000020"), (0.0000002, "less than $0.000001"),
+])
+def test_an_amount_has_as_many_digits_as_it_takes_to_say_something(amount, said):
+    assert words.dollars(amount) == said
+
+
+# times --------------------------------------------------------------------------------------
+def test_a_moment_reads_in_plain_words():
+    assert words.when(NEW_YEAR, UTC) == "1 January 2027, 00:00"
+    assert words.minute(NEW_YEAR, UTC) == "1 Jan, 00:00"
+    assert (words.day(NEW_YEAR, UTC), words.clock(NEW_YEAR, UTC)) == ("1 January 2027", "00:00")
+
+
+@pytest.mark.parametrize("value", NO_MOMENT)
+def test_a_time_no_calendar_holds_is_left_out_and_never_stops_a_page(value):
+    assert (words.when(value), words.minute(value), words.clock(value), words.day(value)) == ("", "", "", "Undated")
+
+
+@pytest.mark.parametrize("seconds, said", [(4.2, "4.2 s"), (0, "0.0 s"), (42, "42 s"), (243, "4 min 3 s"), (4320, "1 h 12 min"), (None, "")])
+def test_durations_read_in_plain_units(seconds, said):
+    assert words.duration(seconds) == said
+
+
+# text from a data folder ----------------------------------------------------------------------
+def test_excerpts_are_one_line_and_cut_with_an_ellipsis():
+    assert words.excerpt("  Rivers\n carry   silt  ", 40) == "Rivers carry silt"
+    assert words.excerpt("x" * 50, 10) == "x" * 9 + "\u2026"
+    assert words.excerpt(None, 10) == ""
+
+
+def test_a_value_is_masked_by_the_name_it_was_stored_under():
+    assert words.shown("plain-three", "password") == "[redacted]"
+    assert words.shown({"mnemonic": "plain four", "note": "fine"}) == '{"mnemonic": "[redacted]", "note": "fine"}'
+    assert words.shown("plain-three") == "plain-three"
+
+
+@pytest.mark.parametrize("secret", DECOY_SECRETS)
+def test_a_name_that_is_a_secret_itself_is_masked_like_a_value(secret):
+    assert words.shown({"seen": {secret: 1}}) == '{"seen": {"[redacted]": 1}}'
+    assert words.shown("kept", secret) == "kept"
+
+
+def test_a_model_is_named_without_its_maker_and_without_a_secret():
+    assert words.short_model("vendor/model-x") == words.short_model("model-x") == "model-x"
+    assert words.short_model(None) == words.short_model("") == ""
+    assert words.short_model(f"vendor/{DECOY_SECRETS[2]}") == "[redacted]"
+
+
+# findings ---------------------------------------------------------------------------------------
+def part(method="text-audit", outcome="match", value=1.0, mark=2.772, why="", **detail):
+    return {"method": method, "outcome": outcome, "value": value, "mark": mark, "detail": detail, "why": why}
+
+
+@pytest.mark.parametrize("value, said", [(0, "0.00"), (0.005, "0.0050"), (2.0, "2.00"), (-1.234, "\u22121.23"), (123.456, "123.46")])
+def test_a_distance_has_two_digits_or_more_when_it_is_close_to_nothing(value, said):
+    assert words.distance(value) == said
+
+
+def test_a_finding_says_what_was_measured_and_what_is_allowed():
+    assert words.finding(part()) == "Distance 1.00. Honest answers stay under 2.77."
+    count = lambda differing, compared, mark=0, **more: words.finding(part("token-count", "differs", differing, mark, compared=compared, **more))
+    assert count(0, 5) == "The count is right on all 5 questions." and count(0, 1) == "The count is right on 1 question."
+    assert count(2, 5, examples={"t1-fruit": [12, 13]}) == (
+        "The count is off on 2 of 5 questions, for example 13 tokens where the real model has 12.")
+    assert count(1, 5, mark=2) == "The count is off on 1 of 5 questions. Up to 2 are allowed."
+
+
+@pytest.mark.parametrize("outcome", ["cannot", "not-enough"])
+def test_a_finding_that_measured_nothing_says_what_is_missing(outcome):
+    nothing = part(outcome=outcome, value=None, mark=None, why="It needs at least two answers to the same question.")
+    assert words.finding(nothing) == "It needs at least two answers to the same question." and words.gauge(nothing) is None
+
+
+def test_a_gauge_puts_the_mark_at_sixty_and_never_leaves_its_track():
+    assert words.gauge(part(value=2.772)) == {"fill": 60.0, "mark": 60}
+    assert words.gauge(part(value=1e300))["fill"] == 100.0 and words.gauge(part(value=-50.0))["fill"] == 2.0
+    assert words.gauge(part(value=0.5, mark=0.0))["fill"] == 100.0  # over a mark of nothing
+    assert words.gauge(part("token-count", "differs", 5, 0, compared=5)) == {"fill": 100.0, "mark": 0}
+
+
+# one saved answer ---------------------------------------------------------------------------------
+def test_token_probabilities_become_percent_bars():
+    lp = [["Pe", math.log(0.9), [["Pe", math.log(0.9)], ["Apple", math.log(0.08)]]], ["ar", math.log(0.5), []]]
+    first, second = records.probability_bars(lp)
+    assert first["chosen"] == "Pe" and [(o["token"], round(o["percent"], 1), o["chosen"]) for o in first["options"]] == [
+        ("Pe", 90.0, True), ("Apple", 8.0, False)]
+    assert [(o["token"], round(o["percent"])) for o in second["options"]] == [("ar", 50)]
+    assert records.probability_bars(None) == records.probability_bars("none") == records.probability_bars([None, [], [3, 4]]) == []
+
+
+def test_a_probability_above_one_fills_its_bar_and_no_more():
+    (bar,) = records.probability_bars([["Pe", 1e300, [["Pe", 1e300], ["Apple", -1e300]]]])
+    assert [o["percent"] for o in bar["options"]] == [100.0, 0.0]
+
+
+def test_every_saved_field_is_listed_under_its_name():
+    record = {"ts": 1800000000.0, "t": "t1", "q": "t1-fruit", "status": 200, "a": "Pear", "fin": "stop", "pt": 12,
+              "zz_new": {"x": 1}, "prov": "hub:Alpha", "fp": None}
+    rows = records.fields(record)
+    assert [r["key"] for r in rows] == list(record)
+    named = {r["key"]: r for r in rows}
+    assert named["fin"]["label"] == "Finish reason" and named["fin"]["value"] == "stop" and named["fp"]["value"] == "Not recorded"
+    assert named["zz_new"]["label"] == "zz_new" and named["zz_new"]["value"] == '{"x": 1}'
+    assert "2027" in named["ts"]["value"]
+
+
+@pytest.mark.parametrize("stored, said", [(1_800_000_000_000.0, "1800000000000.0"), (10**400, str(10**400)), (math.nan, "NaN"), (True, "true")],
+                         ids=["milliseconds", "a number too large for any clock", "no number", "true"])
+def test_a_time_that_is_none_is_shown_as_it_was_stored(stored, said):
+    assert [row["value"] for row in records.fields({"ts": stored})] == [said]
+
+
+def test_secrets_in_saved_fields_are_masked():
+    rows = records.fields({"err": "Authorization: Bearer abc.def-123", "a": "see nsec1" + "q" * 30})
+    assert [r["value"] for r in rows] == ["Authorization: [redacted]", "see [redacted]"]
+
+
+def test_a_field_saved_under_a_secret_name_is_masked_at_any_depth():
+    rows = records.fields({"api_key": "plain-one", "request": {"headers": {"Authorization": "Basic plain-two"}, "note": "fine"}})
+    said = " ".join(r["value"] for r in rows)
+    assert "plain-one" not in said and "plain-two" not in said and "fine" in said
+
+
+@pytest.mark.parametrize("secret", DECOY_SECRETS)
+def test_the_name_of_a_field_is_masked_like_its_value(secret):
+    (row,) = records.fields({secret: 1})
+    assert (row["key"], row["label"]) == ("[redacted]", "[redacted]") and records._table({secret: "kept"}) == [("[redacted]", "kept")]
+
+
+def test_a_proxy_row_shows_its_columns_and_masks_by_name():
+    assert records._table({"attempt_id": "att-1", "base_url": "https://node-b.example", "token": "plain-token", "ended_at": None}) == [
+        ("attempt_id", "att-1"), ("base_url", "https://node-b.example"), ("token", "[redacted]")]
+    assert records._table(None) == []
+
+
+def pieces(text, size=5):
+    return [[text[i:i + size], -0.1, [[text[i:i + size], -0.1], ["x", -3.0]]] for i in range(0, len(text), size)]
+
+
+def shown_turn(answer="Pear", settings=None, **changes):
+    """What the page of one answer shows, with the answer's tokens cut every five characters."""
+    turn = SimpleNamespace(**{**dict(index=0, settings=settings or {}, ok=True, status=200, question="t1-fruit", test="t1",
+                                     prompt="Name one fruit.", answer=answer, error=None, reasoning=None), **changes})
+    return records.turn_view(turn, {"q": "t1-fruit", "a": answer, "lp": pieces(answer)}, None, False)
+
+
+def test_token_probabilities_are_shown_when_nothing_in_them_is_masked():
+    view = shown_turn("Apples fall")
+    assert [b["chosen"] for b in view["bars"]] == ["Apple", "s\u2423fal", "l"] and view["bars_hidden"] is False
+
+
+def test_token_probabilities_are_hidden_when_the_tokens_spell_a_secret():
+    view = shown_turn("see sk-or-v1-" + "decoy" * 4)
+    assert view["bars"] == [] and view["more_bars"] == [] and view["bars_hidden"] is True
+    assert view["tokens"] == "7" and "[redacted]" in view["answer"]
+
+
+def test_the_settings_a_question_was_sent_with_are_worded():
+    assert shown_turn(settings={"temperature": 1.0, "max_tokens": 16})["settings"] == "temperature 1.0, max tokens 16"
+
+
+def test_secrets_in_the_settings_of_a_question_are_masked():
+    said = shown_turn(settings={"note": DECOY_SECRETS[2], "api_key": "plain-one", DECOY_SECRETS[0]: 1, "stop": ["a", "b"]})["settings"]
+    assert said == 'note [redacted], api key [redacted], [redacted] 1, stop ["a", "b"]'
+
+
+def test_a_file_in_the_readers_own_folder_is_named_the_short_way(monkeypatch):
+    monkeypatch.setenv("HOME", "/people/ada")
+    assert words.short_path("/people/ada/.config/x.json") == "~/.config/x.json"
+    assert words.short_path("/people/adam/x.json") == "/people/adam/x.json" and words.short_path("/etc/x") == "/etc/x"

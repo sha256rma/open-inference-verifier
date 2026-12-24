@@ -1,0 +1,46 @@
+/* Verification mechanisms and the card of a reference. */
+.sources { margin-bottom: 26px; }
+.sources > .row { min-height: 36px; margin-bottom: 10px; }
+.sources h2 { font-size: 16px; }
+.source-acts { margin-top: 12px; }
+.source-acts > p { flex: 1; min-width: 0; }
+.add-source { margin-top: 16px; }
+.add-source h3 { font-size: 16px; }
+.sources .choices { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.mechanism-table td:first-child { width: 36%; }
+.mechanism-table td:nth-child(2) { width: 20%; }
+.mechanism-table td:nth-child(5), .mechanism-table td:last-child, .cell-open { width: 1%; white-space: nowrap; }
+.mechanism-table tr, .table-wrap table { font-size: 14.5px; }
+.table-wrap:has(.menu) { overflow: visible; }
+.table-wrap:has(.menu) thead th:first-child { border-top-left-radius: 11px; }
+.table-wrap:has(.menu) thead th:last-child { border-top-right-radius: 11px; }
+.cell-open a { display: inline-grid; place-items: center; width: 32px; height: 32px; color: var(--soft); }
+.page.narrow { max-width: 900px; }
+.page.narrow .page-head { margin-top: 10px; }
+.can { display: grid; gap: 8px; }
+.can li { display: flex; align-items: center; gap: 10px; }
+.can li:not(.soft) .icon { color: var(--good); }
+
+.facts dt .info { vertical-align: -2px; }
+.official { margin-bottom: 6px; }
+.box .facts + .trouble { margin-top: 16px; }
+
+/* adding a mechanism */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.guide-main .stack { gap: 18px; }
+.guide-main > .trouble { margin-bottom: 18px; }
+.under { display: grid; gap: 14px; padding: 4px 4px 10px 40px; }
+.under .row p { max-width: 52ch; }
+.sizes { min-width: 0; margin: 0; padding: 0; border: 0; }
+.sizes legend { padding: 0; margin-bottom: 10px; font-weight: 600; font-size: 14px; }
+.sizes .choices.across { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.choice-cost { margin-top: 3px; color: var(--violet-text); font-size: 13.5px; font-weight: 600; }
+.building-count { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.guide-main .row { flex-wrap: wrap; }
+.after { margin: 26px 0 10px; }
+.picks { display: grid; gap: 6px; margin-bottom: 12px; }
+.picks a { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); color: var(--text); text-decoration: none; font-weight: 550; }
+.picks a:hover { background: var(--card-over); }
+.picks a span:first-child { flex: 1; }
+.picks .soft { font-weight: 400; font-size: 13.5px; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } .under { padding-left: 8px; } }

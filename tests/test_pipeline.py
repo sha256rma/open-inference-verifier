@@ -31,7 +31,7 @@ def test_the_reference_run_is_not_scored(workspace):
 
 def test_a_session_of_another_model_has_no_reference(workspace):
     outcome = find(workspace, None, "gamma")
-    assert outcome.verdict.text == "No reference loaded for this model" and outcome.reference is None
+    assert outcome.verdict.text == "No reference exists for this model yet" and outcome.reference is None
 
 
 def test_a_reference_applies_only_to_sessions_in_its_reasoning_mode(workspace):
@@ -110,7 +110,7 @@ def test_replays_come_from_the_cache_until_a_file_or_the_rules_change(tmp_path):
     os.utime(touched, (touched.stat().st_atime, touched.stat().st_mtime + 5))
     changed = Workspace.open(root / "config.toml")
     assert [changed.outcomes[i].session.path for i in changed.pending] == [touched]
-    assert changed.outcomes[changed.pending[0]].verdict.text == "Not replayed yet"
+    assert changed.outcomes[changed.pending[0]].verdict.text == "Not verified yet"
 
     (root / "rules.toml").write_text((root / "rules.toml").read_text().replace("every = 20", "every = 10"), encoding="utf-8")
     assert sorted(Workspace.open(root / "config.toml").pending) == sorted(scored)

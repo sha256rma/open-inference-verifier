@@ -1,7 +1,7 @@
 """Fetches references from a reference service into folders on this machine.
 
-The service's side is described in spec/reference.md. This is the one module of the program
-that opens a connection, and it does so only when the fetch command is run.
+The service's side is described in spec/reference.md. This module and wire.py are the two of the
+program that open a connection, and this one does so only when the fetch command is run.
 """
 from __future__ import annotations
 
@@ -204,6 +204,11 @@ def _address(url) -> tuple[bool, str, int | None, str]:
         raise FetchError("The service address has to start with https:// and name a host, with no user name, query or "
                          f"fragment, and all of it in visible ASCII. Plain http:// is taken only for {' and '.join(LOCAL)}.")
     return parts.scheme == "https", host, port, parts.path
+
+
+def usable(url) -> None:
+    """Refuses an address no fetch could be made from. No connection is opened."""
+    _address(url)
 
 
 class _Service:

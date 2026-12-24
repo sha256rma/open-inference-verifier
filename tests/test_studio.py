@@ -1,318 +1,436 @@
+"""The frame around every page. Who may ask for what, what a browser may do with an answer, and how the files are
+read, read again while the studio runs, and told about when they cannot be read."""
 import html
+import inspect
+import os
 import re
+import shutil
+import sqlite3
+import threading
+import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import DECOY_SECRETS, PLAIN_SECRETS, build_audit_world, write_jsonl
-from oiv.studio.app import create_app
+from conftest import AUDIT_RULES, build_audit_world, line, press, write_jsonl
+from oiv import pipeline, store as store_module
+from oiv.store import CacheError, Store
+from oiv.studio import core
+from oiv.studio.app import POLICY, create_app
+from studio_kit import page, session_id, start, words
+
+PLACES = ["/", "/mechanisms", "/live", "/attack", "/reports", "/settings"]
 
 
 @pytest.fixture(scope="module")
 def studio(tmp_path_factory):
-    root = build_audit_world(tmp_path_factory.mktemp("studio"))
-    app = create_app(root / "config.toml", background=False, allowed_hosts=["testserver"])
-    return TestClient(app), app.state.studio.workspace
+    """A studio in which nobody pressed anything. No test may press a button in it or change its files."""
+    return start(build_audit_world(tmp_path_factory.mktemp("studio")))
 
 
-def page(client, path):
-    response = client.get(path)
-    assert response.status_code == 200, path
-    return html.unescape(response.text)
+@pytest.fixture
+def small(world):
+    """A small folder of two past sessions with its config, for tests that change or break a file."""
+    (world / "rules.toml").write_text(AUDIT_RULES, encoding="utf-8")
+    (world / "config.toml").write_text(
+        f'[studio]\nrules = "{world}/rules.toml"\ncache = "{world}/cache"\ndata = "{world}/made"\n\n[[source]]\nname = "past"\n'
+        f'runs = "{world}/runs"\nquestions = "{world}/questions.json"\nroutes = "{world}/routes.json"\nmodel = "model-x"\n', encoding="utf-8")
+    return world
 
 
-def session_id(workspace, tag, route):
-    (session,) = [s for s in workspace.sessions if s.tag == tag and s.route == route]
-    return session.id
+def until(holds, seconds=60.0):
+    end = time.monotonic() + seconds
+    while not holds():
+        assert time.monotonic() < end, "this did not come about in time"
+        time.sleep(0.01)
 
 
-def test_home_lists_every_session_with_its_result(studio):
-    client, workspace = studio
-    text = page(client, "/")
-    assert len(re.findall(r'<a class="row"', text)) == 30
-    for expected in ("Maker via Hub", "Other3 via Hub", "Maker API", "Matches Maker's service",
-                     "Differs from Maker's service", "This session is the reference", "No reference loaded for this model"):
-        assert expected in text, expected
-    assert text.index("Gamma via Hub") < text.index("Other3 via Hub")  # newest first
+def listed(client) -> int:
+    return page(client, "/").count('<a class="card"')
 
 
-def test_rows_show_a_strip_marked_where_the_slowest_rule_fired(studio):
-    client, workspace = studio
-    text = page(client, "/")
-    row = text[text.index(f'<a class="row" href="/sessions/{session_id(workspace, "audit1", "fp8_other2")}"'):]
-    row = row[:row.index("</a>")]
-    assert len(re.findall(r'class="col[^"]* fired', row)) == 2 and len(re.findall(r'class="col', row)) == 48
-    assert 'role="img"' in row and "A rule fired 2 times" in row and "dB" in row
+def some_pages(client) -> list[str]:
+    """An address of each kind of page about sessions and mechanisms."""
+    chosen, own = session_id(client, "audit1", "fp8_other2"), session_id(client, "ref", "wl_node_maker")
+    return ["/", "/?from=direct", f"/sessions/{chosen}", f"/sessions/{own}", f"/sessions/{session_id(client, None, 'gamma')}",
+            f"/sessions/{chosen}/questions/t1-fruit", f"/sessions/{chosen}/questions/t3-rivers", f"/sessions/{chosen}/turns/0",
+            "/mechanisms", "/mechanisms?tab=references", "/mechanisms/references/model-x.maker"]
 
 
-def test_session_page_shows_result_readings_and_what_the_reference_cannot_say(studio):
-    client, workspace = studio
-    text = page(client, f"/sessions/{session_id(workspace, 'audit1', 'fp8_other2')}")
-    for expected in ("Other2 via Hub", "Differs from Maker's service", "Text audit every 20 prompts",
-                     "First-token probabilities every 5 prompts", "Token count on every prompt", "against a mark of",
-                     "Differed at this point in 0 of 13 sessions on the reference's own service and in 12 of 12 others.",
-                     "Against a 4-bit copy", "Not measured", "It cannot show which weights a host runs",
-                     "200 answers", "5 honest runs"):
-        assert expected in text, expected
+# the frame ------------------------------------------------------------------------------
+def test_no_page_and_no_button_holds_up_the_calls_that_pass_through_at_the_same_time(studio):
+    """What is answered on the server's own loop stops every other answer while it works. Pages read files and ask the router."""
+    slow = [route.path for route in studio.app.routes if inspect.iscoroutinefunction(getattr(route, "endpoint", None))]
+    assert slow == []
 
 
-def test_the_reference_and_unpaired_sessions_explain_themselves(studio):
-    client, workspace = studio
-    assert "This session is the reference" in page(client, f"/sessions/{session_id(workspace, 'ref', 'wl_node_maker')}")
-    text = page(client, f"/sessions/{session_id(workspace, None, 'gamma')}")
-    assert "No reference loaded for this model" in text and "model-y" in text
+def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(studio):
+    side = lambda text: re.search(r'(?s)<nav class="side".*?</nav>', text)[0]
+    some = session_id(studio, "audit1", "fp8_other2")
+    for path, marked in (("/", "/"), (f"/sessions/{some}", "/"), (f"/sessions/{some}/turns/0", "/"), ("/mechanisms", "/mechanisms")):
+        links = re.findall(r'<a href="([^"]+)"( aria-current="page")?', side(page(studio, path)))
+        assert [address for address, _ in links] == PLACES and [address for address, mark in links if mark] == [marked], path
+    assert "aria-current" not in side(page(studio, "/nowhere", 404))
 
 
-def test_interactions_come_fifty_to_a_page(studio):
-    client, workspace = studio
-    ref = session_id(workspace, "ref", "wl_node_maker")
-    first = page(client, f"/sessions/{ref}")
-    assert first.count('<details class="turn"') == 50 and f"/sessions/{ref}?page=4" in first
-    assert page(client, f"/sessions/{ref}?page=4").count('<details class="turn"') == 50
-    assert client.get(f"/sessions/{ref}?page=5").status_code == 404
+def test_the_theme_and_the_folds_come_from_cookies(studio):
+    dressed = lambda cookie: studio.get("/", headers={"cookie": cookie}).text
+    assert 'data-theme="dark"' in dressed("") and 'data-theme="light"' in dressed("oiv-theme=light")
+    folded = dressed("oiv-folded=side.list")
+    assert 'class="side-folded"' in folded and "list-folded" in folded and "check-folded" not in folded
 
 
-def test_an_interaction_opens_to_every_saved_field_and_the_proxy_record(studio):
-    client, workspace = studio
-    flaky = session_id(workspace, "audit1", "wl_node_same0")
-    text = page(client, f"/sessions/{flaky}/turns/0")
-    for expected in ("Finish reason", "fin", "stop", "Provider reported", "hub:Maker", "Response id", "audit1-wl_node_same0-0",
-                     "Token probabilities", "%", "Proxy record", "bad gateway", "attempt_failed", "retry", "40.0"):
-        assert expected in text, expected
-    assert "Name one" in text or "Continue this" in text or "Write a string" in text
+@pytest.mark.parametrize("cookie", [
+    'oiv-theme="><script>alert(1)</script>; oiv-folded=<b>.side', "oiv-folded=" + "." * 3000, "oiv-theme; =; ;;", "oiv-folded=\u00e9\u00ff.list"])
+def test_nonsense_in_a_cookie_changes_nothing_and_is_never_repeated(studio, cookie):
+    answer = studio.get("/", headers={"cookie": cookie.encode("latin-1")})
+    assert answer.status_code == 200 and 'data-theme="dark"' in answer.text and "alert(1)" not in answer.text and "<b>" not in answer.text
 
 
-def test_an_interaction_can_be_fetched_as_a_piece_of_a_page(studio):
-    client, workspace = studio
-    flaky = session_id(workspace, "audit1", "wl_node_same0")
-    response = client.get(f"/sessions/{flaky}/turns/0?part=1")
-    assert response.status_code == 200 and "<html" not in response.text and "<nav" not in response.text
-    assert "Finish reason" in response.text and "Proxy record" in response.text
+def test_an_address_that_leads_nowhere_is_told_inside_the_frame(studio):
+    some = session_id(studio, "audit1", "wl_node_same0")
+    paths = {"/nowhere": "page", "/rules": "page", "/progress": "page", "/sessions/nope": "session", "/sessions/nope/turns/0": "session",
+             f"/sessions/{some}/turns/42": "answer", f"/sessions/{some}/turns/-1": "answer", f"/sessions/{some}/turns/abc": "answer",
+             f"/sessions/{some}/turns/{'9' * 5000}": "answer"}
+    for path, what in paths.items():
+        text = page(studio, path, 404)
+        assert f"No {what} with that address" in text and '<nav class="side"' in text and '<a class="card"' not in text, path[:60]
 
 
-def test_pages_and_interactions_that_do_not_exist_are_404s(studio):
-    client, workspace = studio
-    flaky = session_id(workspace, "audit1", "wl_node_same0")
-    for path in (f"/sessions/{flaky}/turns/42", f"/sessions/{flaky}/turns/-1", f"/sessions/{flaky}/turns/abc",
-                 f"/sessions/{flaky}?page=0", f"/sessions/{flaky}?page=abc", "/sessions/nope/turns/0", "/nowhere"):
-        response = client.get(path)
-        assert response.status_code == 404 and "Sessions" in response.text, path
+# what every answer keeps to ---------------------------------------------------------------
+def test_pages_load_nothing_from_elsewhere_and_hold_no_script_or_style_of_their_own(studio):
+    for path in some_pages(studio):
+        answer = studio.get(path)
+        policy = answer.headers["content-security-policy"]
+        assert answer.status_code == 200 and "default-src 'self'" in policy and "unsafe" not in policy, path
+        assert answer.headers["cache-control"] == "no-store" and answer.headers["x-content-type-options"] == "nosniff", path
+        for address in re.findall(r'(?:src|href|action)="([^"]+)"', answer.text):
+            assert address.startswith(("/", "#", "?")) and not address.startswith("//"), (path, address)
+        # The policy lets no style and no script stand in the page itself, so neither would do anything there.
+        assert not re.search(r'<[^>]+ (?:style|on[a-z]+)=|<style|<script(?! src="/static/)', answer.text), path
 
 
-def test_a_failed_interaction_shows_its_error_with_secrets_masked(studio):
-    client, workspace = studio
-    flaky = session_id(workspace, "audit1", "wl_node_same0")
-    text = page(client, f"/sessions/{flaky}/turns/40")
-    assert "429" in text and "upstream said no" in text and "[redacted]" in text
-    assert "Bearer abc" not in text
-
-
-def test_no_page_shows_a_secret(studio):
-    client, workspace = studio
-    flaky = session_id(workspace, "audit1", "wl_node_same0")
-    paths = ["/", "/rules"] + [f"/sessions/{s.id}" for s in workspace.sessions]
-    paths += [f"/sessions/{flaky}/turns/{i}" for i in (0, 40, 41)]
-    for path in paths:
-        text = page(client, path)
-        for secret in DECOY_SECRETS + ["cashuA", "nsec1", "sk-or-", "Bearer abc"]:
-            assert secret not in text, (path, secret)
-    assert "[redacted]" in page(client, f"/sessions/{flaky}/turns/41")
-
-
-def test_presenting_hides_host_names_on_every_page(studio):
-    client, workspace = studio
-    flaky = session_id(workspace, "audit1", "wl_node_same0")
-    assert client.post("/presenting", follow_redirects=False).status_code == 303
-    try:
-        for path in ("/", f"/sessions/{flaky}", f"/sessions/{flaky}/turns/0", "/rules"):
-            text = page(client, path)
-            for name in ("Maker via Hub", "Other3", "hub:Maker", "node.example", "wl_node_same0", "Maker API", "hub.example"):
-                assert name not in text, (path, name)
-        home = page(client, "/")
-        assert "Host A" in home and "Matches Maker's service" in home
-        assert "[hidden]" in page(client, f"/sessions/{flaky}/turns/0")
-    finally:
-        client.post("/presenting")
-    assert "Maker via Hub" in page(client, "/")
-
-
-def post(client, body="", **headers):
-    return client.post("/presenting", content=body, follow_redirects=False,
-                       headers={"content-type": "application/x-www-form-urlencoded", **headers})
-
-
-def test_the_presenting_switch_refuses_other_sites(studio):
-    client, _ = studio
-    assert post(client, origin="http://evil.example").status_code == 403
-    assert post(client, **{"sec-fetch-site": "cross-site"}).status_code == 403
-    assert "Maker via Hub" in page(client, "/")
-
-
-def test_the_presenting_switch_can_be_set_and_returns_to_its_page(studio):
-    client, _ = studio
-    try:
-        answer = post(client, "next=%2Frules&to=on", origin="http://testserver")
-        assert (answer.status_code, answer.headers["location"]) == (303, "/rules")
-        assert post(client, "to=on").status_code == 303 and "Host A" in page(client, "/")
-        assert 'aria-checked="true"' in page(client, "/rules")
-    finally:
-        answer = post(client, "next=%2F%2Fevil.example%2Fx&to=off")
-    assert answer.headers["location"] == "/" and "Maker via Hub" in page(client, "/")
-
-
-def test_rules_page_shows_the_active_rules_and_the_file(studio):
-    client, workspace = studio
-    text = page(client, "/rules")
-    for expected in ("Text audit every 20 prompts", "every = 20", "label_at", "rules.toml", "every 20th answer", "3 dB"):
-        assert expected in text, expected
-
-
-def test_an_unknown_session_is_a_404_inside_the_shell(studio):
-    client, _ = studio
-    response = client.get("/sessions/nope")
-    assert response.status_code == 404 and "No session with that address" in response.text and "Sessions" in response.text
-
-
-def test_requests_addressed_to_another_host_are_refused(studio):
-    client, _ = studio
-    assert client.get("/", headers={"host": "evil.example"}).status_code == 400
-
-
-def test_pages_load_nothing_from_other_origins(studio):
-    client, workspace = studio
-    for path in ("/", f"/sessions/{workspace.sessions[0].id}", "/rules"):
-        response = client.get(path)
-        assert "default-src 'self'" in response.headers["content-security-policy"]
-        assert "unsafe" not in response.headers["content-security-policy"]
-        assert response.headers["cache-control"] == "no-store" and response.headers["x-content-type-options"] == "nosniff"
-        for source in re.findall(r'(?:src|href|action)="([^"]+)"', response.text):
-            assert source.startswith(("/", "#", "?")), (path, source)
-    assert client.get("/static/studio.css").status_code == 200 and client.get("/static/studio.js").status_code == 200
-    assert client.get("/static/fonts/atkinson-hyperlegible-next-latin-400.woff2").status_code == 200
-
-
-def test_health_and_progress_answer_in_json(studio):
-    client, _ = studio
-    assert client.get("/healthz").json() == {"ok": True}
-    progress = client.get("/progress").json()
-    assert progress["state"] == "ready" and progress["sessions"] == 30
-
-
-def test_the_sidebar_lists_sessions_by_day_and_marks_the_current_one(studio):
-    client, workspace = studio
-    current = session_id(workspace, "audit2", "fp8_other5")
-    text = page(client, f"/sessions/{current}")
-    assert re.search(rf'href="/sessions/{current}"[^>]*aria-current="page"', text)
-    assert text.count('aria-current="page"') == 1 and "Recent sessions" in text and "Local only" in text
-
-
-def test_before_sessions_are_read_pages_say_so(tmp_path):
-    root = build_audit_world(tmp_path / "world")
-    app = create_app(root / "config.toml", background=None, allowed_hosts=["testserver"])
-    client = TestClient(app)
-    waiting = client.get("/")
-    assert waiting.status_code == 200 and "Reading sessions" in waiting.text
-    assert client.get("/progress").json()["state"] == "reading"
-    app.state.studio.load(workers=0)
-    assert "Maker via Hub" in html.unescape(client.get("/").text)
-
-
-def test_a_config_with_no_sessions_says_what_to_do(tmp_path):
-    (tmp_path / "config.toml").write_text(f'[studio]\ncache = "{tmp_path}/cache"\n')
-    client = TestClient(create_app(tmp_path / "config.toml", background=False, allowed_hosts=["testserver"]))
-    assert "No sessions found" in client.get("/").text
-
-
-def test_while_sessions_replay_pages_say_so_and_progress_counts(tmp_path):
-    root = build_audit_world(tmp_path / "world")
-    app = create_app(root / "config.toml", background=None, allowed_hosts=["testserver"])
-    client = TestClient(app)
-    app.state.studio.open()
-    text = html.unescape(client.get("/").text)
-    assert "Not replayed yet" in text and "Maker via Hub" in text and "Replaying sessions" in text
-    progress = client.get("/progress").json()
-    assert (progress["state"], progress["done"], progress["total"]) == ("replaying", 0, 27)
-    waiting = [s for s in app.state.studio.workspace.sessions if s.tag == "audit1" and s.route == "fp8_other2"][0]
-    assert "waiting to be replayed" in client.get(f"/sessions/{waiting.id}").text
-    app.state.studio.replay(workers=0)
-    progress = client.get("/progress").json()
-    assert (progress["state"], progress["done"], progress["total"]) == ("ready", 27, 27)
-    text = html.unescape(client.get("/").text)
-    assert "Not replayed yet" not in text and "Replaying sessions" not in text
-
-
-def test_a_rules_file_that_cannot_be_read_is_explained_and_recovers_once_fixed(tmp_path):
-    root = build_audit_world(tmp_path / "world")
-    good = (root / "rules.toml").read_text(encoding="utf-8")
-    (root / "rules.toml").write_text('[[rule]]\nname = "x"\nmechanism = "nope"\n', encoding="utf-8")
-    client = TestClient(create_app(root / "config.toml", background=False, allowed_hosts=["testserver"]))
-    text = html.unescape(client.get("/").text)
-    assert "unknown mechanism" in text and "could not be read" in text
-    assert client.get("/progress").json()["state"] == "failed"
-    (root / "rules.toml").write_text(good, encoding="utf-8")
-    assert "Maker via Hub" in html.unescape(client.get("/").text)
-
-
-def test_a_changed_rules_file_is_picked_up_on_the_next_page(tmp_path):
-    root = build_audit_world(tmp_path / "world")
-    client = TestClient(create_app(root / "config.toml", background=False, allowed_hosts=["testserver"]))
-    assert "every 20th answer" in client.get("/rules").text
-    rules = root / "rules.toml"
-    rules.write_text(rules.read_text(encoding="utf-8").replace("every = 20", "every = 10").replace("every 20 prompts", "every 10 prompts"),
-                     encoding="utf-8")
-    text = html.unescape(client.get("/rules").text)
-    assert "every 10th answer" in text and "Text audit every 10 prompts" in text
-    assert client.get("/progress").json()["state"] == "ready"
-
-
-def test_values_stored_under_secret_names_are_masked_on_every_page(studio):
-    client, workspace = studio
-    flaky = session_id(workspace, "audit1", "wl_node_same0")
-    seen = ""
-    for path in ("/", f"/sessions/{flaky}", f"/sessions/{flaky}/turns/0", f"/sessions/{flaky}/turns/41"):
-        text = page(client, path)
-        seen += text
-        for secret in PLAIN_SECRETS:
-            assert secret not in text, (path, secret)
-    for kept in ("attempt_failed", "httpStatus", "Api key", "x-api-key", "kept"):
-        assert kept in seen, kept
-
-
-def test_presenting_hides_a_host_name_inside_the_model_a_host_reported(studio):
-    client, workspace = studio
-    other = session_id(workspace, "audit1", "fp8_other3")
-    assert "hosted/other3/model-x" in page(client, f"/sessions/{other}")
-    client.post("/presenting")
-    try:
-        for path in ("/", f"/sessions/{other}", f"/sessions/{other}/turns/0"):
-            text = page(client, path)
-            assert "other3" not in text.lower(), path
-        assert "hosted/[hidden]/model-x" in page(client, f"/sessions/{other}")
-    finally:
-        client.post("/presenting")
-
-
-def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
-    answer = f"Rake {DECOY_SECRETS[2]}"
-    cut = [[answer[i:i + 5], -0.1, [[answer[i:i + 5], -0.1]]] for i in range(0, len(answer), 5)]
-    record = {"ts": 1000.0, "t": "t1", "q": "t1-tool", "status": 200, "s": 1.0, "a": answer, "fin": "stop", "pt": 12, "ct": 9,
-              "model": "vendor/model-y", "prov": "Gamma", "lp": cut}
-    write_jsonl(tmp_path / "runs" / "gamma.jsonl", [record])
-    (tmp_path / "config.toml").write_text(
-        f'[studio]\ncache = "{tmp_path}/cache"\n\n[[source]]\nname = "direct"\nruns = "{tmp_path}/runs"\n', encoding="utf-8")
-    client = TestClient(create_app(tmp_path / "config.toml", background=False, allowed_hosts=["testserver"]))
-    (session,) = client.app.state.studio.workspace.sessions
-    text = page(client, f"/sessions/{session.id}/turns/0")
-    assert "Token probabilities" in text and "are not shown" in text and "tok-chosen" not in text
-    assert "[redacted]" in text and "decoy" not in text
-
-
-def test_the_stylesheet_and_the_script_are_asked_for_again_each_time_so_a_newer_copy_shows_at_once(studio):
+def test_styles_and_scripts_are_asked_for_again_each_time_so_a_newer_copy_shows_at_once(studio):
     """Without this a browser may go on using the files of an older version for hours after an upgrade."""
-    client, _ = studio
-    for path in ("/static/studio.css", "/static/studio.js"):
-        first = client.get(path)
-        assert first.status_code == 200 and first.headers.get("cache-control") == "no-cache", path
-        again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
-        assert again.status_code == 304 and again.headers.get("cache-control") == "no-cache", path
+    found = {file for path in ("/", "/mechanisms") for file in re.findall(r'"(/static/[^"?]+\.(?:css|js))\?v=', page(studio, path))}
+    assert {"/static/studio.css", "/static/studio.js", "/static/sessions.css"} <= found
+    for path in found:
+        first = studio.get(path)
+        assert first.status_code == 200 and first.headers["cache-control"] == "no-cache", path
+        again = studio.get(path, headers={"If-None-Match": first.headers["etag"]})
+        assert again.status_code == 304 and again.headers["cache-control"] == "no-cache", path
 
+
+def test_every_picture_the_styles_name_is_there(studio):
+    for sheet in sorted((core.HERE / "static").glob("*.css")):
+        for named in re.findall(r'url\("?([^")]+)"?\)', sheet.read_text(encoding="utf-8")):
+            assert studio.get(named if named.startswith("/") else f"/static/{named}").status_code == 200, (sheet.name, named)
+
+
+def test_a_page_names_the_version_of_the_studio_so_an_open_tab_can_tell_when_a_newer_one_answers(small, tmp_path, monkeypatch):
+    """A tab opens pages in place, so it would show the pages of a newer studio with the styles and the script of the old one."""
+    def version() -> str:
+        (one,) = set(re.findall(r'"/static/[^"]+\?v=(\w+)"', page(start(small), "/")))  # every file is asked for with the same one
+        return one
+
+    first = version()
+    assert version() == first
+    for changed in ("static/studio.css", "static/sessions.css", "static/studio.js", "templates/question.html"):
+        newer = tmp_path / changed.replace("/", "-")
+        shutil.copytree(core.HERE, newer, ignore=shutil.ignore_patterns("__pycache__", "fonts"))
+        with (newer / changed).open("a", encoding="utf-8") as file:
+            file.write("\n")
+        with monkeypatch.context() as patched:
+            patched.setattr(core, "HERE", newer)
+            assert version() != first, changed
+    assert version() == first
+
+
+def test_health_is_told_in_json(studio):
+    assert studio.get("/healthz").json() == {"ok": True}
+
+
+# who may ask ------------------------------------------------------------------------------
+def test_a_head_request_is_answered_like_the_page_without_its_body(studio):
+    for path in ("/", "/mechanisms", f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}", "/healthz", "/static/studio.css"):
+        page, bare = studio.get(path), studio.head(path)
+        assert (bare.status_code, bare.content, bare.headers["content-type"]) == (200, b"", page.headers["content-type"]), path
+    assert studio.head("/no/such/page").status_code == 404
+
+
+def test_a_request_addressed_to_another_host_is_refused(studio):
+    for path in ("/", "/healthz", "/static/studio.css"):
+        assert studio.get(path, headers={"host": "evil.example"}).status_code == 400, path
+
+
+@pytest.mark.parametrize("headers", [{"origin": "http://evil.example"}, {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"},
+                                     {"origin": "null"}, {"origin": "http://testserver", "sec-fetch-site": "cross-site"}])
+def test_only_this_studios_own_pages_may_change_anything(studio, headers):
+    """A page of another site can make a browser send a form here. It never gets as far as a page of the studio."""
+    held = studio.app.state.studio
+    assert press(studio, session_id(studio, "audit1", "fp8_other2"), **headers).status_code == 403
+    for path, sent in (("/mechanisms/trust", {"source": "own"}), ("/mechanisms/text-audit/switch", {}), ("/nowhere", {})):
+        assert studio.post(path, data=sent, headers=headers, follow_redirects=False).status_code == 403, path
+    assert held.jobs.busy() == [] and held.reports.all() == [] and held.home.settings() == {} and not held.home.path.exists()
+
+
+def test_a_refusal_is_held_to_the_same_policy_as_a_page(studio):
+    foreign, sent = studio.get("/", headers={"host": "evil.example"}), studio.post("/mechanisms/trust", headers={"origin": "http://evil.example"})
+    rebound = studio.post("/mechanisms/trust", headers={"origin": "http://evil.example", "host": "evil.example"})
+    assert (foreign.status_code, sent.status_code, rebound.status_code) == (400, 403, 400)
+    for answer in (foreign, sent, rebound):
+        assert answer.headers["content-security-policy"] == POLICY and answer.headers["x-content-type-options"] == "nosniff"
+        assert answer.headers["cache-control"] == "no-store"
+
+
+def test_a_form_that_is_far_too_long_or_makes_no_sense_presses_nothing(small):
+    client = start(small)
+    alpha = session_id(client, "audit1", "wl_node-a_alpha")
+    for sent in (b"mechanism=" + b"x" * 3_000_000, b"\xff\xfe=%zz&&&=", b"mechanism=%00&mechanism=%F0%9F"):
+        answer = client.post(f"/sessions/{alpha}/verify", content=sent, follow_redirects=False)
+        assert answer.status_code == 303 and answer.headers["location"] == f"/sessions/{alpha}", sent[:20]
+    assert client.app.state.studio.reports.all() == []
+
+
+# reading the files --------------------------------------------------------------------------
+def test_before_the_sessions_are_read_every_page_says_so_and_asks_again(small):
+    client = start(small, background=None)
+    for path in ("/", "/sessions/any", "/sessions/any/turns/0", "/mechanisms"):
+        text = page(client, path)
+        assert "Reading your sessions" in words(text) and "data-live" in text and '<a class="card"' not in text, path
+    waiting = press(client, "any")
+    assert waiting.status_code == 200 and "Reading your sessions" in waiting.text
+    piece = client.get("/sessions/any/questions/t1-fruit")
+    assert piece.status_code == 404 and "<html" not in piece.text
+    client.app.state.studio.open()
+    assert listed(client) == 2 and "data-live" not in page(client, "/")
+
+
+def test_a_config_without_sessions_says_what_to_do_and_names_the_file(tmp_path, monkeypatch):
+    """A studio is started from one folder and its pages are read from anywhere, so the file is named in full."""
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "config.toml").write_text(f'[studio]\ncache = "{tmp_path}/cache"\ndata = "{tmp_path}/made"\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    client = TestClient(create_app(Path("../config.toml"), background=False, allowed_hosts=["testserver"]))
+    said = words(page(client, "/"))
+    assert "No sessions yet" in said and str(tmp_path.resolve() / "config.toml") in said and ".." not in said
+    monkeypatch.chdir(tmp_path.parent)
+    assert "No sessions yet" in words(page(client, "/"))
+
+
+def test_the_example_config_works_as_it_stands(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))  # nothing of the reader's own machine is looked at
+    (tmp_path / "config.toml").write_text((Path(__file__).parents[1] / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    client = start(tmp_path)
+    assert "Send a message to an open model in OpenCode" in words(page(client, "/"))
+    assert "You have built no mechanism yet" in words(page(client, "/mechanisms"))
+
+
+def test_a_request_is_answered_from_one_read_of_the_files_from_start_to_end(studio, monkeypatch):
+    """The thread that reads the files again can swap the sessions while a page is made."""
+    shared, reads, workspace = studio.app.state.studio, [], studio.app.state.studio.workspace
+    some = session_id(studio, "audit1", "wl_node_same0")
+
+    def swapped(self):
+        reads.append(1)
+        return workspace if len(reads) == 1 else None
+
+    monkeypatch.setattr(type(shared), "workspace", property(swapped, lambda self, value: None), raising=False)
+    for path in ("/", f"/sessions/{some}", f"/sessions/{some}/turns/0", f"/sessions/{some}/questions/t1-fruit", "/mechanisms"):
+        reads.clear()
+        answer = studio.get(path)
+        assert answer.status_code == 200 and "Reading your sessions" not in answer.text and reads, path
+
+
+def later(path):
+    """Moves a folder's time on, as any change in it does. Two changes within one tick of the clock would leave it alone."""
+    status = path.stat()
+    os.utime(path, ns=(status.st_atime_ns, status.st_mtime_ns + 1_000_000))
+
+
+@pytest.mark.parametrize("place, tag", [("", None), ("audit1", "audit1"), ("late", "late")])
+def test_a_run_file_that_is_added_or_removed_shows_on_the_next_page(small, place, tag):
+    client, runs = start(small), small / "runs"
+    first = client.app.state.studio.workspace
+    assert listed(client) == 2 and client.app.state.studio.workspace is first  # nothing changed, so nothing is read again
+    added = runs / place / "wl_new.jsonl"
+    write_jsonl(added, [line("t1-fruit", "Pear", ts=9000.0, provider="Newcomer")])
+    later(added.parent), later(runs)
+    assert listed(client) == 3 and "Newcomer" in page(client, "/")
+    new = session_id(client, tag, "wl_new")
+    assert "Newcomer" in page(client, f"/sessions/{new}")
+    added.unlink()
+    later(added.parent)
+    assert "No session with that address" in page(client, f"/sessions/{new}", 404) and listed(client) == 2
+
+
+def test_a_runs_folder_that_does_not_exist_yet_is_read_once_it_does(small):
+    (small / "runs").rename(small / "away")
+    client = start(small)
+    assert listed(client) == 0
+    (small / "away").rename(small / "runs")
+    assert listed(client) == 2
+
+
+def newcomer(small):
+    write_jsonl(small / "runs" / "late" / "wl_new.jsonl", [line("t1-fruit", "Pear", ts=9000.0, provider="Newcomer")])
+
+
+def reading_on_a_thread(small):
+    client = start(small, background=True)
+    until(lambda: client.app.state.studio.state == "ready")
+    return client
+
+
+def test_a_change_shows_on_the_very_next_page_of_a_studio_that_reads_on_a_thread(small, monkeypatch):
+    monkeypatch.setattr(core, "PATIENCE", 60.0)
+    client = reading_on_a_thread(small)
+    assert "Newcomer" not in page(client, "/")
+    newcomer(small)
+    assert "Newcomer" in page(client, "/")  # one reload is enough
+
+
+def test_a_page_does_not_wait_long_for_files_that_take_long_to_read(small, monkeypatch):
+    client = reading_on_a_thread(small)
+    let, read = threading.Event(), pipeline.READERS["probe-runs"]
+
+    def slow(*given):
+        assert let.wait(60)
+        return read(*given)
+
+    monkeypatch.setitem(pipeline.READERS, "probe-runs", slow)
+    monkeypatch.setattr(core, "PATIENCE", 0.05)
+    newcomer(small)
+    began = time.monotonic()
+    text = page(client, "/")  # answered from what was read before
+    assert "Newcomer" not in text and "Alpha" in text and time.monotonic() - began < 20
+    let.set()
+    until(lambda: "Newcomer" in page(client, "/"))
+
+
+# files that cannot be read --------------------------------------------------------------------
+def cut_config(small):
+    file = small / "config.toml"
+    good = file.read_text(encoding="utf-8")
+    file.write_text(good + "\n[studio\n", encoding="utf-8")
+    return lambda: file.write_text(good, encoding="utf-8")
+
+
+def refused_rules(small):
+    (small / "rules.toml").write_text('[[rule]]\nname = "x"\nmechanism = "nope"\n', encoding="utf-8")
+    return lambda: (small / "rules.toml").write_text(AUDIT_RULES, encoding="utf-8")
+
+
+def cut_routes(small):
+    file = small / "routes.json"
+    good = file.read_text(encoding="utf-8")
+    file.write_text('{"cut": ', encoding="utf-8")
+    return lambda: file.write_text(good, encoding="utf-8")
+
+
+BROKEN = {  # how a file breaks, what a page says happened, and what it says is wrong
+    "config": (cut_config, "The config file could not be read.", ["the file is not valid TOML"]),
+    "rules": (refused_rules, "The rules file could not be read.", ["unknown mechanism 'nope'", "/rules.toml was refused"]),
+    "source": (cut_routes, "A file that a source in the config names could not be read.", ["source 'past': the routes file", "/routes.json could not be read"]),
+}
+
+
+@pytest.mark.parametrize("what", BROKEN)
+def test_a_file_that_cannot_be_read_when_the_studio_starts_is_blamed_and_mending_it_is_enough(small, what):
+    broken, happened, details = BROKEN[what]
+    mend = broken(small)
+    client = start(small)
+    for path in ("/", "/sessions/any", "/mechanisms"):
+        said = words(page(client, path))
+        assert "The studio could not start" in said and happened in said and all(detail in said for detail in details), path
+        assert not any(other in said for key, (_, other, _) in BROKEN.items() if key != what), path
+    piece = client.get("/sessions/any/questions/t1-fruit")
+    assert piece.status_code == 404 and "<html" not in piece.text
+    mend()
+    assert listed(client) == 2 and "could not" not in words(page(client, "/"))
+
+
+@pytest.mark.parametrize("what", BROKEN)
+def test_a_running_studio_keeps_its_last_good_read_and_says_what_could_not_be_read_again(small, what):
+    broken, happened, details = BROKEN[what]
+    client = start(small)
+    alpha = session_id(client, "audit1", "wl_node-a_alpha")
+    assert "could not be read again" not in page(client, "/")
+    mend = broken(small)
+    for path in ("/", f"/sessions/{alpha}", f"/sessions/{alpha}/turns/0", "/mechanisms"):
+        (banner,) = re.findall(r'<p class="banner" role="status">([^<]+)</p>', page(client, path))
+        before, _, after = html.unescape(banner).partition(f"{happened} ")
+        assert "could not be read again, so this page shows what was read before." in before, path
+        assert all(detail.lower() in after.lower() for detail in details), path
+        assert after[0].isupper() and re.search(r"[^.][.]$", after), "whole sentences, each with a capital and one period"
+    assert listed(client) == 2
+    mend()
+    assert listed(client) == 2 and "could not be read again" not in page(client, "/")
+
+
+def test_a_cache_in_use_by_another_copy_is_blamed_on_the_cache(small, monkeypatch):
+    Store(small / "cache" / "oiv.sqlite")
+    busy = sqlite3.connect(small / "cache" / "oiv.sqlite")
+    busy.execute("BEGIN EXCLUSIVE")
+    monkeypatch.setattr(store_module, "WAIT", 0.2)
+    try:
+        said = words(page(start(small), "/"))
+    finally:
+        busy.close()
+    assert "The cache could not be used." in said and "Another copy of the program is using the cache" in said
+    assert "config file" not in said and "rules file" not in said
+
+
+def test_a_failure_that_names_no_file_blames_no_file(small, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("boom")
+
+    monkeypatch.setitem(pipeline.READERS, "probe-runs", broken)
+    said = words(page(start(small), "/"))
+    assert "The studio could not start" in said and "RuntimeError: boom" in said and "names no file" in said
+    assert "config file" not in said and "rules file" not in said
+
+
+def test_the_words_of_a_failure_wrap_and_are_never_cut_off_at_the_edge_of_their_box(small):
+    """They are one long line, and the end of it says what to do."""
+    cut_config(small)
+    client = start(small)
+    assert re.search(r'<pre class="said">[^<]*not valid TOML', page(client, "/"))
+    assert re.search(r"\.said \{[^}]*white-space: pre-wrap[^}]*overflow-wrap: anywhere", client.get("/static/studio.css").text)
+
+
+def test_a_long_path_in_a_reason_breaks_and_is_never_cut_off_at_the_edge_of_its_pane(studio):
+    """A reason names files in full, and the end of it says what to do."""
+    styles = studio.get("/static/studio.css").text + studio.get("/static/sessions.css").text
+    for box in (".trouble", ".nothing p", ".finding-said"):
+        assert re.search(rf"(?m)^{re.escape(box)} \{{[^}}]*overflow-wrap: anywhere", styles), box
+
+
+def test_a_cache_that_fails_while_a_page_is_made_gives_a_page_that_says_so(studio, monkeypatch):
+    def full(*_):
+        raise CacheError("The cache /made/up/oiv.sqlite could not be used (database or disk is full).")
+
+    paths = [f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}", "/mechanisms/references/model-x.maker"]
+    with monkeypatch.context() as patched:
+        patched.setattr("oiv.store.Store._work", full)
+        for path in paths:
+            said = words(page(studio, path, 503))
+            assert "The cache could not be used" in said and "database or disk is full" in said and "CacheError" not in said, path
+        page(studio, "/")  # the list needs nothing from the cache
+    for path in paths:
+        page(studio, path)
+
+
+@pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="needs a folder its owner cannot write to")
+def test_a_data_folder_that_cannot_be_written_is_said_in_words_and_changes_nothing(small):
+    (small / "made").mkdir()
+    client = start(small)
+    (small / "made").chmod(0o500)
+    try:
+        answer = client.post("/mechanisms/trust", data={"source": "own"}, follow_redirects=False)
+    finally:
+        (small / "made").chmod(0o700)
+    said = words(answer.text)
+    assert answer.status_code == 503 and "This could not be saved" in said and str(small / "made") in said
+    assert "make that a folder you can write to" in said and client.app.state.studio.home.settings() == {}

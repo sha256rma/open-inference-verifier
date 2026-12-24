@@ -1,12 +1,44 @@
 {% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/sessions.css?v={{ version }}">{% endblock %}
+{% macro pairs(rows) %}<dl class="facts">{% for key, value in rows %}<div><dt><code>{{ key }}</code></dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endmacro %}
+{% macro token(b) %}<li><span class="token">{{ b.chosen }}</span><ul>{% for o in b.options %}<li{% if o.chosen %} class="chosen"{% endif %}><span>{{ o.token }}</span><svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="{{ '%.2f'|format(o.percent) }}" height="4"/></svg><span>{{ o.shown }}</span></li>{% endfor %}</ul></li>{% endmacro %}
 {% block main %}
-<nav class="crumbs" aria-label="Where this page sits"><a href="/">Sessions</a><a href="/sessions/{{ t.session }}?page={{ t.page }}#interactions">{{ t.title }}</a></nav>
-<header class="page-head">
-  <h1>Prompt {{ t.number }} of {{ t.total }}</h1>
-  <p class="steps">
-    {% if t.previous is not none %}<a rel="prev" href="/sessions/{{ t.session }}/turns/{{ t.previous }}">Earlier prompt</a>{% endif %}
-    {% if t.next is not none %}<a rel="next" href="/sessions/{{ t.session }}/turns/{{ t.next }}">Later prompt</a>{% endif %}
-  </p>
-</header>
-{% include "_turn.html" %}
+<div class="page one-answer">
+  <p><a class="button quiet" href="{{ back[0] }}">{{ ui.icon("back", 18) }}{{ back[1] }}</a></p>
+  {% call ui.head("Answer " ~ t.number, name) %}{% endcall %}
+  <section class="box">
+    <h2>Question</h2>
+    {% if t.prompt %}<pre class="said">{{ t.prompt }}</pre>{% else %}<p class="soft">The text of this question was not saved.</p>{% endif %}
+    {% if t.settings %}<p class="soft small">Sent with {{ t.settings }}.</p>{% endif %}
+  </section>
+  <section class="box">
+    <h2>{{ "Answer" if t.ok else "Failure" }}</h2>
+    {% if t.ok %}<pre class="said">{{ t.answer }}</pre>{% else %}<p>The host answered with status {{ t.status }}, so nothing here is judged.</p>{% if t.error %}<pre class="said">{{ t.error }}</pre>{% endif %}{% endif %}
+    {% if t.reasoning %}<h3>Reasoning</h3><pre class="said">{{ t.reasoning }}</pre>{% endif %}
+  </section>
+  {% if t.bars or t.bars_hidden %}
+  <section class="box">
+    <h2>Token probabilities</h2>
+    {% if t.bars %}
+    <ol class="tokens">{% for b in t.bars %}{{ token(b) }}{% endfor %}</ol>
+    {% if t.more_bars %}<details class="all"><summary>The other {{ t.more_bars|length }} tokens</summary><ol class="tokens">{% for b in t.more_bars %}{{ token(b) }}{% endfor %}</ol></details>{% endif %}
+    {% else %}<p class="soft">They are not shown, because the tokens spell out text that is masked on this page.</p>{% endif %}
+  </section>
+  {% endif %}
+  <section class="box">
+    <h2>Every saved field</h2>
+    <dl class="facts">{% for f in t.fields %}<div><dt>{{ f.label }}</dt><dd>{{ f.value }}</dd></div>{% endfor %}</dl>
+  </section>
+  {% if t.proxy or t.proxy_trouble %}
+  <section class="box">
+    <h2>What the proxy recorded</h2>
+    {% if t.proxy %}
+    {{ pairs(t.proxy.request) }}
+    {% if t.proxy.attempts %}<h3>Attempts</h3>{% for attempt in t.proxy.attempts %}{{ pairs(attempt) }}{% endfor %}{% endif %}
+    {% if t.proxy.events %}<h3>Events</h3>{% for event in t.proxy.events %}{{ pairs(event) }}{% endfor %}{% endif %}
+    {% if t.proxy.usage %}<h3>Usage</h3>{{ pairs(t.proxy.usage) }}{% endif %}
+    {% else %}<p class="soft">The proxy's database could not be read just now ({{ t.proxy_trouble }}).</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
 {% endblock %}

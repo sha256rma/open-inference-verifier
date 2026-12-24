@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/attack.css?v={{ version }}">{% endblock %}
+{% block main %}
+<div class="page">
+  {% call ui.head("Attack a proof", "Find out if a wrong answer or a forged proof gets past the verifier.", "Attack", "target") %}<a class="button" href="/attack">Pick another session</a>{% endcall %}
+  <p class="on-trial"><strong>{{ report.host }}</strong><span>{{ report.model }}</span><span class="soft">{{ report.at }}</span>{{ ui.outcome(report.outcome) }}</p>
+  <div class="bench"{% if state == "running" %} data-live{% endif %}>
+    <form class="box choose" method="post" action="/attack">
+      <input type="hidden" name="report" value="{{ report.id }}">
+      <h2 id="how">What the host does</h2>
+      <div class="choices" role="radiogroup" aria-labelledby="how">
+        {% for value, (title, text) in cheats.items() %}{{ ui.choice("how", value, title, text, checked=value == chosen) }}{% endfor %}
+      </div>
+      <button class="button main wide large" type="submit" name="do" value="run"{% if state == "running" %} disabled{% endif %}>Run the attack</button>
+      <p class="under small soft">It works on a copy on this machine. Nothing is sent.</p>
+    </form>
+    <section class="box shown" aria-label="Result">
+    {% if state == "failed" %}
+      <div class="trouble" role="alert"><p><strong>The attack could not run.</strong></p><p>{{ trouble }}</p></div>
+    {% elif state == "running" %}
+      <h2>{{ cheats[chosen][0] }}</h2>
+      <div class="working" role="status"><p><strong>Verifying the changed copy</strong></p></div>
+    {% elif state == "done" %}
+      <h2>{{ cheats[chosen][0] }}</h2>
+      <div class="caught" data-outcome="{{ "differs" if verdict.holds else "match" }}" role="status">
+        <p class="caught-word">{{ ui.icon("cross" if verdict.holds else "check", 24) }}{{ "Got through" if verdict.holds else "Caught" }}</p>
+        <p>{{ "The verifier took the changed copy for a good one, so it proves nothing." if verdict.holds else "The verifier turned the changed copy down." }}</p>
+        {% if said %}<p class="small soft">{{ said }}</p>{% endif %}
+      </div>
+    {% else %}
+      <div class="empty"><h2>Run an attack</h2><p>You will see if the verifier catches it.</p></div>
+    {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

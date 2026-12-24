@@ -1,4 +1,7 @@
+import subprocess
 from pathlib import Path
+
+import pytest
 
 import repo_rules
 
@@ -48,12 +51,35 @@ def test_the_http_clients_the_test_tools_bring_along_count_as_network_modules(tm
     ]
 
 
+def test_a_module_that_opens_connections_for_others_is_reported_however_it_is_imported(tmp_path):
+    module = tmp_path / "m.py"
+    module.write_text("from oiv import wire, redact\nimport oiv.ask\nfrom oiv.fetch import fetch\n\ndef later():\n    from oiv.hub import official\n",
+                      encoding="utf-8")
+    assert repo_rules.connecting_imports(module) == [
+        f"{module}:1: imports oiv.wire", f"{module}:2: imports oiv.ask", f"{module}:3: imports oiv.fetch", f"{module}:6: imports oiv.hub"]
+
+
+@pytest.mark.parametrize("line", ["import socket", "from oiv import wire", "from oiv.ask import run"])
+@pytest.mark.parametrize("package", ["mechanisms", "score", "rules", "references"])
+def test_the_packages_that_judge_answers_may_not_reach_the_network_even_through_another_module(package, line, tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    module = tmp_path / "src/oiv" / package / "m.py"
+    module.parent.mkdir(parents=True)
+    module.write_text(f"{line}\n", encoding="utf-8")
+    found, = repo_rules.violations(tmp_path)
+    assert found.startswith(f"{module}:1: imports ")
+    module.rename(tmp_path / "src/oiv/m.py")
+    assert repo_rules.violations(tmp_path) == []
+
+
 def test_repository_keeps_its_rules():
     assert repo_rules.violations(ROOT) == []
 
 
-def test_the_router_the_maker_and_the_owner_are_not_named(tmp_path):
-    for word in ("open" + "router", "Deep" + "Seek", "kartik" + "eya"):
-        path = tmp_path / "note.md"
+def test_the_maker_and_the_owner_are_not_named_and_the_router_may_be(tmp_path):
+    path = tmp_path / "note.md"
+    for word in ("Deep" + "Seek", "kartik" + "eya"):
         path.write_text(f"Sessions reached through {word} are read in place.\n", encoding="utf-8")
         assert repo_rules.text_violations(path), word
+    path.write_text("Sessions reached through OpenRouter are read in place.\n", encoding="utf-8")
+    assert repo_rules.text_violations(path) == []

@@ -74,10 +74,10 @@ def test_rows_can_be_listed_and_dropped(tmp_path):
 def test_a_dropped_or_replaced_row_leaves_nothing_behind_in_the_file(tmp_path):
     path = tmp_path / "oiv.sqlite"
     store = Store(path)
-    store.put("summary", "a", "f", {"samples": ["marker-dropped " * 4000]})
-    store.put("summary", "b", "f", {"samples": ["marker-replaced " * 4000]})
+    store.put("summary", "a", "f", {"route": "marker-dropped " * 4000})
+    store.put("summary", "b", "f", {"route": "marker-replaced " * 4000})
     store.drop("summary", "a")
-    store.put("summary", "b", "g", {"samples": []})
+    store.put("summary", "b", "g", {"route": ""})
     del store
     kept = path.read_bytes()
     assert b"marker-dropped" not in kept and b"marker-replaced" not in kept

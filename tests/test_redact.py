@@ -26,6 +26,11 @@ def test_fields_with_secret_names_are_masked_whatever_they_hold():
     assert shown == {"token": MASK, "api_key": MASK, "nested": {"mnemonic": MASK, "note": "fine"}, "tokens": 12}
 
 
+@pytest.mark.parametrize("held", [{"sk-or-v1-decoydecoydecoydecoy": 1}, {"seen": [{"nsec1decoydecoydecoydecoydecoydecoy": {"note": "kept"}}]}])
+def test_a_name_that_is_a_secret_itself_is_masked_in_a_structure_as_it_is_in_text(held):
+    assert "decoy" not in json.dumps(redact(held)) and json.dumps(redact(held)) == redact(json.dumps(held))
+
+
 def test_lists_and_plain_values_pass_through():
     assert redact(["plain text", 3, None, 1.5]) == ["plain text", 3, None, 1.5]
 

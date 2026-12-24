@@ -1,0 +1,13 @@
+/* Keys. */
+.keys { max-width: 900px; }
+.keys .lede { overflow-wrap: anywhere; }
+.keys .box > h2 { margin-bottom: 2px; }
+.keys .box > form, .keys .box > .row { margin-top: 18px; }
+.keys .box > form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.keys .field { flex: 1 1 260px; }
+.keys .row { flex-wrap: wrap; }
+.kept { display: flex; align-items: center; gap: 9px; min-height: 40px; font-weight: 600; }
+.kept .icon { color: var(--good); }
+.keys .trouble { margin-top: 12px; }
+.keys .facts { margin-top: 14px; align-items: center; }
+.copied { min-width: 0; }

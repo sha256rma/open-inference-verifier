@@ -11,7 +11,9 @@ from collections import Counter
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
+from oiv import opencode_config
 from oiv.config import ConfigError, default_path, load_config
+from oiv.home import Home, HomeError
 from oiv.store import CacheError
 
 HOST = "127.0.0.1"
@@ -19,19 +21,25 @@ HOST = "127.0.0.1"
 STOPPED = {"replay": "Stopped before any session was replayed.", "validate": "Stopped. No table was saved."}
 
 
+def _port(text: str) -> int:
+    if not (text.isascii() and text.isdigit() and 1 <= int(text) <= 65535):
+        raise argparse.ArgumentTypeError("must be a whole number from 1 to 65535")
+    return int(text)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="oiv", description="Authenticate past sessions with open models against a reference.")
+    parser = argparse.ArgumentParser(prog="oiv", description="Find out if a host gives you the answers of the open model you pay for. Start with oiv studio.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("studio", "Open the local studio in a browser."),
                        ("replay", "Replay every past session through the rules and print the results."),
                        ("validate", "Hold the mechanisms against stored scores from an earlier scoring run."),
-                       ("fetch", "Fetch references from a reference service into folders on this machine.")):
+                       ("fetch", "Fetch references from a reference service into folders on this machine."),
+                       ("disconnect", "Have OpenCode call OpenRouter directly again, as it did before the studio was put in between.")):
         # fetch takes no shortened flags, so that --token is never read as --token-file
         command = commands.add_parser(name, help=text, description=text, allow_abbrev=name != "fetch")
         command.add_argument("--config", type=Path, default=None, help="config file (default ~/.config/oiv/config.toml)")
         if name == "studio":
-            command.add_argument("--port", type=int, default=None, help="port on this machine (default from the config, 8740)")
-            command.add_argument("--presenting", action="store_true", help="start with host names hidden")
+            command.add_argument("--port", type=_port, default=None, help="port on this machine (default from the config, 8740)")
             command.add_argument("--no-browser", action="store_true", help="do not open a browser window")
         if name == "replay":
             command.add_argument("--workers", type=int, default=None, help="worker processes (0 replays in this process)")
@@ -140,6 +148,20 @@ def _validate(args, path: Path) -> int:
     return 0 if report.agrees else 1
 
 
+def _refused(port: int) -> str:
+    """Why this machine does not give the studio a port, or nothing when it does."""
+    import asyncio
+
+    async def ask() -> None:  # as the server itself asks a moment later. Nothing listens yet
+        (await asyncio.get_running_loop().create_server(asyncio.Protocol, HOST, port, start_serving=False)).close()
+
+    try:
+        asyncio.run(ask())
+    except OSError as error:
+        return os.strerror(error.errno).lower() if error.errno else str(error)
+    return ""
+
+
 def _studio(args, path: Path) -> int:
     import uvicorn
 
@@ -147,12 +169,30 @@ def _studio(args, path: Path) -> int:
 
     config = load_config(path)
     port = args.port or config.port
-    app = create_app(path, presenting=args.presenting or config.presenting)
+    taken = _refused(port)
+    if taken:  # said before anything opens, since a browser would show whatever answers on that port
+        print(f"Port {port} cannot be used ({taken}). Stop a studio that still runs there, or name another port with --port.", file=sys.stderr)
+        return 1
+    app = create_app(path)
     if not args.no_browser:
         import threading
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{port}/")).start()
-    uvicorn.run(app, host=HOST, port=port, log_level="warning")
+    uvicorn.run(app, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)  # a call that goes on would keep it waiting
+    left = opencode_config.at_the_end(f"http://{HOST}:{port}/v1")
+    if left:
+        print(left)
+    return 0
+
+
+def _disconnect(args, path: Path) -> int:
+    config = load_config(path)
+    try:
+        connected = opencode_config.put_back(Home(config.data), f"http://{HOST}:{config.port}/v1")
+    except OSError as error:
+        print(f"OpenCode's config could not be written ({error.strerror or error}).", file=sys.stderr)
+        return 1
+    print("OpenCode calls OpenRouter directly again." if connected else "OpenCode was not connected to the studio, so nothing was changed.")
     return 0
 
 
@@ -250,10 +290,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No config file at {path}. Copy config.example.toml there and point it at your sessions.", file=sys.stderr)
         return 2
     try:
-        return {"studio": _studio, "replay": _replay, "validate": _validate, "fetch": _fetch}[args.command](args, path)
+        return {"studio": _studio, "replay": _replay, "validate": _validate, "fetch": _fetch, "disconnect": _disconnect}[args.command](args, path)
     except ConfigError as error:
         print(f"In {path}, {error}.", file=sys.stderr)
         return 2
+    except HomeError as error:
+        print(f"{str(error)[:1].upper()}{str(error)[1:]}.", file=sys.stderr)
+        return 1
     except CacheError as error:  # held by another copy, or not usable: the store says which, in one line that names the file
         print(error, file=sys.stderr)
         return 1

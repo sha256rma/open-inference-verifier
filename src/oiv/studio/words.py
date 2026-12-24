@@ -1,0 +1,178 @@
+"""How numbers, times and findings read on a page."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+from oiv.redact import redact
+
+OUTCOMES = {"match": "Matches", "differs": "Differs", "unclear": "Can\u2019t tell", "not-enough": "Too little yet", "cannot": "Can\u2019t run"}
+
+
+def number(value) -> str:
+    return f"{value:,}" if isinstance(value, int) else f"{value:,.1f}"
+
+
+def plural(count: int, word: str) -> str:
+    """A count with its word, as in "1 prompt" and "3 prompts"."""
+    return f"{number(count)} {word}{'' if count == 1 else 's'}"
+
+
+def several(names) -> str:
+    """Names in a row as a sentence has them, as in "one, two and three"."""
+    *most, last = names or [""]
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def dollars(amount: float | None) -> str:
+    """An amount of money with as many digits as it takes to say something."""
+    if amount is None:
+        return "an unknown amount"
+    if amount == 0:
+        return "$0"
+    if 0 < amount < 0.000001:  # six digits would read as nothing at all
+        return "less than $0.000001"
+    if amount >= 1:
+        return f"${amount:,.2f}"
+    digits = 4 if amount >= 0.001 else 6
+    return f"${amount:.{digits}f}"
+
+
+def money(cost, unit) -> str:
+    if not cost or not unit:
+        return ""
+    return f"{cost / 1000:,.1f} sats" if unit == "msat" else dollars(cost)
+
+
+def moment(ts, tz=None) -> datetime | None:
+    """The moment a number of seconds since 1970 names. None for a number no calendar holds,
+    such as a time written in milliseconds, and for anything that is not a number."""
+    try:
+        return datetime.fromtimestamp(ts, tz)
+    except (OverflowError, OSError, ValueError, TypeError):
+        return None
+
+
+def when(ts, tz=None) -> str:
+    at = moment(ts, tz)
+    return f"{at.day} {at.strftime('%B %Y, %H:%M')}" if at else ""
+
+
+def minute(ts, tz=None) -> str:
+    """The same moment in fewer letters, for a table."""
+    at = moment(ts, tz)
+    return f"{at.day} {at.strftime('%b, %H:%M')}" if at else ""
+
+
+def day(ts, tz=None) -> str:
+    at = moment(ts, tz)
+    return f"{at.day} {at.strftime('%B %Y')}" if at else "Undated"
+
+
+def clock(ts, tz=None) -> str:
+    at = moment(ts, tz)
+    return at.strftime("%H:%M") if at else ""
+
+
+def duration(seconds) -> str:
+    if seconds is None:
+        return ""
+    if seconds < 10:
+        return f"{seconds:.1f} s"
+    seconds = int(seconds)
+    if seconds >= 3600:
+        return f"{seconds // 3600} h {seconds % 3600 // 60} min"
+    return f"{seconds // 60} min {seconds % 60} s" if seconds >= 60 else f"{seconds} s"
+
+
+def short_path(path) -> str:
+    """A file's place, with the reader's own folder written the short way."""
+    text, own = str(path), str(Path.home())
+    return f"~{text[len(own):]}" if text.startswith(f"{own}/") else text
+
+
+def size(count: int | None) -> str:
+    """The size of a file."""
+    if not count:
+        return ""
+    unit, name = next(((unit, name) for unit, name in ((1_000_000_000, "GB"), (1_000_000, "MB"), (1_000, "KB")) if count >= unit), (1, "bytes"))
+    return f"{count / unit:.1f} {name}" if unit > 1 else plural(count, "byte")
+
+
+def sentence(text) -> str:
+    """An error's own words as a sentence. They are written to follow the name of a file or a folder."""
+    text = str(text).strip().rstrip(".")
+    return f"{text[:1].upper()}{text[1:]}."
+
+
+def excerpt(text, limit: int) -> str:
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[:limit - 1] + "\u2026"
+
+
+def shown(value, name: str | None = None) -> str:
+    """Any stored value as text, with its secrets masked.
+
+    Secrets are masked in the value as it was stored, before it is written out as text,
+    because some are known only by the name they are kept under. Give the value's own name
+    where it has one.
+    """
+    value = redact(value) if name is None else next(iter(redact({name: value}).values()))
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def short_model(name: str | None) -> str:
+    """A model's name without the maker in front of it."""
+    return shown((name or "").split("/")[-1])
+
+
+def distance(value: float) -> str:
+    """A distance with two digits after the point, or more when it is close to nothing."""
+    text = f"{value:.2f}" if abs(value) >= 0.01 or value == 0 else f"{value:.4f}"
+    return text.replace("-", "\u2212")
+
+
+def finding(part: dict) -> str:
+    """What one mechanism measured, in one or two short sentences. `part` is a part of a report."""
+    if part["outcome"] in ("cannot", "not-enough") or part["value"] is None:
+        return part["why"]  # a proof's verifier speaks for itself here
+    if part["method"] == "token-count":
+        detail, differing = part["detail"], int(part["value"])
+        compared = detail.get("compared", 0)
+        if not differing:
+            return f"The count is right on {'all ' if compared > 1 else ''}{plural(compared, 'question')}."
+        text = f"The count is off on {number(differing)} of {plural(compared, 'question')}"
+        first = next(iter((detail.get("examples") or {}).values()), None)
+        text += f", for example {first[1]} tokens where the real model has {first[0]}." if first else "."
+        return text + (f" Up to {number(int(part['mark']))} are allowed." if part["mark"] else "")
+    return f"Distance {distance(part['value'])}. Honest answers stay under {distance(part['mark'])}."
+
+
+def conclusion(report: dict) -> str:
+    """The outcome of a report in one or two sentences. It says what was seen and accuses nobody.
+    Where a report rests on more than one reference, it names those the outcome comes from."""
+    if any(part["method"] == "proof" for part in report["mechanisms"]):
+        return ("The proof fits this answer. The model it names gave exactly this answer to exactly this question." if report["outcome"] == "match" else
+                "The proof does not fit this answer. The answer, the question or the proof was changed, or another model gave the answer.")
+    seen = {part.get("reference") for part in report["mechanisms"] if part["outcome"] == report["outcome"]}
+    labels = dict.fromkeys(shown(held["label"]) for held in [r for r in report["reference"] if r["id"] in seen] or report["reference"])
+    if report["outcome"] == "match":
+        return f"These answers look like {' and '.join(labels) or 'the real model'}."
+    if report["outcome"] == "differs":
+        return (f"These answers do not look like {' or '.join(labels) or 'the real model'}. This does not say why. "
+                "The host may run another version, another setup or another model.")
+    return "Too little could be compared."
+
+
+def gauge(part: dict) -> dict | None:
+    """Where a value lies on a track, in percent, with the mark at 60. None when nothing was measured."""
+    if part["value"] is None or part["outcome"] in ("cannot", "not-enough"):
+        return None
+    value, mark = float(part["value"]), float(part["mark"] or 0)
+    if part["method"] == "token-count":
+        compared = max(1, part["detail"].get("compared", 1))
+        if not mark:  # any difference at all is over the line, so the line stands at the start
+            return {"fill": round(100 * min(1.0, value / compared), 1), "mark": 0}
+    fill = 60 * value / mark if mark > 0 else (100 if value > mark else 0)
+    return {"fill": round(min(100.0, max(2.0, fill)), 1), "mark": 60}

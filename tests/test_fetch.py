@@ -31,6 +31,7 @@ from oiv.mechanisms.first_token import FirstToken
 from oiv.mechanisms.text_audit import TextAudit
 from oiv.mechanisms.token_count import TokenCount
 from oiv.references import folder
+from oiv.references.model import KINDS
 
 TOKEN = "made-up-token-5f2c9a"
 FILES = ["answers.jsonl", "honest/self1_maker.jsonl", "honest/self2_maker.jsonl", "honest/self3_maker.jsonl", "reference.json"]
@@ -473,7 +474,7 @@ def repack(service, **changes) -> None:
 def test_a_folder_that_does_not_load_as_a_reference_is_refused(service, token_file, tmp_path):
     repack(service, kind="guess")
     message = refused(service.url, token_file, tmp_path / "references")
-    assert "model-x.maker" in message and "reference kind must be one of maker-api, own-gpu" in message
+    assert "model-x.maker" in message and f"reference kind must be one of {', '.join(KINDS)}, found 'guess'" in message
     assert left_in(tmp_path / "references") == []
 
 
@@ -1233,11 +1234,11 @@ def test_a_word_the_fetch_command_does_not_know_is_refused_and_never_repeated(se
 
 
 # the rest of the program ------------------------------------------------------------------
-def test_no_other_module_of_the_program_opens_a_connection():
+def test_two_modules_of_the_program_open_a_connection_and_no_other_does():
     source = Path(fetching.__file__).parent
     found = {path.relative_to(source).as_posix() for path in source.rglob("*.py")
              if [line for line in repo_rules.network_imports(path) if not line.endswith("imports urllib.parse")]}
-    assert found == {"fetch.py"}
+    assert found == {"fetch.py", "wire.py"}
 
 
 # where the client goes --------------------------------------------------------------------

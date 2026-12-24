@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/mechanisms.css?v={{ version }}">{% endblock %}
+{% block main %}
+<div class="page"{% if sources|selectattr("busy")|list %} data-live{% endif %}>
+  {% call ui.head("Verification mechanisms", "What a session can be verified with, and whose answers count as the real model's.", "Attest", "shield") %}
+  <a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a>
+  {% endcall %}
+
+  <section class="sources" aria-label="Trusted source">
+    <div class="row apart"><h2>Trusted source {{ ui.info("It gives the references, which are answers known to come from the real model. A session is compared with them.") }}</h2>{% if not adding %}<a class="button quiet" href="/mechanisms?add=source">{{ ui.icon("plus", 17) }}Another source</a>{% endif %}</div>
+    <form class="choices across" method="post" action="/mechanisms/trust">
+      {% for s in sources %}
+      <label class="choice"><input type="radio" name="source" value="{{ s.id }}"{% if s.chosen %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ s.name }}</span><span class="choice-text">{{ s.text }}</span></span></label>
+      {% endfor %}
+      <noscript><button class="button" type="submit">Use this source</button></noscript>
+    </form>
+    {% for s in sources if s.kind == "other" %}
+    <div class="row apart source-acts" data-key="{{ s.id }}">
+      {% if s.busy %}<p role="status">Fetching the references of {{ s.name }}.</p>{% elif s.trouble %}<p class="trouble" role="alert">Nothing was fetched from {{ s.name }}. {{ s.trouble }}</p>{% else %}<p class="soft">{{ s.name }} was added here.</p>{% endif %}
+      {% if not s.busy %}<div class="row"><form method="post" action="/mechanisms/sources/{{ s.id }}/fetch"><button class="button" type="submit">{{ ui.icon("refresh", 17) }}Fetch again</button></form><form method="post" action="/mechanisms/sources/{{ s.id }}/remove" data-sure="Remove {{ s.name }}? Its references are deleted from this computer."><button class="button danger" type="submit">Remove</button></form></div>{% endif %}
+    </div>
+    {% endfor %}
+    {% if adding %}
+    <form class="box stack add-source" method="post" action="/mechanisms/sources">
+      <h3>Another trusted source</h3>
+      <p class="soft">Somebody whose references you trust. They give you the address of their reference service and a token for it.</p>
+      <div class="two"><label class="field"><span>Name</span><input type="text" name="name" value="{{ adding.name }}" maxlength="80" autocomplete="off"></label>
+      <label class="field"><span>Address</span><input type="text" name="address" value="{{ adding.address }}" placeholder="https://example.com/references" autocomplete="off" spellcheck="false"></label></div>
+      <label class="field"><span>Token</span><input type="password" name="token" autocomplete="off"><small>It stays on this computer, in a file only you can read, and is sent to this address alone.</small></label>
+      {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
+      <div class="row"><button class="button main" type="submit">Add and fetch</button><a class="button" href="/mechanisms">Cancel</a></div>
+    </form>
+    {% endif %}
+  </section>
+
+  <nav class="tabs" aria-label="Tables">
+    <a href="/mechanisms"{% if tab == "mechanisms" %} aria-current="page"{% endif %}>{{ ui.icon("shield", 18) }}Mechanisms <span class="count">{{ rows|length }}</span></a>
+    <a href="/mechanisms?tab=references"{% if tab == "references" %} aria-current="page"{% endif %}>{{ ui.icon("report", 18) }}References <span class="count">{{ references|length }}</span></a>
+  </nav>
+
+  {% if tab == "mechanisms" %}
+  {% if rows %}
+  <div class="table-wrap"><table class="mechanism-table">
+    <thead><tr><th scope="col">Mechanism</th><th scope="col">Needs {{ ui.info("What a host has to send for it.") }}</th><th scope="col">Models</th><th scope="col">Source</th><th scope="col">On {{ ui.info("Used for every session until you pick others there.") }}</th><th><span class="hidden-text">More</span></th></tr></thead>
+    <tbody>
+    {% for m in rows %}
+      <tr data-key="{{ m.id }}">
+        <td><span class="cell-main">{{ m.name }}</span>{% if m.marked %} <span class="pill violet">Own mark</span>{% endif %}<p class="cell-sub">{{ m.what }}</p></td>
+        <td class="cell-sub">{{ m.needs }}</td>
+        <td>{% if m.models.first %}{{ m.models.first|join(", ") }}{% if m.models.rest %} <span class="unbroken"><span class="cell-sub">and {{ m.models.rest|length }} more</span> {{ ui.info(m.models.rest|join(", ")) }}</span>{% endif %}{% else %}<span class="cell-sub">None yet</span>{% endif %}</td>
+        <td>{{ m.source }}</td>
+        <td><form method="post" action="/mechanisms/{{ m.id }}/switch">{{ ui.switch("on", "yes", m.on, "Use " ~ m.name, sends=true) }}<noscript><button class="button" type="submit">Save</button></noscript></form></td>
+        <td><details class="menu"><summary aria-label="More for {{ m.name }}">{{ ui.icon("dots") }}</summary><div class="menu-items">
+          {% if m.own %}<a href="/mechanisms/references/{{ m.reference|urlencode }}">{{ ui.icon("report", 17) }}Open its reference</a>{% endif %}
+          <a href="/attack">{{ ui.icon("target", 17) }}Attack it</a>
+          {% if m.marked %}<form method="post" action="/mechanisms/{{ m.id }}/usual"><button type="submit">{{ ui.icon("refresh", 17) }}Back to the usual mark</button></form>{% endif %}
+          {% if m.own %}<form method="post" action="/mechanisms/{{ m.id }}/remove" data-sure="Remove {{ m.name }}? Its reference is kept."><button class="danger" type="submit">{{ ui.icon("trash", 17) }}Remove</button></form>{% endif %}
+        </div></details></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="box empty"><h2>You have built no mechanism yet</h2><p>Build one from a past session you trust, or from a host you name. Or choose another trusted source.</p><a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a></div>
+  {% endif %}
+  {% else %}
+  {% if references %}
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Model</th><th scope="col">Answers from</th><th scope="col">Made with</th><th scope="col">Source</th><th><span class="hidden-text">Open</span></th></tr></thead>
+    <tbody>
+    {% for r in references %}
+      <tr data-key="{{ r.id }}"><td><a class="cell-main" href="/mechanisms/references/{{ r.id|urlencode }}">{{ r.model }}</a></td><td>{{ r.label }}{% if r.reasoning %} <span class="cell-sub">with reasoning</span>{% endif %}</td><td class="cell-sub">{{ r.kind }}</td><td>{{ r.source }}</td><td class="cell-open"><a href="/mechanisms/references/{{ r.id|urlencode }}" aria-label="Open the card of {{ r.model }}">{{ ui.icon("right", 18) }}</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="box empty"><h2>No references yet</h2><p>A reference holds the real model's answers. Add a mechanism to build one.</p></div>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% import "parts.html" as ui with context %}
+<div class="message">
+  {% if m.text %}<p class="question-text">{{ m.text }}</p>{% endif %}
+  {% for step in m.steps %}
+  <div class="call">
+    {% for piece in step.pieces %}
+    {% if piece.kind == "text" %}
+    <p class="call-text">{{ piece.text }}</p>
+    {% elif piece.kind == "reasoning" %}
+    <details class="aside"><summary>Thinking</summary><p>{{ piece.text }}</p></details>
+    {% else %}
+    <details class="aside tool"{% if piece.failed %} data-failed{% endif %}><summary>{{ ui.icon("tool", 15) }}<strong>{{ piece.name }}</strong><span>{{ piece.line }}</span></summary><pre>{{ piece.given }}</pre>{% if piece.gave %}<pre>{{ piece.gave }}</pre>{% endif %}</details>
+    {% endif %}
+    {% endfor %}
+    {% if step.error %}<p class="trouble">{{ step.error }}</p>{% endif %}
+    <p class="call-line">{{ step.line }}</p>
+  </div>
+  {% endfor %}
+</div>
