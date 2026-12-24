@@ -11,8 +11,10 @@
   {% endcall %}
 
   <section class="verdict" data-outcome="{{ r.outcome }}" aria-label="Result">
-    {{ ui.outcome(r.outcome, big=true) }}
-    <p>{{ r.said }}</p>
+    {{ ui.outcome(r.outcome, big=true, proof=r.proofs) }}
+    <p class="verdict-said">{{ r.said }}</p>
+    {% if r.took %}<p class="verdict-took">{{ r.took }}</p>{% endif %}
+    {% if r.older %}<p class="soft">An earlier version made this report. Every mechanism decided then, and none stopped early.</p>{% endif %}
     {% if r.changed %}
     <p class="sealed" data-changed>{{ ui.icon("cross", 16) }}This report was changed after it was made, so do not rely on it.</p>
     {% else %}
@@ -20,21 +22,41 @@
     {% endif %}
   </section>
 
+  {% for part in r.parts if part.scale %}
+  <section class="box evidence" aria-label="{{ part.name }}">
+    <h2>{{ part.name }}{% if part.against %}<span class="cell-sub">Held against {{ part.against }}</span>{% endif %}</h2>
+    {{ ui.scale(part.scale) }}
+    <dl class="facts">
+      <div><dt>Read</dt><dd>{{ part.reading.read }}</dd></div>
+      <div><dt>Lines {{ ui.info("The pointer starts at 0. An answer like the real model's moves it up and another kind of answer moves it down. The reading stops at the first line it reaches.") }}</dt><dd>{{ part.reading.lines }}</dd></div>
+      {% if part.reading.passed %}<div><dt>Passed over</dt><dd>{{ part.reading.passed }}</dd></div>{% endif %}
+      {% if part.reading.seed %}<div><dt>Seed {{ ui.info("It places an answer among answers that are equally usual. The same answers, reference and seed give the same reading.") }}</dt><dd><code>{{ part.reading.seed }}</code></dd></div>{% endif %}
+    </dl>
+    <details class="steps" data-prints>
+      <summary>Every step{{ ui.icon("down", 18) }}</summary>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col" class="number">Answer</th><th scope="col" class="number">Step</th><th scope="col" class="number">Pointer</th></tr></thead>
+        <tbody>{% for count, step, position in part.reading.steps %}<tr><td class="number">{{ count }}</td><td class="number">{{ step }}</td><td class="number">{{ position }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+  </section>
+  {% endfor %}
+
   {% if r.parts %}
   <div class="table-wrap"><table class="beside">
-    <thead><tr><th scope="col">Mechanism</th><th scope="col">What the real model does</th><th scope="col">What this host did</th><th scope="col">What it means</th></tr></thead>
+    <thead><tr><th scope="col">Mechanism</th><th scope="col">What it found</th><th scope="col">Result</th></tr></thead>
     <tbody>
     {% for part in r.parts %}
       <tr>
         <th scope="row">{{ part.name }}{% if part.what %}{{ ui.info(part.what) }}{% endif %}{% if part.against %}<span class="cell-sub">Held against {{ part.against }}</span>{% endif %}</th>
-        <td{% if part.expected %} data-name="What the real model does"{% endif %}>{{ part.expected }}</td>
-        <td data-name="What this host did">{{ part.seen }}</td>
-        <td>{{ ui.outcome(part.outcome) }}</td>
+        <td data-name="What it found">{{ part.said }}</td>
+        <td>{% if part.note %}{{ ui.noted(part.outcome) }}{% else %}{{ ui.outcome(part.outcome, proof=part.proof) }}{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% if r.distances %}<p class="note">A distance says how far apart this host's answers and the real model's are. The smaller it is, the more alike they are.</p>{% endif %}
+  {% if r.notes %}<p class="note">What a host reports about itself is noted beside the result and decides nothing.</p>{% endif %}
+  {% if r.distances %}<p class="note">A distance says how far apart this host's numbers and the real model's are. The smaller it is, the more alike they are.</p>{% endif %}
   {% else %}
   <p class="box soft">This report names no mechanism.</p>
   {% endif %}
@@ -54,12 +76,14 @@
       {% for proof in r.proofs %}
       <dl class="facts">
         {% if proof.made_with %}<div><dt>Proof by</dt><dd>{{ proof.made_with }}</dd></div>{% endif %}
-        {% if proof.model %}<div><dt>Model {{ ui.info("A hash over the weights the proof is about. Compare it with the one the model's maker or somebody else you trust gives, not with one from the host.") }}</dt><dd><code>{{ proof.model[:12] }}</code> <button class="icon-button small" type="button" data-copy="{{ proof.model }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
+        {% if proof.pins %}<div><dt>Held against</dt><dd>{% if proof.pins == "host" %}The fingerprints the host sent with it{% elif proof.trusted %}<code>{{ proof.trusted }}</code> from your config{% else %}The fingerprints your config names{% endif %}</dd></div>{% endif %}
+        {% for name, line in proof.lines %}<div><dt>{{ name }}</dt><dd>{{ line }}</dd></div>{% endfor %}
+        {% if proof.model and not proof.lines %}<div><dt>Model {{ ui.info("A hash over the weights the proof is about. Compare it with the one the model's maker or somebody else you trust gives, not with one from the host.") }}</dt><dd><code>{{ proof.model[:12] }}</code> <button class="icon-button small" type="button" data-copy="{{ proof.model }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
       </dl>
       {% if proof.note %}<p class="soft">{{ proof.note }}</p>{% endif %}
       {% endfor %}
       {% endif %}
-      <p class="soft">{% if r.session and r.session.proven %}A proof needs no reference.{% else %}This report names no reference.{% endif %}</p>
+      <p class="soft">{% if r.session and r.session.proven %}A proof needs the fingerprints of what you trust in place of a reference, from the model's maker or from somebody else you trust.{% else %}This report names no reference.{% endif %}</p>
       {% endfor %}
     </section>
     <section class="box" aria-label="Which session">
@@ -81,12 +105,21 @@
 
   <details class="box how" data-prints>
     <summary>How to read this{{ ui.icon("down", 18) }}</summary>
+    {% if r.proofs %}
     <dl class="facts">
-      <div><dt>{{ ui.outcome("match") }}</dt><dd>The answers look like the real model's, which does not show that nothing was changed.</dd></div>
-      <div><dt>{{ ui.outcome("differs") }}</dt><dd>At least one mechanism found more difference than the real model shows with itself. It does not say why.</dd></div>
-      <div><dt>{{ ui.outcome("unclear") }}</dt><dd>Too little could be compared.</dd></div>
+      <div><dt>{{ ui.outcome("match", proof=true) }}</dt><dd>The proof holds against the fingerprints you trust, and its verifier named nothing weak.</dd></div>
+      <div><dt>{{ ui.outcome("differs", proof=true) }}</dt><dd>The proof itself failed for this answer. It does not say why.</dd></div>
+      <div><dt>{{ ui.outcome("unclear", proof=true) }}</dt><dd>The proof does not count for the model, for the reason given at the top.</dd></div>
     </dl>
-    <p>Honest hosts are flagged now and then, so verify another session before you act on one result.</p>
+    <p>The verifier's own line in the table names what it took on trust.</p>
+    {% else %}
+    <dl class="facts">
+      <div><dt>{{ ui.outcome("match") }}</dt><dd>The answers gathered enough evidence that they are like the real model's, which does not show that nothing was changed.</dd></div>
+      <div><dt>{{ ui.outcome("differs") }}</dt><dd>The answers gathered enough evidence that they are not like the real model's. It does not say why.</dd></div>
+      <div><dt>{{ ui.outcome("unclear") }}</dt><dd>The answers ran out before the evidence was enough for either.</dd></div>
+    </dl>
+    <p>A host that serves what the reference holds ends at Differs at most {{ r.chance }}, so verify another session before you act on one result.</p>
+    {% endif %}
   </details>
 </div>
 {% endblock %}

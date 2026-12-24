@@ -1,8 +1,12 @@
 """Builds a mechanism here, out of answers somebody trusts to be the real model's.
 
 Somebody names a host they trust, or a past session. A host is asked every question many
-times. The first round is the reference. The rounds after it are its honest runs, which show
-how far the same model is from itself, and that sets the marks other hosts are held against.
+times, and these answers are the reference. The text audit places each answer of another
+host among them, so a reference is worth more with many answers to each question.
+
+Where token probabilities are compared as well, the host is asked every question a few times
+more. Those answers are kept apart as an honest run, which shows how much the numbers of the
+same model vary. The text audit does not read them.
 
 The model can write the questions itself, so that nobody can have prepared for them. All
 answers are kept while they come. Building that was stopped goes on from there when it is
@@ -21,15 +25,19 @@ from dataclasses import astuple, dataclass, replace
 from pathlib import Path
 
 from oiv import ask
+from oiv.evidence import HOST_PART
 from oiv.library import Library, Mechanism
+from oiv.mechanisms.samples import POOL
 from oiv.questions import ROUNDS, WRITING, QuestionError, QuestionSet, fresh, from_lists, load, of_session, prompts_for_fresh, save
 from oiv.references import build
-from oiv.references.build import LEAST, BuildError
-from oiv.sessions.probe_runs import Session, load_turns
+from oiv.references.build import BuildError
+from oiv.sessions.probe_runs import Session, each_line
 from oiv.verify import METHODS
 from oiv.wire import WireError
 
 KEPT = "What came so far is kept, so building goes on from there when you start it again."
+NOTE = "first-token"  # the method the honest answers are for
+EACH = 20  # answers to each question in the reference's own run, at the usual size
 
 
 class NotBuilt(RuntimeError):
@@ -38,28 +46,34 @@ class NotBuilt(RuntimeError):
 
 @dataclass(frozen=True)
 class Size:
-    """How much is asked. The first of a pair is answers for the reference, and the second is answers in each honest run."""
+    """How much is asked."""
     words: int  # questions that want one word
     texts: int  # openings of texts to go on with
-    word: tuple[int, int]  # to each question for one word
-    text: tuple[int, int]  # to each opening, whose answers differ more and tell more
-    honest: int = 3
+    each: int  # answers to each question in the reference's own run, which is all the text audit reads
+    again: int = POOL  # further answers to each question, kept apart as an honest run. Only the first-token note reads them
 
     @property
     def questions(self) -> int:
         return self.words + self.texts
 
-    def answers(self, questions: QuestionSet) -> int:
-        """How many answers a set of questions needs in all."""
-        return sum(sum(self.of(test, spec, run) * len(spec["questions"]) for run in range(self.honest + 1)) for test, spec in questions.tests.items())
+    @property
+    def room(self) -> int:
+        """How many answers of one host the text audit can read against a reference of this size."""
+        return self.questions * max(1, self.each // HOST_PART)
 
-    def of(self, test: str, spec: dict, run: int) -> int:
-        """Answers to one question of a test, in the reference (run 0) or in an honest run."""
-        return (self.word if spec.get("statistics") == ["one-word"] else self.text)[1 if run else 0]
+    def rounds(self, note: bool = True) -> tuple[int, ...]:
+        """Answers to each question, round by round. The honest round is asked only where the note is wanted."""
+        return (self.each, self.again) if note and self.again else (self.each,)
+
+    def answers(self, questions: int, note: bool = True) -> int:
+        """How many answers so many questions need in all."""
+        return questions * sum(self.rounds(note))
 
 
-# A host that is asked later can be judged on one answer to a question for every six honest ones.
-SIZES = {"small": Size(16, 16, (10, 4), (10, 4)), "usual": Size(24, 25, (10, 5), (10, 10)), "large": Size(40, 25, (10, 5), (20, 16))}
+# The text audit reads a question while the host gave fewer answers to it than a part of what the reference holds
+# (evidence.HOST_PART). So what a size holds for each question, times its questions, is the room a reading has. The small
+# size has fewer questions than the usual one. The large one has more of both, which is room for the farthest line.
+SIZES = {"small": Size(14, 10, EACH), "usual": Size(24, 16, EACH), "large": Size(36, 24, 32)}
 
 
 @dataclass(frozen=True)
@@ -84,14 +98,20 @@ def _place(library: Library, order: Order) -> Path:
 
 
 def _rounds(order: Order, questions: QuestionSet, place: Path) -> list[tuple[Path, list[ask.Job]]]:
-    each = lambda run: {test: order.size.of(test, spec, run) for test, spec in questions.tests.items()}
-    return [(place / (f"honest-{run}.jsonl" if run else "reference.jsonl"), ask.jobs(questions, each(run), seed=run)) for run in range(order.size.honest + 1)]
+    """The file of each round and what is asked for it. The first round is the reference's own run."""
+    return [(place / (f"honest-{run}.jsonl" if run else "reference.jsonl"), ask.jobs(questions, each, seed=run))
+            for run, each in enumerate(order.size.rounds(NOTE in order.methods))]
 
 
 def expected(order: Order) -> tuple[int, int]:
-    """How many questions an order asks, and how many answers it wants."""
-    questions = order.questions or from_lists(order.size.words, order.size.texts, seed=0)
-    return questions.count, order.size.answers(questions)
+    """How many questions an order asks, and how many answers it wants at most."""
+    count = order.questions.count if order.questions else order.size.questions
+    return count, order.size.answers(count, NOTE in order.methods)
+
+
+def _told_probabilities(path: Path) -> bool:
+    """True when a run holds an answer that came with token probabilities."""
+    return path.exists() and any(turn.ok and turn.first_token is not None for _, _, turn, _ in each_line(path))
 
 
 def _written(order: Order, place: Path) -> QuestionSet | None:
@@ -136,8 +156,12 @@ def from_host(library: Library, order: Order, job) -> Mechanism:
         for number, (path, jobs) in enumerate(rounds):
             if job.stop.is_set():
                 raise NotBuilt(f"You stopped it. {KEPT}")
+            if number and not _told_probabilities(rounds[0][0]):
+                rounds = rounds[:1]  # the host sent no token probabilities, so honest answers would show nothing
+                job.tell(None, total=before)
+                break
             base = before + len(jobs) - len(ask.left(jobs, path))
-            job.tell(f"Asking {order.label}" if number == 0 else f"Asking {order.label} again, to see how far the model is from itself",
+            job.tell(f"Asking {order.label}" if number == 0 else f"Asking {order.label} again, to see how much its token probabilities vary",
                      stage="reference" if number == 0 else "honest", answers=base, dollars=spent)
             summary = ask.run(order.host, jobs, path, stop=job.stop, budget=None if free else max(0.0, budget - spent), price=order.price,
                               told=lambda news: job.tell(None, answers=base + news.done, dollars=spent + news.dollars))
@@ -160,20 +184,36 @@ def from_host(library: Library, order: Order, job) -> Mechanism:
 def from_session(library: Library, name: str, methods: tuple[str, ...], session: Session, label: str, job) -> Mechanism:
     """Builds a mechanism out of a past session, which asks nobody anything and costs nothing.
 
-    A long session is cut into a reference and three honest runs, which get most of its answers. A short one is the
-    reference as a whole.
+    The session is the reference's own run, since that is all the text audit reads. Where the first-token note is
+    wanted, a session that came with token probabilities and holds enough answers keeps the last few to each
+    question apart as an honest run.
     """
     job.tell("Making the reference", stage="making", answers=session.ok, total=session.ok)
     try:
-        questions = of_session(session)
-        counts = Counter(turn.question for turn in load_turns(session) if turn.ok)
-        long = min(counts.get(name, 0) for _, name, _, _ in questions.questions()) >= 2 * LEAST
-        runs = build.split(session.path, questions, honest=3, share=1 / 3, least=LEAST) if long else [session.path]
+        questions, runs = of_session(session), None
+        if NOTE in methods and session.with_probabilities:
+            runs = _apart(*build.split(session.path, questions, honest=0))
     except (QuestionError, BuildError, OSError) as error:
         raise NotBuilt(str(error)) from None
-    made = _made(library, name, methods, session.claimed_model or "", label, "trusted-host", questions, runs, {"session": session.id}, session.reasoning)
+    made = _made(library, name, methods, session.claimed_model or "", label, "trusted-host", questions, runs or [session.path], {"session": session.id},
+                 session.reasoning)
     job.tell("Done", stage="done", mechanism=made.id, reference=made.reference)
     return made
+
+
+def _apart(answers: list) -> list[list] | None:
+    """The answers of a session as the reference's own run and an honest run, which gets the last few to each question.
+
+    None for a session that holds no more answers to some question than a build of the usual size asks for. The text
+    audit is what decides, so the note takes nothing it would be short of.
+    """
+    counts, seen, own, later = Counter(answer.question for answer in answers), Counter(), [], []
+    if not counts or min(counts.values()) < EACH + POOL:
+        return None
+    for answer in answers:
+        seen[answer.question] += 1
+        (own if seen[answer.question] <= counts[answer.question] - POOL else later).append(answer)
+    return [own, later]
 
 
 def _made(library: Library, name: str, methods: tuple[str, ...], model: str, label: str, kind: str, questions: QuestionSet, runs: list, source: dict,

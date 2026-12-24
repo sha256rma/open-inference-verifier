@@ -135,10 +135,13 @@ def prove(library: Library, reports: Reports, subject: Subject, choices: list[Ch
     parts: list[dict] = []
     for choice in choices:
         job.tell("Verifying the proof", stage="proving")
-        verdict = proofs.verify(library.verifier(choice.mechanism), proven)
-        about = proofs.weights(verdict, library.fingerprint(choice.mechanism)) if verdict.holds else ""
-        outcome = {"": DIFFERS, proofs.TRUSTED: MATCH, proofs.OTHER: DIFFERS}.get(about, UNCLEAR)  # a proof alone never names a model
-        detail = {"made_with": proven.made_with, "bytes": proven.bytes, "seconds": verdict.seconds, "model": verdict.model, "note": proven.note, "weights": about}
+        terms = library.terms(choice.mechanism)
+        verdict = proofs.verify(library.verifier(choice.mechanism), proven, **terms)
+        lacks = [] if verdict.found == proofs.FAILED else proofs.lacks(verdict, terms["trusted"])
+        # Only a proof that itself failed differs. One that holds counts when nothing is missing and its verifier calls nothing weak.
+        outcome = DIFFERS if verdict.found == proofs.FAILED else UNCLEAR if lacks or verdict.weak else MATCH
+        detail = {"made_with": proven.made_with, "bytes": proven.bytes, "seconds": verdict.seconds, "model": verdict.model, "note": proven.note,
+                  "found": verdict.found, "lacks": lacks, "weak": list(verdict.weak), "pins": verdict.pins, "lines": verdict.lines, "trusted": terms["trusted"]}
         parts.append(part_of(Part(PROOF, outcome, answers=1, detail=detail, why=verdict.reason), choice.mechanism.name,
                              mechanism=choice.mechanism.id, by=choice.mechanism.source.name))
         job.tell(found={part["mechanism"]: [part] for part in parts})

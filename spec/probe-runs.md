@@ -27,7 +27,8 @@ written as `_` and `/` written as `-`, so the key `fp8:example/fp8` belongs to t
 | `adapter` | What keeps the sessions. `probe-runs` is a folder of run files, as described here. `opencode` is the database in which OpenCode saves its conversations on this machine, which is read and never changed. `proofs` is a folder of answers that came with a proof ([proofs.md](proofs.md)). | `probe-runs` |
 | `runs` | The folder of run files, or of answers with a proof. | required for `probe-runs` and `proofs` |
 | `verifier` | The program that verifies a proof, for `proofs` ([proofs.md](proofs.md)). | required for `proofs` |
-| `fingerprint` | The fingerprint of the weights you trust for the model, for `proofs`. A proof counts for the model only when it is about these weights. | a proof that holds gets the result Can't tell |
+| `trusted` | A table of the fingerprints you trust, for `proofs`, under the names the verifier knows them by ([proofs.md](proofs.md)). A proof counts for the model only when it holds against them. | a proof that holds gets the result Can't tell |
+| `toys` | `true` when the verifier may take a proof of a toy model, for `proofs`, which never counts. | `false` |
 | `database` | The database, for `opencode`. | `~/.local/share/opencode/opencode.db`, where OpenCode puts it |
 | `questions` | The question file, which gives each question its text and each test its request settings. | prompts have no text, only their question id |
 | `routes` | The routes file, with details of each route. | sessions carry no route details |

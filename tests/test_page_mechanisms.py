@@ -44,9 +44,16 @@ def test_the_table_says_what_each_mechanism_compares_and_needs(studio):
     text = page(studio, "/mechanisms")
     found = rows(text)
     assert len(found) == 3
-    assert found[0].startswith("Token count Compares how many tokens the host counted") and "Example Lab" in found[0]
+    assert found[0].startswith("Token count Compares the token count the host reports") and "Example Lab" in found[0]
     assert "Token probabilities, which some hosts report" in found[1] and "model-x" in found[2]
     assert "Add a mechanism" in words(text) and 'href="/mechanisms/new"' in text
+
+
+def test_the_table_says_that_the_text_audit_decides_and_the_other_two_are_notes(studio):
+    count, first, text = rows(page(studio, "/mechanisms"))
+    assert "It is what decides." in text and "decides nothing" not in text
+    assert all("It is a note and decides nothing." in note and "is what decides" not in note for note in (count, first))
+    assert "Answers to many of the questions the real model was asked" in text and "two answers" not in text
 
 
 def test_the_trusted_source_is_on_top_and_can_be_changed(own):
@@ -91,12 +98,44 @@ def test_a_mechanism_built_here_stands_in_the_table_and_can_be_removed(own):
     assert len(rows(page(own, "/mechanisms"))) == 3 and [h.id for h in kept.references()] == ["model-x.maker", "mine"]
 
 
-def test_another_mark_is_told_and_can_be_put_back(own):
-    library(own).set_mark("text-audit", "text-audit", 4.5)
-    text = page(own, "/mechanisms")
-    assert "Own mark" in rows(text)[2] and "Own mark" not in rows(text)[1]
+def test_another_line_is_told_in_points_and_can_be_put_back(own):
+    library(own).set_mark("text-audit", "text-audit", 30)
+    count, first, text = rows(page(own, "/mechanisms"))
+    assert text.startswith("Text audit Line at 30 points") and "The usual line is 20 points." in text and "Back to the usual line" in text and "mark" not in text
+    assert "Line at" not in count + first and "Back to" not in count + first
     send(own, "/mechanisms/text-audit/usual")
+    assert "Line at" not in words(page(own, "/mechanisms")) and "marks" not in library(own).home.settings()
+    library(own).set_mark("text-audit", "text-audit", 12.5)
+    assert "Line at 12.5 points" in rows(page(own, "/mechanisms"))[2]
+
+
+def test_another_mark_of_a_note_is_told_and_can_be_put_back(own):
+    library(own).set_mark("first-token", "first-token", 4.5)
+    count, first, text = rows(page(own, "/mechanisms"))
+    assert "First-token probabilities Own mark" in first and "Back to the usual mark" in first and "Line at" not in first
+    assert "Own mark" not in count + text
+    send(own, "/mechanisms/first-token/usual")
     assert "Own mark" not in words(page(own, "/mechanisms"))
+
+
+def test_a_mechanism_built_here_tells_its_line_and_the_marks_of_its_notes(own):
+    kept = library(own)
+    mine = make_reference(seed=12)
+    mine.id, mine.label = "mine", "answers of a past session"
+    folder.save(mine, kept.home.place("references", "mine"))
+    made = kept.add("My model X", ["first-token", "text-audit"], "mine")
+    kept.set_mark(made.id, "text-audit", 40.0)
+    kept.set_mark(made.id, "first-token", 2)
+    row = rows(page(own, "/mechanisms"))[3]
+    assert row.startswith("My model X Line at 40 points") and "Own mark" in row and "Back to the usual line and mark" in row
+    send(own, f"/mechanisms/{made.id}/usual")
+    assert "Line at" not in words(page(own, "/mechanisms")) and "Own mark" not in words(page(own, "/mechanisms"))
+
+
+def test_a_mark_an_older_version_kept_for_the_text_audit_is_no_line_and_is_not_told(own):
+    library(own).home.set("marks", {"text-audit": {"text-audit": 2.772}})
+    said = words(page(own, "/mechanisms"))
+    assert "Line at" not in said and "Own mark" not in said and "Back to" not in said
 
 
 def test_the_references_are_a_second_table(studio):
@@ -139,7 +178,9 @@ def test_a_reference_that_cannot_be_read_breaks_no_table(gpu):
 
 def test_a_reference_has_a_card(studio):
     said = words(page(studio, "/mechanisms/references/model-x.maker"))
-    assert "model-x" in said and "200 answers" in said and "5 questions" in said and "5 honest runs" in said
+    assert "model-x" in said and "200 answers" in said and "5 questions" in said and "5 honest runs with 200 answers" in said
+    assert "Also holds" in said and "Marks come from" not in said, "the line of the text audit comes from no honest run"
+    assert "What it can be used for" in said and "What it can verify" not in said, "a note verifies nothing"
     assert "Token count" in said and "Text audit" in said
     assert "Fingerprint" in said
     page(studio, "/mechanisms/references/nothing", status=404)
@@ -275,8 +316,9 @@ def test_another_source_can_be_added_and_is_trusted_from_then_on(own, lab):
     assert "Second Lab 1 reference" in words(box) and TOKEN not in box
     chosen = words(part(page(own, f"/sessions/{session_id(own, 'audit1', 'fp8_other2')}"), "Verification"))
     assert "Trusted source Second Lab" in chosen and "Verify inference" in chosen
-    led = press(own, session_id(own, "audit1", "fp8_other2")).headers["location"]
-    assert "the second lab's run" in words(page(own, led.split("?")[0])) or "Differs" in words(page(own, led))
+    other = session_id(own, "audit1", "fp8_other2")
+    press(own, other)
+    assert [held["label"] for held in own.app.state.studio.reports.last_for(other)["reference"]] == ["the second lab's run"]
 
 
 def test_a_source_that_gives_nothing_is_told_and_nothing_changes_hands(own, lab):

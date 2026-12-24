@@ -7,7 +7,6 @@
 .keys .field { flex: 1 1 260px; }
 .keys .row { flex-wrap: wrap; }
 .kept { display: flex; align-items: center; gap: 9px; min-height: 40px; font-weight: 600; }
-.kept .icon { color: var(--good); }
 .keys .trouble { margin-top: 12px; }
 .keys .facts { margin-top: 14px; align-items: center; }
 .copied { min-width: 0; }

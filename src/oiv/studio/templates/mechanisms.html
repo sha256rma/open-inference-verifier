@@ -45,7 +45,7 @@
     <tbody>
     {% for m in rows %}
       <tr data-key="{{ m.id }}">
-        <td><span class="cell-main">{{ m.name }}</span>{% if m.marked %} <span class="pill violet">Own mark</span>{% endif %}<p class="cell-sub">{{ m.what }}</p></td>
+        <td><span class="cell-main">{{ m.name }}</span>{% if m.line %} <span class="pill violet">Line at {{ m.line }} points</span> {{ ui.info("The text audit reads until the evidence is " ~ m.line ~ " points to either side. The usual line is " ~ usual ~ " points.") }}{% endif %}{% if m.marked %} <span class="pill violet">Own mark</span>{% endif %}<p class="cell-sub">{{ m.what }}</p></td>
         <td class="cell-sub">{{ m.needs }}</td>
         <td>{% if m.models.first %}{{ m.models.first|join(", ") }}{% if m.models.rest %} <span class="unbroken"><span class="cell-sub">and {{ m.models.rest|length }} more</span> {{ ui.info(m.models.rest|join(", ")) }}</span>{% endif %}{% else %}<span class="cell-sub">None yet</span>{% endif %}</td>
         <td>{{ m.source }}</td>
@@ -53,7 +53,7 @@
         <td><details class="menu"><summary aria-label="More for {{ m.name }}">{{ ui.icon("dots") }}</summary><div class="menu-items">
           {% if m.own %}<a href="/mechanisms/references/{{ m.reference|urlencode }}">{{ ui.icon("report", 17) }}Open its reference</a>{% endif %}
           <a href="/attack">{{ ui.icon("target", 17) }}Attack it</a>
-          {% if m.marked %}<form method="post" action="/mechanisms/{{ m.id }}/usual"><button type="submit">{{ ui.icon("refresh", 17) }}Back to the usual mark</button></form>{% endif %}
+          {% if m.line or m.marked %}<form method="post" action="/mechanisms/{{ m.id }}/usual"><button type="submit">{{ ui.icon("refresh", 17) }}Back to the usual {{ "line and mark" if m.line and m.marked else "line" if m.line else "mark" }}</button></form>{% endif %}
           {% if m.own %}<form method="post" action="/mechanisms/{{ m.id }}/remove" data-sure="Remove {{ m.name }}? Its reference is kept."><button class="danger" type="submit">{{ ui.icon("trash", 17) }}Remove</button></form>{% endif %}
         </div></details></td>
       </tr>

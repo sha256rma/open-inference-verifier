@@ -1,0 +1,64 @@
+"""The scale as a picture. Where the pointer went, answer by answer, between its two lines.
+
+A template draws it as an SVG from the numbers made here, so a page needs no script to show
+it. Up on the page is toward "matches".
+"""
+from __future__ import annotations
+
+import math
+
+from oiv.studio.words import plural, points
+
+WIDTH, HEIGHT = 320, 176
+WIDE = (640, 232)  # the size on a report's own page, where there is room
+LEFT, RIGHT, TOP, BOTTOM = 8, 48, 8, 26  # room around the plot. The pointer's number stands to the right and the count under it
+OVER = 1.35  # the picture reaches this many times as far as a line, since the pointer can come to rest beyond one
+LEAST = 10  # answers the picture is wide for at least, so a reading of a few does not fill it with one step
+
+
+def _short(number: float) -> str:
+    return f"{number:.1f}".rstrip("0").rstrip(".")
+
+
+def _signed(line: float) -> tuple[str, str]:
+    return f"+{line:g}", f"\u2212{line:g}"
+
+
+def scale(part: dict | None, width: int = WIDTH, height: int = HEIGHT) -> dict | None:
+    """What a template draws for one reading of the scale. None for a finding that is no reading."""
+    detail = (part or {}).get("detail")
+    trail = detail.get("trail") if isinstance(detail, dict) else None
+    if not part or part.get("method") != "text-audit" or not isinstance(trail, list):
+        return None
+    line = part.get("mark")
+    line = float(line) if isinstance(line, (int, float)) and not isinstance(line, bool) and line > 0 else 20.0
+    way = []
+    for position in trail:  # a file somebody changed by hand can hold anything, and it is drawn as far as it holds numbers
+        if not isinstance(position, (int, float)) or isinstance(position, bool) or not math.isfinite(position):
+            break
+        way.append(float(position))
+    right, bottom, reach = width - RIGHT, height - BOTTOM, line * OVER
+    step = (right - LEFT) / max(len(way), LEAST)
+    across = lambda count: round(LEFT + count * step, 1)
+    down = lambda position: round(TOP + (reach - min(reach, max(-reach, position))) / (2 * reach) * (bottom - TOP), 1)
+    zero, upper, lower = down(0.0), down(line), down(-line)
+    plus, minus = _signed(line)
+    view = {
+        "width": width, "height": height, "left": LEFT, "right": right, "top": TOP, "bottom": bottom, "zero": zero, "upper": upper, "lower": lower,
+        "step": round(step, 2), "line": line, "reach": round(reach, 2), "names": {"upper": f"Matches {plus}", "lower": f"Differs {minus}"},
+        "trail": [round(position, 2) for position in way], "path": "", "area": "", "dot": None, "label": None,
+        "count": {"x": across(len(way)) if way else LEFT, "y": height - 8, "text": plural(len(way), "answer"), "anchor": "start"},
+        "said": f"No answer was read yet. The lines are at {plus} and {minus} points.",
+    }
+    if not way:
+        return view
+    spots = [(LEFT, zero), *((across(count), down(position)) for count, position in enumerate(way, start=1))]
+    path = "M" + " L".join(f"{_short(x)},{_short(y)}" for x, y in spots)
+    x, y = spots[-1]
+    view.update(
+        path=path, area=f"{path} L{_short(x)},{_short(zero)} Z",
+        dot={"x": x, "y": y, "side": "up" if way[-1] > 0 else "down" if way[-1] < 0 else "none"},
+        label={"x": x + 9, "y": min(bottom, max(TOP + 9.0, y + 4.0)), "text": points(way[-1])},
+        said=f"The pointer stands at {points(way[-1])} points after {plural(len(way), 'answer')}. The lines are at {plus} and {minus} points.")
+    view["count"]["anchor"] = "end" if x > (LEFT + right) / 2 else "start"
+    return view

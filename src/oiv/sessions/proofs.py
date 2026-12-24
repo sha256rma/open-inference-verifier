@@ -1,22 +1,23 @@
 """Reads answers that came with a proof, and has the proof verified.
 
-A provider can attach a proof to an answer, a file that shows that a model with exactly
-these weights gave exactly this answer to exactly this question. No reference is needed
+A provider can attach a proof to an answer, a file that shows that the answer fits what the
+proof commits to. The fingerprints of what its owner trusts take the place of a reference
 then. Each such answer lies in a folder of its own:
 
     about.json      what is what, in the form of FORMAT
     the question, the answer and the proof, each in a file about.json names
 
 Every proof system needs a verifier of its own, so the config names one for a source. It
-is called with the folder, and with --answer or --proof and another file when a changed
+is called with the folder, with --trusted and a file of what the config trusts, with --toys
+where the config allows toys, and with --answer or --proof and another file when a changed
 answer or a changed proof is tried. It prints one line of JSON with "verified" and
-"reason" in it, where "verified" is null when it could not tell. It may add "model", the
-fingerprint of the weights the proof is about. Nothing in a data folder is ever run.
+"reason" in it, where "verified" is null when it could not tell. Nothing in a data folder
+is ever run.
 
-A proof that holds says that some weights gave the answer, and a host can prove an answer
-of any weights it likes. So a proof says something about a model only when its fingerprint
-is the one the config names for the source, which comes from the model's maker or from
-somebody else its owner trusts and never from the host. `weights` tells the four cases apart.
+A host can prove an answer of anything it likes. So a proof counts for a model only when it
+holds against what the config trusts, which comes from the model's maker or from somebody
+else its owner trusts and never from the host, and when its verifier names nothing weak.
+`lacks` names what is missing.
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ import hashlib
 import json
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from oiv.config import Source
@@ -36,19 +37,28 @@ KIND = "proof"
 PATIENCE = 120.0  # seconds a verifier may take
 LONGEST = 1_000_000  # characters of a question or an answer
 SAID = 600  # characters of a verifier's own words that are kept
+MOST = 12  # weak points and lines of a verifier that are kept
+
+BUYER, HOST = "buyer", "host"  # whose values a verifier held a proof against: the ones the config trusts, or the host's own
+HOLDS, FAILED = "holds", "failed"  # what a verifier found when it says yes or no
+# What it found when it says neither and has a result all the same: the answer is consistent and too few to judge, the proof is
+# about other values than the trusted ones, the proof is accepted and the answer did not pass, or the answer lies far past its bar.
+CONSISTENT, OTHER, NOT_PASSED, ALARM = "consistent", "other", "not-passed", "alarm"
+UNUSED = "unused"  # what a proof lacks when its verifier did not say that it used what the config trusts
 
 
-TRUSTED, OTHER, UNNAMED, UNVOUCHED = "trusted", "other", "unnamed", "unvouched"
-
-
-def weights(verdict: "Verdict", trusted: str) -> str:
-    """Whose weights a proof that holds is about: the trusted ones, other ones, ones the verifier
-    did not name, or ones nobody vouched for since the config names no fingerprint."""
-    if not trusted.strip():
-        return UNVOUCHED
-    if not verdict.model.strip():
-        return UNNAMED
-    return TRUSTED if verdict.model.strip().lower() == trusted.strip().lower() else OTHER
+def lacks(verdict: "Verdict", trusted: dict) -> list[str]:
+    """What keeps a proof that did not fail from counting for a model, one word for each thing. `trusted` is what the config
+    trusts. A proof that lacks nothing counts, unless its verifier calls something about it weak."""
+    found = [] if verdict.holds else [verdict.found]
+    weights, model = (str(text or "").strip().lower() for text in (trusted.get("weights"), verdict.model))
+    if not trusted:
+        found.append(HOST)  # whatever the verifier held it against then came from the host
+    elif verdict.found != OTHER and verdict.pins != BUYER:
+        found.append(UNUSED)
+    elif verdict.found != OTHER and weights and model and weights != model:
+        found.append(OTHER)
+    return found
 
 
 class NotVerified(Exception):
@@ -70,10 +80,17 @@ class Proven:
 
 @dataclass(frozen=True)
 class Verdict:
-    holds: bool
+    found: str  # HOLDS, FAILED, or one of the results that lie between the two
     reason: str
     seconds: float | None  # what verifying the proof itself took
     model: str = ""  # the fingerprint of the weights the proof is about
+    pins: str = ""  # BUYER or HOST, and nothing when the verifier did not say whose values it used
+    weak: tuple[str, ...] = ()  # what the verifier names that keeps a proof that holds from counting
+    lines: dict = field(default_factory=dict)  # the verifier's own lines on what it held the proof against
+
+    @property
+    def holds(self) -> bool:
+        return self.found == HOLDS
 
 
 def _file(folder: Path, about: dict, name: str) -> Path:
@@ -141,15 +158,26 @@ def discover(source: Source, store=None) -> list[Session]:
     return sessions
 
 
-def verify(verifier: Path, proven: Proven, answer: str | None = None, proof: bytes | None = None) -> Verdict:
-    """Has the proof verified, or a copy with another answer or other bytes in it. The files themselves are never changed."""
+def _said(value) -> str:
+    return redact(str(value))[:SAID]
+
+
+def verify(verifier: Path, proven: Proven, answer: str | None = None, proof: bytes | None = None, trusted: dict | None = None,
+           toys: bool = False) -> Verdict:
+    """Has the proof verified, or a copy with another answer or other bytes in it. The files themselves are never changed.
+
+    `trusted` is what the config trusts, which the verifier gets in a file of its own that never lies in the host's folder.
+    `toys` is true when the verifier may take a toy.
+    """
     with tempfile.TemporaryDirectory(prefix="oiv-") as made:
         call = [str(verifier), str(proven.folder)]
-        for name, content in (("answer", answer.encode("utf-8") if answer is not None else None), ("proof", proof)):
+        for name, content in (("answer", answer.encode("utf-8") if answer is not None else None), ("proof", proof),
+                              ("trusted", json.dumps(trusted).encode("utf-8") if trusted else None)):
             if content is not None:
                 path = Path(made) / name
                 path.write_bytes(content)
                 call += [f"--{name}", str(path)]
+        call += ["--toys"] if toys else []
         try:
             ran = subprocess.run(call, capture_output=True, timeout=PATIENCE, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
@@ -162,8 +190,15 @@ def verify(verifier: Path, proven: Proven, answer: str | None = None, proof: byt
         holds, reason, took = said["verified"], redact(str(said.get("reason") or ""))[:SAID], said.get("proof_ms")
     except (IndexError, KeyError, TypeError, ValueError):
         raise NotVerified(f"The verifier gave no result and ended with status {ran.returncode}.") from None
-    if holds is None:
+    if holds is True and ran.returncode != 0:
+        # Both have to agree, so that a program that fails after it printed something is never taken for a proof that holds.
+        raise NotVerified(f"The verifier said that the proof holds and then ended with status {ran.returncode}, so its word is not taken.")
+    if holds is None and said.get("found") not in (CONSISTENT, OTHER, NOT_PASSED, ALARM):
         raise NotVerified(f"The verifier could not tell. {reason}".strip())
-    # Both have to agree, so that a program that fails after it printed something is never taken for a proof that holds.
-    return Verdict(holds is True and ran.returncode == 0, reason, took / 1000 if isinstance(took, (int, float)) else None,
-                   redact(str(said.get("model") or ""))[:SAID])
+    if not any(holds is word for word in (True, False, None)):  # only a plain no is a proof that failed
+        raise NotVerified(f"The verifier gave no result and ended with status {ran.returncode}.")
+    found = HOLDS if holds is True else FAILED if holds is False else said["found"]
+    pins, weak, lines = said.get("pins"), said.get("weak") or [], said.get("lines")
+    return Verdict(found, reason, took / 1000 if isinstance(took, (int, float)) else None, _said(said.get("model") or ""),
+                   pins if pins in (BUYER, HOST) else "", tuple(_said(one) for one in (weak if isinstance(weak, list) else [weak]) if str(one).strip())[:MOST],
+                   {_said(name): _said(line) for name, line in list(lines.items())[:MOST]} if isinstance(lines, dict) else {})

@@ -13,13 +13,13 @@
       <div><dt>Made with</dt><dd>{{ card.kind }}</dd></div>
       <div><dt>Source</dt><dd>{{ card.source }}</dd></div>
       <div><dt>Holds</dt><dd>{{ card.holds }}</dd></div>
-      {% if card.honest %}<div><dt>Marks come from</dt><dd>{{ card.honest }}</dd></div>{% endif %}
+      {% if card.honest %}<div><dt>Also holds {{ ui.info("Further runs of the same model, kept apart. The first-token note is held against them.") }}</dt><dd>{{ card.honest }}</dd></div>{% endif %}
       <div><dt>Reasoning</dt><dd>{{ card.reasoning }}</dd></div>
       {% if card.used %}<div><dt>Used by</dt><dd>{{ words.several(card.used) }}</dd></div>{% endif %}
     </dl>
   </section>
   <section class="box">
-    <h2>What it can verify</h2>
+    <h2>What it can be used for</h2>
     <ul class="can">{% for m in card.methods %}<li{% if not m.usable %} class="soft"{% endif %}>{{ ui.icon("check" if m.usable else "cross", 18) }}{{ m.name }}{% if not m.usable %}, which needs something this reference does not hold{% endif %}</li>{% endfor %}</ul>
   </section>
   <section class="box">

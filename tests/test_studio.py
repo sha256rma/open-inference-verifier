@@ -76,7 +76,8 @@ def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(studio):
 
 def test_the_theme_and_the_folds_come_from_cookies(studio):
     dressed = lambda cookie: studio.get("/", headers={"cookie": cookie}).text
-    assert 'data-theme="dark"' in dressed("") and 'data-theme="light"' in dressed("oiv-theme=light")
+    assert 'data-theme="dark"' in dressed("oiv-theme=dark") and 'data-theme="light"' in dressed("oiv-theme=light")
+    assert "data-theme=" not in dressed("") and '<meta name="color-scheme" content="light dark">' in dressed(""), "the system decides until somebody chooses"
     folded = dressed("oiv-folded=side.list")
     assert 'class="side-folded"' in folded and "list-folded" in folded and "check-folded" not in folded
 
@@ -85,7 +86,7 @@ def test_the_theme_and_the_folds_come_from_cookies(studio):
     'oiv-theme="><script>alert(1)</script>; oiv-folded=<b>.side', "oiv-folded=" + "." * 3000, "oiv-theme; =; ;;", "oiv-folded=\u00e9\u00ff.list"])
 def test_nonsense_in_a_cookie_changes_nothing_and_is_never_repeated(studio, cookie):
     answer = studio.get("/", headers={"cookie": cookie.encode("latin-1")})
-    assert answer.status_code == 200 and 'data-theme="dark"' in answer.text and "alert(1)" not in answer.text and "<b>" not in answer.text
+    assert answer.status_code == 200 and "data-theme=" not in answer.text and "alert(1)" not in answer.text and "<b>" not in answer.text
 
 
 def test_an_address_that_leads_nowhere_is_told_inside_the_frame(studio):
