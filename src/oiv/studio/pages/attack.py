@@ -480,13 +480,13 @@ def add(app: FastAPI, studio: Studio) -> None:
         if sent.get("do") == "usual":
             now.library.set_mark(target.mechanism.id, target.method, None)
             return RedirectResponse(here, status_code=303)
-        if target.method == SCALE:
+        if target.method == SCALE and sent.get("do") == "save":
             line = a_line(sent.get("line", ""))
             try:
-                if sent.get("do") == "save":
-                    now.library.set_mark(target.mechanism.id, SCALE, None if line == DEFAULT_MARKS[SCALE] else line)
-            except NotALine as refused:
+                now.library.set_mark(target.mechanism.id, SCALE, None if line == DEFAULT_MARKS[SCALE] else line)
+            except NotALine as refused:  # the library says in a sentence which lines the scale has
                 return draw(request, now, report, found, job.id, refused=str(refused))
+        if target.method == SCALE:
             return RedirectResponse(here, status_code=303)
         if sent.get("do") == "save":
             stops = result(target, job.view, at)["stops"]
