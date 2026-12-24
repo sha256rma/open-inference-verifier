@@ -167,7 +167,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         connected, address = opencode_config.state(here(request)), here(request)
         return studio.page(request, "live.html", place="live", title="Live calls", rule=rule, setup=setup.view() if setup and setup.models else None,
                            guarded=standing_of(gate, rule, now.library) if rule else None, rows=rows, tiles=tiles if rows or rule else [], pace=PACE, trouble=said.pop("trouble", ""),
-                           by_hand=said.pop("by-hand", None), connected=connected, file=words.shown(words.short_path(connected.path or opencode_config.folder() / "opencode.json")), address=address)
+                           connected=connected, plugin=words.short_path(opencode_config.plugin()), address=address)
 
     def keep(library, sent) -> dict:
         """The choices of the form as they are kept until they are used."""
@@ -243,21 +243,13 @@ def add(app: FastAPI, studio: Studio) -> None:
             try:
                 opencode_config.put_back(now.library.home, here(request))
             except OSError as error:
-                said["trouble"] = f"OpenCode's config could not be written ({error.strerror or error})."
+                said["trouble"] = f"OpenCode could not be disconnected ({words.short_path(error.strerror or error)})."
         else:
             return studio.not_found(request)
         return back()
 
     def connect(now: Now, address: str) -> None:
-        before = now.library.home.settings().get("opencode")
         try:
-            kept = opencode_config.connect(address)
-        except opencode_config.ByHand as error:
-            said["by-hand"] = {"path": words.shown(words.short_path(error.path)), "lines": error.lines}
+            opencode_config.connect(address, now.library.home)
         except OSError as error:
-            said["trouble"] = f"OpenCode's config could not be written ({error.strerror or error})."
-        else:
-            if kept is not None:
-                if isinstance(before, dict) and (before.get("path"), before.get("address")) == (kept["path"], kept["before"]):
-                    kept = {**kept, "before": before.get("before"), "made": before.get("made")}  # an address this studio had before is none to go back to
-                now.library.home.set("opencode", kept)
+            said["trouble"] = f"OpenCode's plugin folder could not be written ({words.short_path(error.strerror or error)})."

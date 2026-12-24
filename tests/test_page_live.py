@@ -47,6 +47,10 @@ def opencode(tmp_path):
     return tmp_path / "person" / ".config" / "opencode" / "opencode.json"
 
 
+def plugin(tmp_path):
+    return tmp_path / "person" / ".config" / "opencode" / "plugins" / "oiv"
+
+
 # setting it up -----------------------------------------------------------------------------
 def test_the_page_starts_with_the_choices_and_asks_nobody(client, setting):  # noqa: F811
     _, rule, behind = setting
@@ -270,21 +274,36 @@ def test_neither_the_key_nor_a_word_of_a_session_is_on_the_page(client, setting)
 # OpenCode ----------------------------------------------------------------------------------
 def test_opencode_is_connected_and_disconnected_by_a_press(client, tmp_path):
     said = words(page(client, LIVE))
-    assert "Connect OpenCode" in said and not opencode(tmp_path).exists() and "This writes one address into ~/.config/opencode/opencode.json." in said
+    assert "Connect OpenCode" in said and not plugin(tmp_path).exists()
+    assert "This puts a small plugin into ~/.config/opencode/plugins/oiv. Your own config is not touched, and disconnecting deletes that folder." in said
     assert send(client, "connect") == LIVE
-    assert json.loads(opencode(tmp_path).read_text())["providers"]["openrouter"]["settings"]["baseURL"] == "http://127.0.0.1:80/v1"
+    kept = json.loads((plugin(tmp_path) / "oiv.json").read_text())
+    assert kept["address"] == "http://127.0.0.1:80/v1" and re.fullmatch(r"[0-9a-f]{64}", kept["secret"])
+    assert kept["secret"] == client.app.state.studio.home.key("opencode-plugin"), "the studio keeps its side of the secret"
+    assert {one.name for one in plugin(tmp_path).iterdir()} == {"oiv.json", "server.js", "tui.js"} and not opencode(tmp_path).exists()
     said = words(page(client, LIVE))
-    assert "OpenCode is connected" in said and "cannot reach OpenRouter while this studio is off" in said
-    assert send(client, "disconnect") == LIVE and not opencode(tmp_path).exists()
+    assert "OpenCode is connected" in said and "While this studio is off, OpenCode says so and sends nothing" in said
+    assert kept["secret"] not in page(client, LIVE), "the secret is never shown"
+    assert send(client, "disconnect") == LIVE and not plugin(tmp_path).exists() and not opencode(tmp_path).exists()
+    assert client.app.state.studio.home.key("opencode-plugin") is None and "Connect OpenCode" in words(page(client, LIVE))
 
 
-def test_a_config_it_cannot_change_comes_with_the_lines_to_add(client, tmp_path):
+def test_a_config_with_comments_is_left_as_it_is_and_opencode_is_connected_all_the_same(client, tmp_path):
     opencode(tmp_path).parent.mkdir(parents=True)
     opencode(tmp_path).write_text('{ // mine\n "model": "a/b" }')
     send(client, "connect")
     text = page(client, LIVE)
-    assert "data-copy=" in text and "baseURL" in text and "left alone" in words(text)
-    assert opencode(tmp_path).read_text() == '{ // mine\n "model": "a/b" }'
+    assert "OpenCode is connected" in words(text) and "left alone" not in words(text) and "baseURL" not in text
+    assert opencode(tmp_path).read_text() == '{ // mine\n "model": "a/b" }' and (plugin(tmp_path) / "server.js").is_file()
+
+
+def test_a_plugin_folder_that_cannot_be_written_is_said_in_a_sentence(client, tmp_path):
+    plugin(tmp_path).parent.mkdir(parents=True)
+    plugin(tmp_path).write_text("something of the person's own")
+    send(client, "connect")
+    said = words(page(client, LIVE))
+    assert "OpenCode's plugin folder could not be written (~/.config/opencode/plugins/oiv is there already" in said and "Connect OpenCode" in said
+    assert plugin(tmp_path).read_text() == "something of the person's own"
 
 
 def test_an_address_of_another_studio_is_named(client, tmp_path):

@@ -25,6 +25,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/oiv"]
 
+# What the program needs and is no Python. oiv.shipped looks for these inside the package.
+[tool.hatch.build.targets.wheel.force-include]
+"integrations/opencode" = "oiv/integrations/opencode"
+"config.example.toml" = "oiv/config.example.toml"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

@@ -69,19 +69,16 @@
       <h2>OpenCode</h2>
       {% if connected.kind == "here" %}
       <p class="connected">{{ ui.icon("check", 18) }}<strong>OpenCode is connected</strong></p>
-      <p class="soft">Its calls to OpenRouter come through here with its own key. It cannot reach OpenRouter while this studio is off, so disconnect it before you stop for long.</p>
+      <p class="soft">Its calls to OpenRouter come through here with its own key. While this studio is off, OpenCode says so and sends nothing.</p>
       {{ press("disconnect", "Disconnect") }}
       {% else %}
-      {% if by_hand %}
-      <p>{{ by_hand.path }} holds comments, so it was left alone. Add this to it yourself.</p>
-      <div class="lines"><pre>{{ by_hand.lines }}</pre><button class="icon-button small" type="button" data-copy="{{ by_hand.lines }}" aria-label="Copy these lines" title="Copy these lines">{{ ui.icon("copy", 16) }}</button></div>
-      {% elif connected.kind == "elsewhere" %}
+      {% if connected.kind == "elsewhere" %}
       <p class="soft">It sends its calls to {{ connected.address }} now.</p>
       {% else %}
       <p class="soft">Its calls go straight to OpenRouter now. Connect it and they come through here first.</p>
       {% endif %}
       {{ press("connect", "Connect OpenCode", "bolt", "main") }}
-      <p class="small soft">This writes one address into {{ file }}. Disconnecting puts back what was there.</p>
+      <p class="small soft">This puts a small plugin into {{ plugin }}. Your own config is not touched, and disconnecting deletes that folder.</p>
       {% endif %}
       <details class="other"><summary>Another program</summary><p class="small soft">Any program that takes an OpenAI address works. Give it this one and your OpenRouter key.</p>{{ ui.copied(address, "Copy the address") }}</details>
     </aside>

@@ -11,12 +11,13 @@ from collections import Counter
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
-from oiv import opencode_config
+from oiv import opencode_config, shipped
 from oiv.config import ConfigError, default_path, load_config
-from oiv.home import Home, HomeError
+from oiv.home import Home, HomeError, write_private
 from oiv.store import CacheError
 
 HOST = "127.0.0.1"
+PROGRAMS = ("opencode",)  # what the studio can be put in front of
 # What a command says when it is stopped from the keyboard before it has anything to count.
 STOPPED = {"replay": "Stopped before any session was replayed.", "validate": "Stopped. No table was saved."}
 
@@ -34,10 +35,15 @@ def build_parser() -> argparse.ArgumentParser:
                        ("replay", "Replay every past session through the rules and print the results."),
                        ("validate", "Hold the mechanisms against stored scores from an earlier scoring run."),
                        ("fetch", "Fetch references from a reference service into folders on this machine."),
+                       ("connect", "Have OpenCode send its calls to OpenRouter through the studio, so that a host is paid only while it passes."),
                        ("disconnect", "Have OpenCode call OpenRouter directly again, as it did before the studio was put in between.")):
         # fetch takes no shortened flags, so that --token is never read as --token-file
         command = commands.add_parser(name, help=text, description=text, allow_abbrev=name != "fetch")
         command.add_argument("--config", type=Path, default=None, help="config file (default ~/.config/oiv/config.toml)")
+        if name in ("connect", "disconnect"):
+            command.add_argument("program", nargs="?", choices=PROGRAMS, default=PROGRAMS[0], help="the program, and opencode is the one there is")
+        if name == "connect":
+            command.add_argument("--port", type=_port, default=None, help="port the studio runs on (default from the config, 8740)")
         if name == "studio":
             command.add_argument("--port", type=_port, default=None, help="port on this machine (default from the config, 8740)")
             command.add_argument("--no-browser", action="store_true", help="do not open a browser window")
@@ -173,15 +179,33 @@ def _studio(args, path: Path) -> int:
     if taken:  # said before anything opens, since a browser would show whatever answers on that port
         print(f"Port {port} cannot be used ({taken}). Stop a studio that still runs there, or name another port with --port.", file=sys.stderr)
         return 1
+    opencode_config.refresh(f"http://{HOST}:{port}/v1", Home(config.data))
     app = create_app(path)
     if not args.no_browser:
         import threading
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{port}/")).start()
-    uvicorn.run(app, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)  # a call that goes on would keep it waiting
-    left = opencode_config.at_the_end(f"http://{HOST}:{port}/v1")
-    if left:
-        print(left)
+    print(f"The studio is at http://{HOST}:{port}. Stop it with Ctrl-C.", flush=True)
+    try:
+        uvicorn.run(app, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)  # a call that goes on would keep it waiting
+    finally:  # the server hands a stop from the keyboard back once it has closed, so every ending comes through here
+        left = opencode_config.at_the_end(f"http://{HOST}:{port}/v1")
+        if left:
+            print(left, flush=True)
+    return 0
+
+
+def _connect(args, path: Path) -> int:
+    config = load_config(path)
+    port = args.port or config.port
+    try:
+        opencode_config.connect(f"http://{HOST}:{port}/v1", Home(config.data))
+    except OSError as error:
+        print(f"OpenCode's plugin folder could not be written ({error.strerror or error}).", file=sys.stderr)
+        return 1
+    print(f"OpenCode is connected. Its calls to OpenRouter go through the studio at http://{HOST}:{port} from now on.")
+    if not _refused(port):
+        print("Nothing runs at that address yet. Start the studio with  oiv studio  or name the port it runs on with --port")
     return 0
 
 
@@ -282,15 +306,37 @@ def _fetch(args, path: Path) -> int:
     return 0
 
 
+def _first_config(path: Path) -> None:
+    """Writes the example config where there is none, so that a first start needs no file copied by hand."""
+    write_private(path, shipped.place("config.example.toml").read_text(encoding="utf-8"))
+    print(f"There was no config yet, so the example was written to {path}. It lists the sessions OpenCode saves on this machine.", flush=True)
+
+
+def _without_config(args, path: Path) -> str:
+    """Why a command cannot run while there is no config, or nothing when it can. The studio writes one at its first start,
+    and fetch, connect and disconnect run from what the program takes when nothing is set."""
+    if args.config:  # a config that was named has to be there, and is never made up
+        return f"No config file at {path}. Copy config.example.toml there and point it at your sessions."
+    if args.command in ("replay", "validate"):
+        return f"No config file at {path}. Start  oiv studio  once and it writes one there."
+    if args.command == "studio":
+        try:
+            _first_config(path)
+        except OSError as error:
+            return f"No config file at {path}, and none could be written there ({error.strerror or error})."
+    return ""
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     path = Path(args.config or default_path())
-    # fetch can run before a config exists, from its flags alone. A config that was named still has to be there.
-    if not path.exists() and (args.command != "fetch" or args.config):
-        print(f"No config file at {path}. Copy config.example.toml there and point it at your sessions.", file=sys.stderr)
+    missing = "" if path.exists() else _without_config(args, path)
+    if missing:
+        print(missing, file=sys.stderr)
         return 2
     try:
-        return {"studio": _studio, "replay": _replay, "validate": _validate, "fetch": _fetch, "disconnect": _disconnect}[args.command](args, path)
+        return {"studio": _studio, "replay": _replay, "validate": _validate, "fetch": _fetch, "connect": _connect,
+                "disconnect": _disconnect}[args.command](args, path)
     except ConfigError as error:
         print(f"In {path}, {error}.", file=sys.stderr)
         return 2

@@ -44,18 +44,13 @@ Clone this repository and run these from its folder.
 
 ```sh
 uv sync
-mkdir -p ~/.config/oiv
-cp config.example.toml ~/.config/oiv/config.toml
-```
-
-As it stands, the config lists the conversations OpenCode saves on this machine. Its comments
-show how to add folders of other sessions and references you already have.
-
-```sh
 uv run oiv studio
 ```
 
-`studio` serves local pages on port 8740 and opens them in a browser.
+`studio` serves local pages on port 8740 and opens them in a browser. Its first start writes
+the example config to `~/.config/oiv/config.toml`. As it stands, that config lists the
+conversations OpenCode saves on this machine. Its comments show how to add folders of other
+sessions and references you already have.
 
 1. Sessions holds one card for each past session, newest first, and a press on a card opens
    it.
@@ -131,11 +126,13 @@ Live calls stands between a program on your machine and OpenRouter.
 1. Choose the model, the one host that may answer, the mechanisms, how many calls may pass
    until the host is verified again, and what verifying may cost in an hour. One of the
    mechanisms has to read the answers themselves, since a note decides nothing.
-2. Press Connect OpenCode, which writes one address into OpenCode's config file. Disconnect
-   puts back what was there.
-3. Use OpenCode as before, and the first call waits while the host is asked and judged. When
-   the host passes, the call goes out and the host is paid. When it does not, OpenCode shows
-   why and the call is never sent.
+2. Press Connect OpenCode, or run `uv run oiv connect opencode`. Either one puts a small
+   plugin into a folder of its own in OpenCode's config folder. Your own config stays as it
+   is, and OpenCode needs no restart.
+3. Use OpenCode as before, and the first call waits while the host is asked and judged.
+   OpenCode shows a notice while that goes on and another one with the result. When the host
+   passes, the call goes out and the host is paid. When it does not, OpenCode shows why and
+   the call is never sent.
 
 A hold stops the next call and nothing more. A call that is refused is never sent, so nothing
 is paid for it. The calls that went out before a verification failed were paid. Unless you
@@ -154,12 +151,13 @@ counts as the most it can have cost, so the count is never less than what was pa
 Every call leaves a receipt with its host, its tokens, the cost the router reported and the
 report that allowed it. Calls for other models pass through as they are.
 
-While OpenCode is connected it reaches OpenRouter through the studio only, so it cannot use
-those models while the studio is off. This command puts OpenCode back when the studio is not
-running.
+While OpenCode is connected it reaches OpenRouter through the studio only. While the studio is
+off, a call ends at once with a sentence that says so, and nothing is sent. The plugin lets a
+call go only to a studio that proved itself, so another program on the studio's port gets no
+call and no key. This command takes the plugin out again, with the studio running or not.
 
 ```sh
-uv run oiv disconnect
+uv run oiv disconnect opencode
 ```
 
 [spec/live.md](spec/live.md) says what is sent, held back and kept.
@@ -219,7 +217,9 @@ report keeps.
 | `uv run oiv studio` | serves the studio and opens it in a browser |
 | `uv run oiv studio --port 8741` | serves on another port than the config's |
 | `uv run oiv studio --no-browser` | serves without opening a browser window |
-| `uv run oiv disconnect` | has OpenCode call OpenRouter directly again |
+| `uv run oiv connect opencode` | has OpenCode send its calls to OpenRouter through the studio |
+| `uv run oiv connect opencode --port 8741` | connects it to a studio that runs on another port than the config's |
+| `uv run oiv disconnect opencode` | has OpenCode call OpenRouter directly again |
 | `uv run oiv fetch` | downloads references from the service the config names |
 | `uv run oiv fetch --only model-name.maker-api` | downloads the references with the ids you name |
 | `uv run oiv fetch --into /path/to/references` | writes the folders there, where the default is `references` in the cache folder |
@@ -230,11 +230,15 @@ report keeps.
 | `uv run oiv validate --all` | lists every session, where the default lists only those that differ |
 
 Every command reads `~/.config/oiv/config.toml`, or the file the `OIV_CONFIG` variable
-names, or the file you pass. A config with a section or a setting the program does not
-know, or with a value of the wrong kind, is refused with a sentence that names it.
+names, or the file you pass. When there is none at the usual place, `studio` writes the
+example there, and `connect`, `disconnect` and `fetch` go on with what the program takes when
+nothing is set. A file you pass has to be there. A config with a section or a setting the
+program does not know, or with a value of the wrong kind, is refused with a sentence that
+names it.
 
 ```sh
 uv run oiv studio --config /path/to/config.toml
+uv run oiv connect --config /path/to/config.toml
 uv run oiv disconnect --config /path/to/config.toml
 uv run oiv fetch --config /path/to/config.toml
 uv run oiv replay --config /path/to/config.toml
@@ -334,6 +338,10 @@ in these cases and no others.
   A secret under a longer name such as `service_token`, or after such a name in a header
   line of plain text, is masked only when the value has one of those shapes. An answer's
   token probabilities are left out when its tokens spell out masked text.
+- Connecting OpenCode writes one folder, `plugins/oiv` in OpenCode's config folder. It holds
+  the plugin, the studio's address and a secret that the plugin and the studio know each other
+  by. The studio keeps its copy of the secret with its keys. Both copies can be read by their
+  owner alone, the secret is never sent or shown, and disconnecting removes both.
 - A key you save goes into a file only you can read, and pages show its last four characters.
   The key OpenCode sends with a call is used for that call and for the verification that the
   call starts or makes due, and it is kept nowhere. A verification you start on the page uses
@@ -350,7 +358,7 @@ A command that cannot go on says why in one line and ends with a status other th
 |---|---|
 | `0` | the command did its work |
 | `1` | `validate` found a difference or no stored scores, a fetch failed, a folder could not be used, the studio's port was taken, or a worker process stopped |
-| `2` | there is no config, a flag was wrong or a needed setting was missing, or the config, the rules file, a file a source names or a reference could not be read |
+| `2` | a config that was named or needed is not there, a flag was wrong or a needed setting was missing, or the config, the rules file, a file a source names or a reference could not be read |
 | `130` | you pressed Ctrl-C |
 
 Replays that were done before a stop are kept, and the next run carries on from there. A

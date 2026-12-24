@@ -114,25 +114,47 @@ A receipt holds no prompt and no answer.
 
 ## OpenCode
 
-Connect OpenCode writes one setting into `opencode.json` in OpenCode's config folder, the
-address its OpenRouter calls go to.
+Connect OpenCode puts a small plugin into `plugins/oiv` in OpenCode's config folder, and so
+does `oiv connect opencode`. The folder holds the two parts of the plugin, `server.js` and
+`tui.js`, and the file `oiv.json` with the studio's address and a secret.
 
 ```json
 {
-  "$schema": "https://opencode.ai/config.json",
-  "providers": {"openrouter": {"settings": {"baseURL": "http://127.0.0.1:8740/v1"}}}
+  "address": "http://127.0.0.1:8740/v1",
+  "secret": "made when you connect",
+  "note": "Written by Open Inference Verifier. Run oiv disconnect opencode to take this folder away."
 }
 ```
 
-OpenCode notices within a few seconds and keeps using its own key. A config file with comments
-is left alone, and the page shows the lines to add by hand. Disconnect brings back what stood
-there before, and so does `oiv disconnect` when the studio is not running.
+OpenCode loads the plugin within a few seconds and keeps using its own key. Your own config is
+not read and not changed. Disconnect deletes the folder, and so does `oiv disconnect opencode`
+when the studio is not running.
 
-While OpenCode is connected and the studio is off, its calls to OpenRouter fail and nothing is
-paid, which the studio says when it is stopped.
+The plugin gives each of OpenCode's calls to OpenRouter the studio's address. Before a call
+goes, it asks the studio at `/live/standing` how the guarded host stands. The answer is one
+sentence, which OpenCode shows as a notice when it is new. It holds no prompt, no answer and
+no key.
 
-Another program works in the same way when it lets you set the address of an API like
-OpenAI's. Give it the address on the page and your OpenRouter key.
+The plugin lets a call go only to a studio that proved itself. The secret is 32 random bytes
+that connecting puts on both sides, in files only their owner can read, and it is never sent.
+With each question the plugin sends a number it made up, and the studio answers with an
+HMAC-SHA256 over that number and its port under the secret. This guards against a program that
+takes the studio's port while the studio is off and waits for your calls and the key that
+comes with them. It does not cover the short time between that answer and the call, in which a
+program that takes the port gets that one call.
+
+While OpenCode is connected and the studio is off, the plugin answers each call in the
+studio's place with status 503, the header `x-should-retry: false` and these words. It does
+the same when what answers there cannot prove itself. Nothing is sent and nothing is paid, and
+the studio says so when it is stopped.
+
+```text
+Open Inference Verifier is not running at http://127.0.0.1:8740, so this call was not sent. Start it with oiv studio, or run oiv disconnect opencode to have OpenCode call OpenRouter directly again.
+```
+
+Another program can send its calls through the studio too when it lets you set the address of
+an API like OpenAI's. Give it the address on the page and your OpenRouter key. Such a program
+has no plugin, so it does not ask the studio to prove itself.
 
 ## Limits
 

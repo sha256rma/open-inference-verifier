@@ -18,9 +18,6 @@
 .program { display: grid; gap: 12px; justify-items: start; }
 .program > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .connected { display: flex; align-items: center; gap: 8px; }
-.lines { position: relative; width: 100%; }
-.lines pre { padding: 12px 40px 12px 14px; overflow-x: auto; border-radius: var(--round); background: var(--sunk); }
-.lines .icon-button { position: absolute; top: 6px; right: 6px; }
 .other { width: 100%; padding-top: 12px; border-top: 1px solid var(--line); }
 .other summary { color: var(--ink-2); font-size: 14px; font-weight: 600; cursor: pointer; }
 .other p { margin: 8px 0; }
