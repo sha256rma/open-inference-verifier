@@ -241,6 +241,21 @@ def test_a_folder_that_cannot_be_written_ends_connect_in_one_line(nobody, capsys
     assert printed.out == "" and printed.err.count("\n") == 1 and printed.err.startswith("OpenCode's plugin folder could not be written (")
 
 
+def test_a_folder_that_cannot_be_deleted_ends_disconnect_in_one_line_that_names_no_config(nobody, capsys):
+    assert cli.main(["connect", "opencode", "--port", str(free_port())]) == 0
+    capsys.readouterr()
+    plugins = plugin(nobody).parent
+    plugins.chmod(0o500)
+    try:
+        assert cli.main(["disconnect", "opencode"]) == 1
+    finally:
+        plugins.chmod(0o700)
+    printed = capsys.readouterr()
+    assert printed.out == "" and printed.err.count("\n") == 1 and printed.err.startswith("OpenCode could not be disconnected (")
+    assert sorted(one.name for one in plugin(nobody).iterdir()) == ["oiv.json", "server.js", "tui.js"], "no half of it was taken away"
+    assert cli.main(["disconnect", "opencode"]) == 0 and not plugin(nobody).exists(), "and the next try finds it whole"
+
+
 def test_opencode_is_put_back_from_the_command_line(person, capsys):
     assert cli.main(["disconnect", "opencode", "--config", str(person)]) == 0
     assert "directly again" in capsys.readouterr().out and opencode_config.state(HERE).kind == "straight"

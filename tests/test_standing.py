@@ -279,7 +279,6 @@ def test_a_studio_that_still_reads_its_files_proves_itself_all_the_same(tmp_path
 
 
 def test_a_press_of_the_button_makes_the_secret_on_both_sides_and_a_second_one_takes_it_away(studio, person):
-    opencode_config.in_studio(lambda: home_of(studio))
     assert studio.post("/live/connect", follow_redirects=False).status_code == 303
     kept = json.loads((person / "oiv.json").read_text())
     assert kept["address"] == HERE and kept["secret"] == home_of(studio).key("opencode-plugin")
@@ -287,10 +286,3 @@ def test_a_press_of_the_button_makes_the_secret_on_both_sides_and_a_second_one_t
     assert kept["secret"] not in studio.get("/live").text + json.dumps(home_of(studio).settings())
     assert studio.post("/live/disconnect", follow_redirects=False).status_code == 303
     assert not person.exists() and home_of(studio).key("opencode-plugin") is None
-
-
-def test_a_studio_tells_the_code_that_connects_opencode_where_its_data_folder_is(tmp_path, person, monkeypatch):
-    monkeypatch.setattr(opencode_config, "_studio", None)
-    client = start(build_audit_world(tmp_path / "world"))
-    opencode_config.connect(HERE)
-    assert home_of(client).key("opencode-plugin") == json.loads((person / "oiv.json").read_text())["secret"]

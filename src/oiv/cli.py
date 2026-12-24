@@ -214,7 +214,7 @@ def _disconnect(args, path: Path) -> int:
     try:
         connected = opencode_config.put_back(Home(config.data), f"http://{HOST}:{config.port}/v1")
     except OSError as error:
-        print(f"OpenCode's config could not be written ({error.strerror or error}).", file=sys.stderr)
+        print(f"OpenCode could not be disconnected ({error.strerror or error}).", file=sys.stderr)
         return 1
     print("OpenCode calls OpenRouter directly again." if connected else "OpenCode was not connected to the studio, so nothing was changed.")
     return 0

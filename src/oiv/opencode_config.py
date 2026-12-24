@@ -28,7 +28,6 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from oiv import shipped
 from oiv.home import Home
@@ -67,15 +66,6 @@ def source() -> Path:
 
 
 # the plugin -------------------------------------------------------------------------------
-_studio: Callable[[], Home] | None = None  # gives the data folder of the studio in this process
-
-
-def in_studio(home_of: Callable[[], Home]) -> None:
-    """A studio says where its data folder is, so that a press of its Connect button finds where to keep the secret."""
-    global _studio
-    _studio = home_of
-
-
 def _kept() -> dict:
     """What the file beside the plugin holds, or nothing when this program has no plugin there."""
     try:
@@ -121,12 +111,9 @@ def _put(path: Path, text: str) -> None:
         raise
 
 
-def connect(address: str, home: Home | None = None) -> None:
+def connect(address: str, home: Home) -> None:
     """Has OpenCode send its calls to `address`, by a plugin in its config folder, and gives the plugin and the studio one
     secret to know each other by. `home` is the studio's data folder. A second call changes nothing."""
-    home = home or (_studio() if _studio else None)
-    if home is None:
-        raise OSError(errno.ENOENT, "the studio's data folder is not known, so its side of the secret has no place")
     target = plugin()
     if target.exists() and not (target / KEPT).is_file():
         raise OSError(errno.EEXIST, f"{target} is there already and was not made by this program")
@@ -157,6 +144,8 @@ def _take_out() -> bool:
     target = plugin()
     if not (target / KEPT).is_file():
         return False
+    if not os.access(target.parent, os.W_OK):  # said before a file is deleted, so that no half of the plugin is left behind
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(target))
     shutil.rmtree(target)
     try:
         target.parent.rmdir()

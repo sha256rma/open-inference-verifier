@@ -84,8 +84,6 @@ def _seen(library: Library, report_id: str) -> str:
 
 
 def add(app: FastAPI, studio: Studio) -> None:
-    opencode_config.in_studio(lambda: studio.home)  # a press of Connect OpenCode keeps this studio's side of the secret there
-
     def home() -> Home | None:
         """The data folder, which is known from the config while the studio still reads its files."""
         if studio.library is not None:

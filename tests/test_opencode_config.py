@@ -261,16 +261,6 @@ def test_the_secret_is_in_nothing_a_person_or_a_log_gets_to_see(folder, home, ca
     assert secret_of(folder) == secret, "the plugin keeps the old one, which no studio answers to, so no call goes out"
 
 
-def test_a_press_in_the_studio_finds_the_data_folder_of_that_studio(folder, home, monkeypatch):
-    monkeypatch.setattr(config, "_studio", None)
-    with pytest.raises(OSError):
-        connect(HERE)
-    assert not folder.exists(), "without a data folder there is nowhere to keep the studio's side of the secret"
-    config.in_studio(lambda: home)
-    connect(HERE)
-    assert home.key("opencode-plugin") == secret_of(folder)
-
-
 # what an older version wrote into the config -----------------------------------------------
 def older(folder, home, before=None, made=True, more=None, place=("providers", "openrouter", "settings")):
     """OpenCode as an older version of this program connected it, with the address in its config and what stood there kept by the studio."""
