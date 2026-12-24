@@ -760,6 +760,19 @@ def test_the_live_spec_says_how_the_plugin_knows_the_studio_as_the_code_has_it(t
     assert said.split("${")[0].strip() in section, "the sentence OpenCode shows while the studio is off"
 
 
+def test_a_notice_in_opencode_is_promised_for_its_terminal_interface_alone():
+    """Only the terminal part of the plugin can show a notice. The window of OpenCode's app shows the sentence of a call that was not sent."""
+    plugin = (ROOT / "integrations" / "opencode" / "tui.js").read_text(encoding="utf-8")
+    assert "context.ui.toast.show" in plugin and "toast" not in (ROOT / "integrations" / "opencode" / "server.js").read_text(encoding="utf-8")
+    for page in ("README.md", "spec/live.md"):
+        for sentence in re.split(r"(?<=[.?])\s+", " ".join(doc(page).split())):
+            if re.search(r"\bnotices?\b", sentence) and "OpenCode" in sentence:
+                assert "terminal interface" in sentence, (page, sentence)
+    own = doc("integrations/opencode/README.md")
+    assert "notice" not in part(own, "What you see in OpenCode") and "/oiv" not in part(own, "What you see in OpenCode")
+    assert "notice" in part(own, "What its terminal interface adds") and "`/oiv`" in part(own, "What its terminal interface adds")
+
+
 def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_config_may_set():
     from oiv import pipeline
     section = " ".join(part(doc("spec/reference.md"), "A reference in the config").split())

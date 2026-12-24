@@ -129,10 +129,10 @@ Live calls stands between a program on your machine and OpenRouter.
 2. Press Connect OpenCode, or run `uv run oiv connect opencode`. Either one puts a small
    plugin into a folder of its own in OpenCode's config folder. Your own config stays as it
    is, and OpenCode needs no restart.
-3. Use OpenCode as before, and the first call waits while the host is asked and judged.
-   OpenCode shows a notice while that goes on and another one with the result. When the host
-   passes, the call goes out and the host is paid. When it does not, OpenCode shows why and
-   the call is never sent.
+3. Use OpenCode as before, and the first call waits while the host is asked and judged. When
+   the host passes, the call goes out and the host is paid. When it does not, OpenCode shows
+   why and the call is never sent. The terminal interface of OpenCode also shows a notice
+   while the host is asked and another one with the result.
 
 A hold stops the next call and nothing more. A call that is refused is never sent, so nothing
 is paid for it. The calls that went out before a verification failed were paid. Unless you
@@ -163,7 +163,7 @@ uv run oiv disconnect opencode
 [spec/live.md](spec/live.md) says what is sent, held back and kept.
 
 <p align="center">
-  <img src="docs/figures/studio-live.png" width="100%" alt="The page of live calls. One card names the guarded host with its result, four figures count what was paid and held back, and a table holds a receipt for each call.">
+  <img src="docs/figures/studio-live.png" width="100%" alt="The page of live calls. One card names the guarded host with its result and what happens to its calls, and a second one says that OpenCode is connected. Four figures count what was paid and held back, and a table holds a receipt for each call.">
 </p>
 
 ## What a result means
@@ -232,9 +232,9 @@ report keeps.
 Every command reads `~/.config/oiv/config.toml`, or the file the `OIV_CONFIG` variable
 names, or the file you pass. When there is none at the usual place, `studio` writes the
 example there, and `connect`, `disconnect` and `fetch` go on with what the program takes when
-nothing is set. A file you pass has to be there. A config with a section or a setting the
-program does not know, or with a value of the wrong kind, is refused with a sentence that
-names it.
+nothing is set. A file you pass has to be there, and none is written in its place. A config
+with a section or a setting the program does not know, or with a value of the wrong kind, is
+refused with a sentence that names it.
 
 ```sh
 uv run oiv studio --config /path/to/config.toml

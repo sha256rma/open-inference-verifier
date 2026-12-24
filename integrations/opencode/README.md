@@ -22,15 +22,16 @@ makes.
 
 ## What you see in OpenCode
 
-- While the first call waits, a notice says that the host is being asked. The next one says
-  how it went.
 - A call that is held back ends with a sentence that says why and gives the address of the
   Live calls page. There you can open the report, choose another host or let the host through.
-- `/oiv` shows how the guarded host stands now.
 - While the studio is off, a call ends at once with a sentence that says so, and nothing is
   sent.
 
-The notices and `/oiv` belong to OpenCode's terminal interface.
+## What its terminal interface adds
+
+- While the first call waits, a notice says that the host is being asked. The next one says
+  how it went.
+- `/oiv` shows how the guarded host stands now.
 
 ## The two parts
 

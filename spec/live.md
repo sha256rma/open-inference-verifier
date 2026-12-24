@@ -132,8 +132,8 @@ when the studio is not running.
 
 The plugin gives each of OpenCode's calls to OpenRouter the studio's address. Before a call
 goes, it asks the studio at `/live/standing` how the guarded host stands. The answer is one
-sentence, which OpenCode shows as a notice when it is new. It holds no prompt, no answer and
-no key.
+sentence, which the terminal interface of OpenCode shows as a notice when it is new. It holds
+no prompt, no answer and no key.
 
 The plugin lets a call go only to a studio that proved itself. The secret is 32 random bytes
 that connecting puts on both sides, in files only their owner can read, and it is never sent.
