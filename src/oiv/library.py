@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from oiv.config import Config, ConfigError, ReferenceConfig, Source
+from oiv.evidence import LINES
 from oiv.home import Home
 from oiv.pipeline import ReferenceInfo, _info, _model, load_reference
 from oiv.redact import redact
@@ -33,15 +34,21 @@ from oiv.verify import METHODS, NO_QUESTION, REFERENCE_LACKS, Judge
 SERVICE, OWN = "service", "own"
 PROOF = "proof"  # the method of a mechanism that verifies a proof, and the kind of whoever made its verifier
 KEPT_JUDGES = 3
-# For each method, its name, what it compares and what a host has to send for it.
+# For each method, its name, what it does and what a host has to send for it. The text audit reads the answers themselves and
+# is what decides. The other two are notes on what a host reports about itself, and a host can report any number it likes.
 STANDARD = {
-    "token-count": ("Token count", "Compares how many tokens the host counted in each question with the real model's count.",
+    "token-count": ("Token count", "Compares the token count the host reports for each question with the real model's. It is a note and decides nothing.",
                     "Token counts, which every host reports"),
-    "first-token": ("First-token probabilities", "Compares how likely the host's model found each first word with the real model's numbers.",
-                    "Token probabilities, which some hosts report"),
-    "text-audit": ("Text audit", "Compares the host's answers with the real model's answers to the same questions.",
-                   "At least two answers to the same question"),
+    "first-token": ("First-token probabilities",
+                    "Compares the token probabilities the host reports for the first word of each answer with the real model's. "
+                    "It is a note and decides nothing.", "Token probabilities, which some hosts report"),
+    "text-audit": ("Text audit", "Places each answer of the host among the real model's answers to the same question. It is what decides.",
+                   "Answers to many of the questions the real model was asked"),
 }
+
+
+class NotALine(ValueError):
+    """A line the scale does not have. The message is a sentence for a reader."""
 
 
 @dataclass(frozen=True)
@@ -260,8 +267,13 @@ class Library:
         self.home.set("off", sorted(off - {mechanism_id} if on else off | {mechanism_id}) or None)
 
     def set_mark(self, mechanism_id: str, method: str, mark: float | None) -> None:
-        """Keeps another mark for a mechanism. None brings the usual one back."""
+        """Keeps another mark for a mechanism. None brings the usual one back.
+
+        The mark of the text audit is its line, in points to either side. One the scale does not have is refused.
+        """
         self._known(mechanism_id)
+        if method == "text-audit" and mark is not None and not _a_line(mark):
+            raise NotALine(f"The line can be set between {LINES[0]:g} and {LINES[1]:g} points.")
         marks = dict(self._chosen()["marks"])
         mine = {**marks.get(mechanism_id, {}), method: mark}
         marks[mechanism_id] = {name: value for name, value in mine.items() if value is not None}
@@ -332,6 +344,11 @@ class Library:
         if can_ask and self.questions_of(reference):
             return Choice(mechanism, reference, "ask")
         return cannot(NO_QUESTION if session.ok else "This session holds no answers.")
+
+
+def _a_line(mark) -> bool:
+    """True for a number from the nearest line of the scale to the farthest."""
+    return isinstance(mark, (int, float)) and not isinstance(mark, bool) and LINES[0] <= mark <= LINES[1]
 
 
 def proof_id(source: str) -> str:

@@ -8,21 +8,28 @@ from conftest import build_audit_world, line, press, write_jsonl
 from helpers import QUESTIONS, Maker
 from made_up_host import KEY, Model, shown_of
 from oiv import asking, building, hosts, wire
-from studio_kit import page, session_id, start, words
+from oiv.mechanisms.samples import POOL
+from studio_kit import page, part, session_id, start, words
 from test_hosts import entry
 from test_page_opencode import listed
 
 NEW = "/mechanisms/new"
 MODEL = "vendor/model-x"
+ALL = ["token-count", "first-token", "text-audit"]
 
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     root = build_audit_world(tmp_path / "world")
     monkeypatch.setattr(hosts, "get_json", lambda *a, **k: pytest.fail("the list was read without being asked for"))
-    monkeypatch.setattr(building, "SIZES", {"small": building.Size(6, 4, (10, 5), (10, 5), 2), "usual": building.Size(9, 6, (10, 5), (10, 5), 2),
-                                             "large": building.Size(12, 8, (12, 6), (12, 6), 2)})
+    monkeypatch.setattr(building, "SIZES", {"small": building.Size(6, 4, 10), "usual": building.Size(9, 6, 10), "large": building.Size(12, 8, 12)})
     return start(root)
+
+
+@pytest.fixture
+def wide(tmp_path):
+    """The same audit over many more questions, so that a reading can reach a line."""
+    return start(build_audit_world(tmp_path / "wide", wide=True))
 
 
 @pytest.fixture
@@ -64,6 +71,8 @@ def test_the_first_step_says_what_can_be_compared_and_what_it_needs(world):
     text = page(world, NEW)
     said = words(text)
     assert "Add a mechanism" in said and "Step 1 of 4" in said and "Needs token probabilities, which some hosts report." in said
+    assert said.count("It is a note and decides nothing.") == 2 and said.count("It is what decides.") == 1 and "two answers" not in said
+    assert "The text audit reads a host's answers. The other two compare what a host reports about itself." in said
     assert '<option value="model-x">' in text and 'name="name"' in text and len(re.findall(r'name="method"', text)) == 3
     assert 'aria-current="step"' in text
 
@@ -111,7 +120,7 @@ def test_what_was_chosen_is_kept_and_shown(world):
     first(world)
     text = page(world, f"{NEW}?step=2")
     box = words(text[text.index("Current choices"):text.index("guide-main")])
-    assert "My model X" in box and "model-x" in box and "Token count" in box and "Text audit" in box and "First-token" not in box
+    assert "My model X" in box and "model-x" in box and "Methods Token count, Text audit" in box and "First-token" not in box
     again = page(world, f"{NEW}?step=1")
     assert 'value="My model X"' in again and len(re.findall(r'name="method"[^>]* checked', again)) == 2
 
@@ -150,10 +159,19 @@ def test_the_third_step_shows_the_cost_of_each_size(world, monkeypatch):
     first(world)
     second(world, monkeypatch)
     said = words(page(world, f"{NEW}?step=3"))
-    assert "New questions" in said and "10 questions" in said and "20 questions" in said and said.count("At most $0.0") == 3
+    assert "New questions" in said and "10 questions, 100 answers" in said and "20 questions, 240 answers" in said and said.count("At most $0.0") == 3
     assert send(world, step="3", questions="fresh", size="small", go="next") == f"{NEW}?step=4"
     said = words(page(world, f"{NEW}?step=4"))
-    assert "Asks Alpha 10 questions many times over and keeps 200 answers." in said and "It costs at most $0.0" in said and "Nothing from your sessions is sent." in said
+    assert "Asks Alpha 10 questions many times over and keeps 100 answers." in said and "It costs at most $0.0" in said and "Nothing from your sessions is sent." in said
+
+
+def test_the_first_token_note_adds_the_honest_answers_it_needs_to_what_is_asked(world, monkeypatch):
+    library(world).home.save_key("openrouter", KEY)
+    first(world, method=ALL)
+    second(world, monkeypatch)
+    assert f"10 questions, {10 * (10 + POOL)} answers" in words(page(world, f"{NEW}?step=3"))
+    send(world, step="3", questions="fresh", size="small", go="next")
+    assert f"Asks Alpha 10 questions many times over and keeps {10 * (10 + POOL)} answers." in words(page(world, f"{NEW}?step=4"))
 
 
 # building -------------------------------------------------------------------------------
@@ -170,7 +188,8 @@ def test_a_mechanism_is_built_and_a_past_session_is_verified_with_it(world, monk
         text = page(world, where)
         assert host.requests and all(a.body["provider"] == {"only": ["alpha/us"], "allow_fallbacks": False} for a in host.requests)
     said = words(text)
-    assert "My model X is ready" in said and "100 answers to 10 questions" in said and "Verify a session with it" in said
+    assert "My model X is ready" in said and "It rests on 100 answers to 10 questions from Alpha, and uses token count and text audit." in said
+    assert "Verify a session with it" in said
     (made,) = [m for m in library(world).mechanisms() if m.reference]
     assert made.name == "My model X" and library(world).info(made.reference).label == "Alpha"
     assert "My model X" in words(page(world, "/mechanisms"))
@@ -200,26 +219,29 @@ def test_the_questions_of_a_session_with_two_answers_to_each_can_still_be_asked(
     assert f'value="{session_id(world, "audit1", "fp8_twice")}"' in page(world, f"{NEW}?step=3")
 
 
-def test_a_session_that_is_trusted_costs_nothing(world):
-    first(world, name="From a run", method=["token-count", "text-audit", "first-token"])
-    trusted = session_id(world, "self1", "wl_node_maker")
-    assert send(world, step="2", **{"from": "session"}, go="") == f"{NEW}?step=2"
-    text = page(world, f"{NEW}?step=2")
+def test_a_session_that_is_trusted_costs_nothing(wide):
+    first(wide, name="From a run", method=ALL)
+    trusted = session_id(wide, "ref", "wl_node_maker")
+    assert send(wide, step="2", **{"from": "session"}, go="") == f"{NEW}?step=2"
+    text = page(wide, f"{NEW}?step=2")
     assert trusted in text and 'type="password"' not in text
-    assert send(world, step="2", **{"from": "session"}, session=trusted, go="next") == f"{NEW}?step=4", "its questions are there already"
-    assert "It costs nothing" in words(page(world, f"{NEW}?step=4"))
-    said = words(page(world, world.post(f"{NEW}/build", follow_redirects=False).headers["location"]))
+    assert send(wide, step="2", **{"from": "session"}, session=trusted, go="next") == f"{NEW}?step=4", "its questions are there already"
+    assert "It costs nothing" in words(page(wide, f"{NEW}?step=4"))
+    said = words(page(wide, wide.post(f"{NEW}/build", follow_redirects=False).headers["location"]))
     assert "From a run is ready" in said
-    (made,) = [m for m in library(world).mechanisms() if m.reference]
-    assert library(world).info(made.reference).label == "Maker API on 15 January 2027", "a result names it in the middle of a sentence"
-    other = session_id(world, "audit1", "fp8_other2")
-    where = press(world, other, made.id).headers["location"]
-    assert "Differs" in words(page(world, where)) or "Matches" in words(page(world, where))
+    (made,) = [m for m in library(wide).mechanisms() if m.reference]
+    info = library(wide).info(made.reference)
+    assert info.label == "Maker API on 15 January 2027", "a result names it in the middle of a sentence"
+    assert set(info.honest_each.values()) == {POOL} and set(info.held_each.values()) == {40 - POOL}, "the last few answers are kept apart for the note"
+    outcome = lambda route: words(part(page(wide, press(wide, session_id(wide, "audit1", route), made.id).headers["location"]), "Verification"))
+    assert outcome("fp8_other2").startswith("Verification Differs") and outcome("wl_node_same1").startswith("Verification Matches")
 
 
 def test_a_reference_that_exists_can_be_used_under_another_name(world):
     first(world, method="text-audit")
     known = library(world).references()[0].id
+    assert send(world, step="2", **{"from": "reference"}, go="") == f"{NEW}?step=2"
+    assert "Uses its answers under your own name, with a line of your own." in words(page(world, f"{NEW}?step=2"))
     assert send(world, step="2", **{"from": "reference"}, reference=known, go="next") == f"{NEW}?step=4"
     world.post(f"{NEW}/build", follow_redirects=False)
     (made,) = [m for m in library(world).mechanisms() if m.reference]
@@ -262,7 +284,8 @@ def test_the_questions_of_a_past_session_can_be_asked(world, monkeypatch):
     assert "The questions of a past session" in words(said)
     send(world, step="3", questions="session", asks=chosen, size="small", go="next")
     said = words(page(world, f"{NEW}?step=4"))
-    assert f"Asks Alpha {len(QUESTIONS)} questions many times over and keeps {20 * len(QUESTIONS)} answers." in said and "The questions of the past session are sent, and none of its answers." in said
+    assert f"Asks Alpha {len(QUESTIONS)} questions many times over and keeps {(10 + POOL) * len(QUESTIONS)} answers." in said
+    assert "The questions of the past session are sent, and none of its answers." in said
     monkeypatch.setattr(building, "from_host", lambda library, order, job: building.from_session(
         library, order.name, order.methods, client_session(world, chosen), order.label, job))
     text = page(world, world.post(f"{NEW}/build", follow_redirects=False).headers["location"])
