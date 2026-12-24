@@ -7,15 +7,16 @@ import time
 
 import pytest
 
-from made_up_host import KEY, Host, Model, refusal, shown_of
-from oiv import asking, building, gate, hosts, wire
+from made_up_host import KEY, Host, refusal, shown_of
+from oiv import ask, asking, gate, hosts, wire
 from oiv.gate import CALLS, Gate, Reading, Refused, Rule
-from oiv.questions import from_lists
-from oiv.studio.jobs import Job, Jobs
+from oiv.studio.jobs import Jobs
+from test_asking import Wide, wide_folder
 from test_hosts import entry
 from test_library import open_library, world  # noqa: F401  the made-up data folder
 
 MODEL = "vendor/model-x"
+REFERENCE = "my-model-x"
 HEADERS = {"authorization": f"Bearer {KEY}", "x-opencode-session-id": "ses_pie", "content-type": "application/json"}
 
 
@@ -38,7 +39,7 @@ def minute(at: float) -> str:
     return time.strftime("%H:%M", time.localtime(math.ceil(at / 60) * 60))
 
 
-class Router(Model):
+class Router(Wide):
     """The router with one host behind it. A call of a program is streamed, and a question of the verifier is not."""
 
     def answer(self, number, asked):
@@ -59,16 +60,12 @@ class Router(Model):
 
 @pytest.fixture(scope="session")
 def grown(tmp_path_factory):
-    """A data folder with a mechanism built from the answers of a made-up model. It is made once, since that takes hundreds of answers."""
+    """A data folder with a mechanism of its own over a reference of the wider made-up world. It is made once, since that takes a moment."""
     root = tmp_path_factory.mktemp("grown")
     (root / "config.toml").write_text(f'[studio]\ncache = "{root}/cache"\ndata = "{root}/data"\n')
     library, _ = open_library(root)
-    with Model() as trusted:
-        order = building.Order("My model X", MODEL, ("text-audit",), "Alpha's own service", "trusted-host", building.Size(12, 12, (10, 4), (12, 12)),
-                               building.ask.Host(trusted.url, MODEL, key=KEY), building.ask.Price(0, 0), from_lists(12, 12, seed=3))
-        made = building.from_host(library, order, Job("build", "one"))
-    library.set_mark(made.id, "text-audit", 6.0)  # far from chance, since these tests are about what follows from a result
-    return root / "data", made
+    wide_folder(library.home.place("references", REFERENCE), model=MODEL, label="Alpha's own service", kind="trusted-host")
+    return root / "data", library.add("My model X", ["text-audit"], REFERENCE)
 
 
 @pytest.fixture
@@ -79,7 +76,9 @@ def setting(world, grown, monkeypatch):
     shutil.copytree(data, library.home.path, dirs_exist_ok=True)
     library.home.write(hosts.path(library.home, MODEL), json.dumps({"model": MODEL, "read_at": 5.0, "document": {"data": {"endpoints": [
         entry("alpha/us", "Alpha", prompt=2e-6, completion=6e-6), entry("beta", "Beta", prompt=2e-6, completion=6e-6)]}}}))
-    monkeypatch.setattr(asking, "SIZE", asking.Size(texts=12, times=4))  # enough to tell these models apart, in few requests
+    monkeypatch.setattr(asking, "SIZE", asking.Size(answers=400))  # more than the usual plan holds, so that a host that runs the model never runs out of answers before the line
+    monkeypatch.setattr(asking, "STEP", 0.002)  # a host on this machine answers at once, so the answers are read as often
+    monkeypatch.setattr(ask, "WAITS", (0.01, 0.01, 0.01, 0.01))
     guard, opened = Gate(lambda: library, Jobs(threaded=True), clock=Clock()), []
 
     def behind(**host):
@@ -147,6 +146,32 @@ def test_a_host_that_runs_another_model_gets_no_call_and_no_money(setting):
         through(guard)
     assert not router.calls and behind.rounds() == 1, "it is not asked again for every call"
     assert [r["state"] for r in guard.receipts()] == ["held", "held"] and all(r["dollars"] == 0 for r in guard.receipts())
+
+
+def shown(guard, rule):
+    """What the page shows as the most one verification asks and costs."""
+    library = guard._library()
+    return asking.dearest(library, library.info(REFERENCE), guard.listing(rule), MODEL, ("text-audit",))
+
+
+def test_a_host_that_differs_is_asked_a_few_questions_and_costs_far_less_than_was_shown(setting):
+    guard, rule, behind = setting
+    router = behind(taste=2, wait=0.02)  # an answer takes a moment, as it does at a real host
+    guard.turn_on(rule)
+    with pytest.raises(Refused, match="Alpha did not pass"):
+        through(guard)
+    most = shown(guard, rule)
+    assert 0 < len(router.questions) < most.estimate.requests / 3 and 0 < cost(guard) < most.most / 3
+    report = guard._library().home.place("reports")
+    assert guard.standing.outcome == "differs" and any(report.iterdir())
+
+
+def test_a_good_host_is_asked_no_more_than_it_takes_either(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1, wait=0.005)
+    guard.turn_on(rule)
+    through(guard)
+    assert guard.standing.outcome == "match" and len(router.questions) < shown(guard, rule).estimate.requests
 
 
 def test_the_call_goes_to_the_one_host_that_was_verified(setting):
@@ -463,7 +488,7 @@ def test_no_verification_starts_once_the_hour_cost_what_the_rule_allows(setting)
     for _ in range(3):
         through(guard)
     assert settled(guard).since == 3 and behind.rounds() == 2, "the one that is due does not start"
-    with pytest.raises(Refused, match=rf"Alpha could not be verified again: this call was not sent and nothing was paid for it\. Verifying this host cost \$\d+\.\d\d in "
+    with pytest.raises(Refused, match=rf"Alpha could not be verified again: this call was not sent and nothing was paid for it\. Verifying this host cost up to \$\d+\.\d\d in "
                                       rf"the last hour, which reaches the \$\d+\.\d\d you allow, so it is not asked again before {minute(guard.clock.now + 3600)}\."):
         through(guard)
     assert len(router.calls) == 6 and guard.receipts()[0]["state"] == "held"
@@ -533,3 +558,114 @@ def test_the_gate_keeps_no_key_of_a_call(setting):
     guard.turn_on(rule)
     through(guard)
     assert not hasattr(guard, "key") and all(KEY not in repr(value) for value in vars(guard).values())
+
+
+# what a verification cost, however it ended ---------------------------------------------------
+def test_what_a_verification_spent_before_it_broke_counts_toward_the_hour(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = lambda number, asked: {"id": f"gen-{number}"}  # the host answers each question, and its answers hold nothing
+    guard.turn_on(gate.replace(rule, cap=1e-9))
+    with pytest.raises(Refused, match="Alpha could not be verified"):
+        through(guard)
+    assert router.questions and 0 < cost(guard) <= shown(guard, rule).most, "the asking ended without one answer, and its calls may have been billed"
+    guard.clock.now += 3599
+    assert "so it is not asked again before" in guard.not_before(guard.rule, guard.standing, by_hand=True), "the next press inside the hour"
+    with pytest.raises(Refused, match="so it is not asked again before"):
+        through(guard)
+    assert behind.rounds() == 1
+    guard.clock.now += 1
+    assert guard.not_before(guard.rule, guard.standing, by_hand=True) == ""
+
+
+def test_what_a_verification_spent_before_its_reading_broke_counts_and_no_more_is_asked(setting, monkeypatch):
+    guard, rule, behind = setting
+    router = behind(taste=1, wait=0.01)
+
+    def breaks(library, reports, subject, choices, turns, job, ask=None, **more):
+        def so_far(got, **view):
+            raise RuntimeError("the reading broke")
+
+        return ask(choices[0].reference, ("text-audit",), so_far)
+
+    monkeypatch.setattr(gate, "verify", breaks)
+    guard.turn_on(gate.replace(rule, cap=1e-9))
+    with pytest.raises(Refused, match="Alpha could not be verified"):
+        through(guard)
+    asked = len(router.questions)
+    assert 0 < asked < shown(guard, rule).estimate.requests / 2 and cost(guard) == pytest.approx(router.billed) and router.billed > 0
+    assert "RuntimeError" in guard.standing.trouble and "so it is not asked again before" in guard.not_before(guard.rule, guard.standing, by_hand=True)
+    time.sleep(0.15)
+    assert len(router.questions) == asked, "nobody reads the answers any more, so no more are paid for"
+
+
+def test_a_verification_that_broke_and_left_no_figure_counts_as_the_most_it_could_cost(setting, monkeypatch):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+
+    def broken(*given, **more):
+        raise RuntimeError("a fault")
+
+    monkeypatch.setattr(ask, "run", broken)
+    guard.turn_on(gate.replace(rule, cap=1e-9))
+    with pytest.raises(Refused, match="Alpha could not be verified"):
+        through(guard)
+    most = shown(guard, rule).most
+    assert cost(guard) == pytest.approx(most) and most > 0 and "RuntimeError" in guard.standing.trouble and not router.calls
+    assert "so it is not asked again before" in guard.not_before(guard.rule, guard.standing, by_hand=True)
+
+
+def test_a_verification_that_sent_nothing_counts_nothing(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = no_credit
+    guard.turn_on(gate.replace(rule, cap=1e-9))
+    with pytest.raises(Refused, match="credit"):
+        through(guard)
+    assert router.questions and cost(guard) == 0 and "live-paid" not in guard.home.settings(), "a call that was refused was not billed"
+    hosts.path(guard.home, MODEL).unlink()
+    guard.clock.now += 60
+    asked = len(router.requests)
+    with pytest.raises(Refused, match="does not name this host any more"):
+        through(guard)
+    assert len(router.requests) == asked and cost(guard) == 0, "and one that never left this machine cost nothing either"
+    assert guard.not_before(guard.rule, guard.standing, by_hand=True) == ""
+
+
+# what can let a host through ------------------------------------------------------------------
+def test_a_rule_of_notes_alone_is_not_taken(setting):
+    guard, rule, behind = setting
+    behind(taste=1)
+    notes = guard._library().add("Counts alone", ["token-count", "first-token"], REFERENCE)
+    with pytest.raises(ValueError, match="Choose a mechanism that reads the answers"):
+        guard.turn_on(gate.replace(rule, mechanisms=(notes.id,)))
+    assert guard.rule is None
+    guard.turn_on(gate.replace(rule, mechanisms=(notes.id, *rule.mechanisms)))
+    through(guard)
+    assert guard.standing.outcome == "match", "beside a mechanism that reads the answers, notes are welcome"
+
+
+def test_a_host_that_nothing_can_be_told_about_is_held_as_one_that_could_not_be_verified(setting, monkeypatch):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    monkeypatch.setattr(asking, "SIZE", asking.Size(answers=2, questions=2))  # two answers can reach neither line
+    guard.turn_on(rule)
+    with pytest.raises(Refused, match="Alpha could not be verified: this call was not sent and nothing was paid for it"):
+        through(guard)
+    assert guard.standing.outcome == "unclear" and guard.standing.report and not guard.standing.trouble and len(router.questions) == 2
+    with pytest.raises(Refused, match="Alpha could not be verified"):
+        through(guard)
+    assert behind.rounds() == 1 and not router.calls, "it is not asked again with every call"
+    guard.allow()
+    through(guard)
+    assert len(router.calls) == 1
+
+
+def test_a_rule_of_notes_alone_that_was_kept_before_asks_nobody(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    notes = guard._library().add("Counts alone", ["token-count"], REFERENCE)
+    guard.home.set("live", gate.asdict(gate.replace(rule, mechanisms=(notes.id,))))
+    with pytest.raises(Refused, match="Alpha could not be verified: this call was not sent.*Choose a mechanism that reads the answers"):
+        through(guard)
+    assert not router.requests and cost(guard) == 0

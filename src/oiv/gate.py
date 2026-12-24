@@ -14,6 +14,12 @@ money goes from here to a host. The buyer pays the router, and the router pays t
 Verifying costs money, so it has two limits. A host that could not be verified is asked
 again only after a wait, which grows each time that happens in a row (`WAITS`). And no
 verification starts once those of the last hour cost what the rule allows (`Rule.cap`).
+Every run of questions counts toward that, however it ended. It counts as what the router
+reported plus the most that calls can have cost whose bill never came, and a run that left
+no figure counts as the most it was planned to cost.
+
+Only a mechanism that reads the answers themselves can let a host through. Token counts and
+first-token probabilities are notes beside it, so a rule made of notes alone is not taken.
 
 Calls for other models and every other request are passed on as they came. What the program
 sends goes to the router and nowhere else. A receipt says for each call what the router
@@ -36,7 +42,7 @@ from oiv.pipeline import _model
 from oiv.prices import ROUTER, Listing
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Session
-from oiv.verify import DIFFERS, MATCH, UNCLEAR
+from oiv.verify import DIFFERS, MATCH, SCALE, UNCLEAR
 from oiv.verifying import Subject, verify
 from oiv.wire import WireError, open_upstream
 
@@ -48,6 +54,7 @@ HOUR = 3600  # seconds over which the cost of verifying a host is added up
 CAPS = (0.25, 1.0, 5.0, 25.0)  # dollars that verifying a host may cost in an hour, to choose from
 CAP = 1.0
 SPENT = "live-paid"  # the setting that keeps what the verifications of the last hour cost
+NOTES = "Choose a mechanism that reads the answers themselves, since what a host reports about itself decides nothing."
 CALLS = "/chat/completions"
 LONGEST = 5_000_000  # bytes of an answer that is no stream, up to which its usage is read
 PAID, HELD, PASSED, FAILED, STOPPED = "paid", "held", "passed", "failed", "stopped"
@@ -186,7 +193,13 @@ class Gate:
         self.home.set("standing", asdict(standing) if standing else None)
 
     def turn_on(self, rule: Rule) -> None:
-        """Guards a host from now on. Another host, model or set of mechanisms starts without a verdict."""
+        """Guards a host from now on. Another host, model or set of mechanisms starts without a verdict.
+
+        A rule whose mechanisms are all notes could never let its host through, so it is not taken.
+        """
+        chosen = self.choices(rule.model, rule.mechanisms)
+        if chosen and not any(SCALE in choice.mechanism.methods for choice in chosen):
+            raise ValueError(NOTES)
         with self._lock:
             before = self.rule
             if before is None or (before.model, before.tag, before.mechanisms) != (rule.model, rule.tag, rule.mechanisms):
@@ -228,22 +241,25 @@ class Gate:
                       key=lambda one: one["at"]) if isinstance(kept, list) else []
 
     def paid(self, rule: Rule, dollars) -> None:
-        """Counts what one run of questions to a guarded host cost, as the router reported it."""
+        """Counts what one run of questions to a guarded host can have cost. `asking.asker` says how that is known."""
+        cost = _number(dollars) or 0.0
         with self._lock:
-            self.home.set(SPENT, [*self._spent(), {"at": self.clock(), "model": rule.model, "tag": rule.tag, "dollars": _number(dollars) or 0.0}])
+            if cost > 0:  # a run that no host was paid for leaves no line
+                self.home.set(SPENT, [*self._spent(), {"at": self.clock(), "model": rule.model, "tag": rule.tag, "dollars": cost}])
 
     def not_before(self, rule: Rule, standing: Standing, by_hand: bool = False) -> str:
         """One sentence that says from when the guarded host can be asked again, and nothing when it can be asked now.
 
         No verification starts once those of the last hour cost what the rule allows. The one that reaches that amount is
-        asked in full, so an hour can cost more than the rule says by what one verification costs. After a verification
-        that ended in trouble the next one waits, which somebody who starts one by hand does not have to.
+        asked in full, so an hour can cost more than the rule says by what one verification costs. What a run cost is
+        counted with care. A call whose bill never came counts as the most it can have cost, so the sentence says "up to".
+        After a verification that ended in trouble the next one waits, which somebody who starts one by hand does not have to.
         """
         now, mine = self.clock(), [one for one in self._spent() if (one.get("model"), one.get("tag")) == (rule.model, rule.tag)]
         cost = lambda some: sum(one["dollars"] for one in some)
         if mine and cost(mine) >= rule.cap:
             last = next((place for place in range(len(mine)) if cost(mine[place + 1:]) < rule.cap), len(mine) - 1)  # the oldest ones leave the hour first
-            return (f"Verifying this host cost ${cost(mine):,.2f} in the last hour, which reaches the ${rule.cap:,.2f} you allow, "
+            return (f"Verifying this host cost up to ${cost(mine):,.2f} in the last hour, which reaches the ${rule.cap:,.2f} you allow, "
                     f"so it is not asked again before {_minute(mine[last]['at'] + HOUR)}.")
         if standing.trouble and not by_hand and _number(standing.at) is not None:
             tries = standing.troubles if type(standing.troubles) is int else 1
@@ -267,17 +283,15 @@ class Gate:
                 if listing is None:
                     raise asking.Stopped("The router's list does not name this host any more. Choose another one.")
                 library, chosen = self._library(), self.choices(rule.model, rule.mechanisms)
-                if not any(choice.how == "ask" for choice in chosen):
-                    raise asking.Stopped(next((c.why for c in chosen if c.why), "None of the chosen mechanisms is there any more."))
+                decides = [choice for choice in chosen if SCALE in choice.mechanism.methods]
+                if chosen and not decides:
+                    raise asking.Stopped(NOTES)  # nobody is asked and nothing is paid for answers that could let no host through
+                if not any(choice.how == "ask" for choice in decides):
+                    raise asking.Stopped(next((c.why for c in decides if c.why), "None of the chosen mechanisms is there any more."))
                 subject = Subject(SESSION, listing.host, rule.model, "live", "live", time.time())
-                ask = asking.asker(library, key, listing, rule.model, {"live": True}, job, asking.surprising)
-
-                def counted(*given):
-                    answers, asked = ask(*given)
-                    self.paid(rule, asked.get("dollars"))  # each run counts, and a report keeps the last one alone
-                    return answers, asked
-
-                report = verify(library, Reports(library.home), subject, chosen, [], job, ask=counted)
+                # each run counts, however it ends, and a report keeps the last one alone
+                ask = asking.asker(library, key, listing, rule.model, {"live": True}, job, asking.surprising, paid=lambda dollars: self.paid(rule, dollars))
+                report = verify(library, Reports(library.home), subject, chosen, [], job, ask=ask)
                 outcome = Reports(library.home).load(report)["outcome"]
             except (asking.Stopped, WireError, ValueError) as error:
                 trouble = str(error)

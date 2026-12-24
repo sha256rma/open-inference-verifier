@@ -9,7 +9,7 @@ from made_up_host import KEY, shown_of
 from oiv import hosts
 from oiv.gate import CALLS
 from studio_kit import page, part, start, words
-from test_gate import HEADERS, MODEL, Clock, body, grown, minute, no_credit, setting, world  # noqa: F401  a gate, its rule and a router behind it
+from test_gate import HEADERS, MODEL, REFERENCE, Clock, body, grown, minute, no_credit, setting, world  # noqa: F401  a gate, its rule and a router behind it
 from test_hosts import entry
 from test_page_opencode import listed
 
@@ -83,6 +83,18 @@ def test_what_is_missing_is_said_and_nothing_is_turned_on(client, setting):  # n
     assert turn_on(client, rule, mechanism=[]) == LIVE and "Choose at least one mechanism" in words(page(client, LIVE))
     assert turn_on(client, rule, every="7") == LIVE and client.app.state.gate.rule.every == 10
     assert turn_on(client, rule, host="nobody") == f"{LIVE}?change=1" and client.app.state.gate.rule.tag == "alpha/us"
+
+
+def test_a_rule_of_notes_alone_is_not_turned_on_and_the_page_says_why(client, setting):  # noqa: F811
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    notes = guard._library().add("Counts alone", ["token-count", "first-token"], REFERENCE)
+    assert turn_on(client, rule, mechanism=[notes.id]) == LIVE
+    said = words(page(client, LIVE))
+    assert "Choose a mechanism that reads the answers themselves, since what a host reports about itself decides nothing." in said
+    assert client.app.state.gate.rule is None and "Turn on" in said and not router.requests
+    assert turn_on(client, rule, mechanism=[notes.id, *rule.mechanisms]) == LIVE
+    assert set(client.app.state.gate.rule.mechanisms) == {notes.id, *rule.mechanisms}, "beside a mechanism that reads the answers, notes are welcome"
 
 
 def test_a_mechanism_that_was_just_built_can_be_brought_along(client, setting):  # noqa: F811
@@ -199,7 +211,7 @@ def test_the_page_says_when_the_hour_cost_what_is_allowed(client, setting):  # n
     clock = gate.clock = Clock()
     turn_on(client, rule)
     gate.paid(gate.rule, 1.25)
-    sentence = f"Verifying this host cost $1.25 in the last hour, which reaches the $1.00 you allow, so it is not asked again before {minute(clock.now + 3600)}."
+    sentence = f"Verifying this host cost up to $1.25 in the last hour, which reaches the $1.00 you allow, so it is not asked again before {minute(clock.now + 3600)}."
     answer = call(client)
     assert answer.status_code == 422 and sentence in answer.json()["error"]["message"]
     assert sentence in words(page(client, LIVE)) and "Let it through" in words(page(client, LIVE))

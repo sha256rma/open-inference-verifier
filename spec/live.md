@@ -9,10 +9,14 @@ your machine while its host does not pass.
 
 You choose one model, one host, the mechanisms, how many calls may pass between two
 verifications (5, 10, 25 or 50), what verifying may cost in an hour and what happens when the
-host does not pass.
+host does not pass. One of the mechanisms has to read the answers themselves. Token counts and
+first-token probabilities are notes beside it, and a rule made of notes alone is not turned
+on, since it could let no host through.
 
 1. The first call waits. The host is asked questions of the reference, and its answers are
-   judged as in any other verification ([results.md](results.md)).
+   judged as in any other verification ([results.md](results.md)). The asking stops as soon
+   as the evidence is enough, so a verification can cost less than the price the page shows,
+   which is the most it can cost.
 2. When the result is Matches, the call goes out. So do the next ones, until as many as you
    chose were made. Then the host is verified again while calls go on.
 3. When the result is Differs or Can't tell, the next call is refused and never leaves your
@@ -49,11 +53,14 @@ it starts no verification. A verification that ends with a result starts the row
 through and turning the guard off and on work at once, and Verify now does not wait either.
 
 You also choose what the verifications of one host may cost in one hour, which is $0.25, $1,
-$5 or $25, and $1 unless you choose another amount. What counts is what the router reported
-for each run of questions that brought answers. Once the runs of the last hour cost that much,
-no verification starts until enough of them are older than an hour, and the page and the
-refusal say so in one sentence that names the time. The run that reaches the amount is asked
-in full, so an hour can cost more than you chose by what one verification costs.
+$5 or $25, and $1 unless you choose another amount. Every run of questions counts, however it
+ended. It counts as what the router reported, and a call whose bill never came counts as the
+most it can have cost. A run that broke and left no figure counts as the most it was planned
+to cost. So the count is never less than what was paid, and it can be more. Once the runs of
+the last hour cost that much, no verification starts until enough of them are older than an
+hour, and the page and the refusal say so in one sentence that names the time. The run that
+reaches the amount is asked in full, so an hour can cost more than you chose by what one
+verification costs.
 
 While a verification is due and may not start, the calls to a guarded host are refused unless
 you chose Only tell me, since nothing says any more that the host still passes.

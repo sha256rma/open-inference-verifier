@@ -203,9 +203,13 @@ def add(app: FastAPI, studio: Studio) -> None:
         elif not setup.mechanisms:
             said["trouble"] = "Choose at least one mechanism that can run."
         else:
-            gate.turn_on(Rule(setup.model, setup.listing.tag, tuple(setup.mechanisms), setup.every, setup.hold, setup.cap))
-            now.library.home.set("live-draft", None)
-            return back()
+            try:
+                gate.turn_on(Rule(setup.model, setup.listing.tag, tuple(setup.mechanisms), setup.every, setup.hold, setup.cap))
+            except ValueError as error:  # a rule that could let no host through
+                said["trouble"] = str(error)
+            else:
+                now.library.home.set("live-draft", None)
+                return back()
         return back(gate.rule is not None)
 
     @app.post(ADDRESS + "/{act}")
