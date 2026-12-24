@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
                        ("replay", "Replay every past session through the rules and print the results."),
                        ("validate", "Hold the mechanisms against stored scores from an earlier scoring run."),
                        ("fetch", "Fetch references from a reference service into folders on this machine."),
-                       ("connect", "Have OpenCode send its calls to OpenRouter through the studio, so that a host is paid only while it passes."),
+                       ("connect", "Have OpenCode send its calls to OpenRouter through the studio, which refuses a call to a host that did not pass."),
                        ("disconnect", "Have OpenCode call OpenRouter directly again, as it did before the studio was put in between.")):
         # fetch takes no shortened flags, so that --token is never read as --token-file
         command = commands.add_parser(name, help=text, description=text, allow_abbrev=name != "fetch")
