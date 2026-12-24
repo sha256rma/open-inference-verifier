@@ -117,10 +117,13 @@ def on_proof(report: dict, library: Library) -> Mechanism | None:
 
 
 def ended(report: dict, mechanism: Mechanism) -> str:
-    """How the unchanged original ended with a mechanism, or nothing when the report does not hold that. A report of an earlier
-    version holds no such word, and one whose proof was refused for its fingerprints says nothing about the answer."""
-    found = next(((part.get("detail") or {}).get("found") for part in report.get("mechanisms") or []
-                  if part.get("method") == PROOF and part.get("mechanism") == mechanism.id), None)
+    """How the unchanged original ended with a mechanism, or nothing when the report does not hold that. A report whose proof
+    was refused for its fingerprints says nothing about the answer. A report of an earlier version holds no such word, and
+    its result says only when the proof failed, since a proof differed then when it did not hold."""
+    part = next((part for part in report.get("mechanisms") or [] if part.get("method") == PROOF and part.get("mechanism") == mechanism.id), None) or {}
+    found = (part.get("detail") or {}).get("found")
+    if found is None and part.get("outcome") == "differs":
+        return proofs.FAILED
     return found if found in (proofs.HOLDS, proofs.CONSISTENT, proofs.FAILED, *DID_NOT_PASS) else ""
 
 
@@ -128,7 +131,8 @@ def cheat(library: Library, mechanism: Mechanism, session: Session, how: str, be
     """Has the verifier look at a copy in which one thing was changed, held to what the config trusts and allows.
 
     `before` is how the unchanged original ended, where a report holds that. Another answer that did not pass shows nothing
-    when the original did not pass either, so the original is verified here when no report says how it ended.
+    when the original did not pass either, so the original is verified here when no report says how it ended. A copy whose
+    proof fails shows nothing when the proof of the original failed as well, which every report says.
     """
     proven, program, terms = proofs.load(session), library.verifier(mechanism), library.terms(mechanism)
     forged = bytearray(proven.proof.read_bytes())
@@ -139,6 +143,8 @@ def cheat(library: Library, mechanism: Mechanism, session: Session, how: str, be
         raise proofs.NotVerified(f"The verifier refused the copy for its fingerprints before it looked at the change. {verdict.reason}".strip())
     if how == "answer" and verdict.found in DID_NOT_PASS and (before or proofs.verify(program, proven, **terms).found) in DID_NOT_PASS:
         raise proofs.NotVerified(f"The original did not pass either, so the result shows nothing about the change. {verdict.reason}".strip())
+    if verdict.found == proofs.FAILED and before == proofs.FAILED:
+        raise proofs.NotVerified(f"The proof of the original does not hold either, so the result shows nothing about the change. {verdict.reason}".strip())
     return verdict
 
 

@@ -16,7 +16,7 @@ from oiv.library import PROOF, Choice, Library
 from oiv.pipeline import ReferenceInfo
 from oiv.reports import Reports, make, part_of
 from oiv.sessions import proofs
-from oiv.verify import CANNOT, DIFFERS, MATCH, METHODS, SCALE, UNCLEAR, Judge, Part, Result, held, line_of, outcome_of
+from oiv.verify import CANNOT, DIFFERS, MATCH, METHODS, SCALE, UNCLEAR, Judge, Part, Result, came, held, line_of, outcome_of
 
 NAMES = {"token-count": "token count", "first-token": "first-token probabilities", "text-audit": "text audit"}
 
@@ -83,7 +83,7 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
         for choice in choices if choice.how == "cannot"}
     read, total, asked = 0, 0, None
     for reference, mine in work:
-        total += len(turns) if mine[0].how == "saved" else 0
+        total += came(turns) if mine[0].how == "saved" else 0
     job.tell("Loading the reference", stage="loading", found=dict(found), answers=0, total=total, outcome=None, report=None)
     for reference, mine in work:
         methods = [m for m in METHODS if any(m in choice.mechanism.methods for choice in mine)]

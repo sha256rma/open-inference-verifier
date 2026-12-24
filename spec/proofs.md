@@ -133,6 +133,8 @@ The Attack page reads a result by what was changed. A changed proof is caught on
 changed answer is caught when `verified` is `false`. It is caught as well when `found` is
 `not-passed` or `alarm`, unless the unchanged answer ended in one of these two. That case and
 `other` show nothing about the change, so the page then says that the attack could not run.
+It says the same when the proof of the unchanged answer did not hold either, since a verifier
+that turns the original down turns a changed copy down as well.
 
 ## FlashProve 2
 
