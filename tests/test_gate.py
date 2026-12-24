@@ -1,5 +1,6 @@
-"""The gate between a program and the router. A host is paid only after it passed."""
+"""The gate between a program and the router. A call to a host that did not pass is refused before it is sent."""
 import json
+import math
 import shutil
 import threading
 import time
@@ -20,6 +21,21 @@ HEADERS = {"authorization": f"Bearer {KEY}", "x-opencode-session-id": "ses_pie",
 
 def said(piece: dict) -> bytes:
     return b"data: " + json.dumps(piece).encode() + b"\n\n"
+
+
+class Clock:
+    """The time of day as a gate reads it. It stands still until a test moves it."""
+
+    def __init__(self):
+        self.now = 1_800_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def minute(at: float) -> str:
+    """A moment as a refusal names it, which is the first whole minute after it."""
+    return time.strftime("%H:%M", time.localtime(math.ceil(at / 60) * 60))
 
 
 class Router(Model):
@@ -64,7 +80,7 @@ def setting(world, grown, monkeypatch):
     library.home.write(hosts.path(library.home, MODEL), json.dumps({"model": MODEL, "read_at": 5.0, "document": {"data": {"endpoints": [
         entry("alpha/us", "Alpha", prompt=2e-6, completion=6e-6), entry("beta", "Beta", prompt=2e-6, completion=6e-6)]}}}))
     monkeypatch.setattr(asking, "SIZE", asking.Size(texts=12, times=4))  # enough to tell these models apart, in few requests
-    guard, opened = Gate(lambda: library, Jobs(threaded=True)), []
+    guard, opened = Gate(lambda: library, Jobs(threaded=True), clock=Clock()), []
 
     def behind(**host):
         router = Router(**{"price": (1e-6, 3e-6), **host})  # it bills less than its list says, so a run never ends for want of money
@@ -309,18 +325,6 @@ def test_a_call_that_is_no_json_is_passed_on(setting):
     assert isinstance(Host, type)
 
 
-def test_a_host_that_could_not_be_asked_is_asked_again_with_the_next_call(setting):
-    guard, rule, behind = setting
-    router = behind(taste=1)
-    router.bend = lambda number, asked: refusal(402, "Insufficient credits")
-    guard.turn_on(rule)
-    with pytest.raises(Refused):
-        through(guard)
-    router.bend = lambda number, asked: None  # the credits are there again
-    through(guard)
-    assert guard.standing.outcome == "match" and len(router.calls) == 1
-
-
 def test_a_program_that_hangs_up_after_the_last_line_had_a_whole_answer(setting):
     """OpenCode closes the line as soon as it reads the end, which is a moment before the router does."""
     guard, rule, behind = setting
@@ -331,3 +335,201 @@ def test_a_program_that_hangs_up_after_the_last_line_had_a_whole_answer(setting)
         reading.add(said({"id": "gen-1", "usage": {"cost": 0.5}}) + last)
         guard.ended(call, 200, reading, False, KEY)
         assert guard.receipts()[0]["state"] == state
+
+
+# what verifying may cost --------------------------------------------------------------------
+def no_credit(number, asked):
+    return refusal(402, "Insufficient credits")
+
+
+def cost(guard) -> float:
+    """What the verifications so far were counted as."""
+    return sum(one["dollars"] for one in guard.home.settings().get("live-paid", []))
+
+
+def test_a_host_that_could_not_be_asked_is_asked_again_after_a_wait_and_not_with_the_next_call(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = no_credit
+    guard.turn_on(rule)
+    with pytest.raises(Refused):
+        through(guard)
+    router.bend = lambda number, asked: None  # the credits are there again
+    asked = len(router.requests)
+    with pytest.raises(Refused, match=f"could not be verified: this call was not sent.*credit.*is asked again with the first call after {minute(guard.clock.now + 60)}"):
+        through(guard)
+    guard.clock.now += 59
+    with pytest.raises(Refused):
+        through(guard)
+    assert len(router.requests) == asked and behind.rounds() == 1, "a call that comes in between asks nobody"
+    assert [r["state"] for r in guard.receipts()] == ["held"] * 3 and not router.calls
+    guard.clock.now += 1
+    through(guard)
+    assert guard.standing.outcome == "match" and len(router.calls) == 1 and behind.rounds() == 2
+
+
+def test_the_wait_grows_each_time_a_host_cannot_be_verified_again(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = no_credit
+    guard.turn_on(rule)
+    for tries, wait in enumerate((60, 120, 240, 480, 480), 1):  # one, two, four and eight minutes, and no longer than that
+        with pytest.raises(Refused):
+            through(guard)
+        assert behind.rounds() == tries == guard.standing.troubles
+        guard.clock.now += wait - 1
+        with pytest.raises(Refused, match=f"after {minute(guard.clock.now + 1)}"):
+            through(guard)
+        assert behind.rounds() == tries
+        guard.clock.now += 1
+    router.bend = lambda number, asked: None
+    through(guard)
+    assert guard.standing.outcome == "match" and guard.standing.troubles == 0, "the next trouble starts with the short wait again"
+
+
+def test_letting_a_host_through_and_turning_the_guard_off_and_on_work_at_once(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = no_credit
+    guard.turn_on(rule)
+    with pytest.raises(Refused):
+        through(guard)
+    guard.allow()
+    through(guard)
+    assert len(router.calls) == 1 and behind.rounds() == 1
+    router.bend = lambda number, asked: None
+    guard.turn_off()
+    guard.turn_on(rule)
+    through(guard)
+    assert guard.standing.outcome == "match" and behind.rounds() == 2 and len(router.calls) == 2
+
+
+def test_a_host_that_was_let_through_is_held_again_when_its_verification_is_due_and_cannot_start(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = no_credit
+    guard.turn_on(rule)
+    guard.clock.now += 5
+    for _ in range(4):  # one in each place of the list of waits, so that this one lasts eight minutes
+        with pytest.raises(Refused):
+            through(guard)
+        guard.clock.now += 480
+    guard.clock.now -= 480
+    guard.allow()
+    for _ in range(3):
+        through(guard)
+    assert settled(guard).allowed and behind.rounds() == 4, "the verification that is due waits as well"
+    with pytest.raises(Refused, match="is asked again with the first call after"):
+        through(guard)
+    assert len(router.calls) == 3
+    guard.clock.now += 480
+    router.bend = lambda number, asked: None
+    through(guard)  # this call goes on while the host is asked, as any call does that makes a verification due
+    assert settled(guard).outcome == "match" and behind.rounds() == 5 and len(router.calls) == 4
+
+
+def test_only_watching_does_not_ask_a_host_again_with_every_call_either(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = no_credit
+    guard.turn_on(gate.replace(rule, hold=False))
+    for _ in range(5):
+        through(guard)
+        settled(guard)
+    assert guard.standing.trouble and behind.rounds() == 1 and len(router.calls) == 5
+
+
+def test_a_verification_that_breaks_is_not_started_again_with_every_call(setting, monkeypatch):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    tries = []
+    monkeypatch.setattr(gate, "verify", lambda *given, **more: tries.append(given) or {}["a fault of the program"])
+    guard.turn_on(rule)
+    with pytest.raises(Refused, match="could not be verified"):
+        through(guard)
+    with pytest.raises(Refused, match="is asked again with the first call after"):
+        through(guard)
+    assert len(tries) == 1 and guard.standing.troubles == 1 and "KeyError" in guard.standing.trouble and not router.calls
+
+
+def test_no_verification_starts_once_the_hour_cost_what_the_rule_allows(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    guard.turn_on(rule)
+    for _ in range(3):
+        through(guard)
+    assert settled(guard).outcome == "match" and behind.rounds() == 2 and cost(guard) > 0, "under what is allowed, one follows the other"
+    guard.turn_on(gate.replace(rule, cap=cost(guard)))  # what these two cost is all that the hour may cost
+    for _ in range(3):
+        through(guard)
+    assert settled(guard).since == 3 and behind.rounds() == 2, "the one that is due does not start"
+    with pytest.raises(Refused, match=rf"Alpha could not be verified again: this call was not sent and nothing was paid for it\. Verifying this host cost \$\d+\.\d\d in "
+                                      rf"the last hour, which reaches the \$\d+\.\d\d you allow, so it is not asked again before {minute(guard.clock.now + 3600)}\."):
+        through(guard)
+    assert len(router.calls) == 6 and guard.receipts()[0]["state"] == "held"
+    guard.allow()
+    for _ in range(3):
+        through(guard)
+    with pytest.raises(Refused):
+        through(guard)
+    assert len(router.calls) == 9 and behind.rounds() == 2, "letting it through is good for as many calls as lie between two verifications"
+    guard.clock.now += 3599
+    with pytest.raises(Refused):
+        through(guard)
+    guard.clock.now += 1
+    through(guard)
+    assert settled(guard).outcome == "match" and behind.rounds() == 3 and len(router.calls) == 10
+
+
+def test_the_hour_does_not_start_again_when_the_guard_is_turned_off_and_on(setting):
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    guard.turn_on(rule)
+    through(guard)
+    tight = gate.replace(rule, cap=cost(guard) / 2)
+    guard.turn_off()
+    guard.turn_on(tight)
+    with pytest.raises(Refused, match="Alpha could not be verified: this call was not sent.*so it is not asked again before"):
+        through(guard)
+    assert behind.rounds() == 1 and len(router.calls) == 1
+    guard.turn_on(gate.replace(tight, tag="beta"))
+    through(guard)
+    assert behind.rounds() == 2, "what another host cost does not count"
+
+
+def test_the_oldest_verification_leaves_the_hour_first(setting):
+    guard, rule, _ = setting
+    rule = gate.replace(rule, cap=1.0)
+    start = guard.clock.now
+    for _ in range(3):
+        guard.paid(rule, 0.4)
+        guard.clock.now += 600
+    assert minute(start + 3600) in guard.not_before(rule, guard.standing) and "$1.20" in guard.not_before(rule, guard.standing)
+    guard.clock.now = start + 3600
+    assert guard.not_before(rule, guard.standing) == "", "two of them are left, and they stay under what is allowed"
+    guard.paid(rule, 0.3)
+    assert minute(start + 600 + 3600) in guard.not_before(rule, guard.standing)
+    assert guard.not_before(gate.replace(rule, cap=5.0), guard.standing) == ""
+
+
+def test_what_somebody_wrote_into_the_settings_by_hand_stops_no_call(setting):
+    guard, rule, behind = setting
+    behind(taste=1)
+    guard.home.set("live-paid", ["a line", {"at": "then"}, {"at": guard.clock.now, "dollars": None}, 7, {"at": guard.clock.now, "dollars": True, "model": rule.model, "tag": rule.tag}])
+    guard.turn_on(rule)
+    through(guard)
+    assert guard.standing.outcome == "match"
+
+
+def test_a_rule_kept_before_there_was_a_cap_gets_the_usual_one(setting):
+    guard, rule, _ = setting
+    guard.home.set("live", {"model": rule.model, "tag": rule.tag, "mechanisms": list(rule.mechanisms), "every": 5, "hold": True})
+    assert guard.rule.cap == gate.CAP == 1.0 and gate.CAP in gate.CAPS and guard.standing.troubles == 0
+
+
+def test_the_gate_keeps_no_key_of_a_call(setting):
+    guard, rule, behind = setting
+    behind(taste=1)
+    guard.turn_on(rule)
+    through(guard)
+    assert not hasattr(guard, "key") and all(KEY not in repr(value) for value in vars(guard).values())

@@ -1,7 +1,7 @@
 # Open Inference Verifier
 
-Find out if the host you pay for an open model gives you that model's answers, and hold
-its pay back when it does not.
+Find out if the host you pay for an open model gives you that model's answers, and stop
+sending it calls when it does not.
 
 <p align="center">
   <img src="docs/figures/how-it-works.svg" width="100%" alt="A reference is made once for each model, from a source you trust. A session is then verified with the mechanisms you pick. Each one measures how far the answers lie from the reference, and the session gets a result.">
@@ -15,8 +15,8 @@ it from the answers.
 Open Inference Verifier (`oiv`) weighs the evidence that a session was served the way a
 trusted reference for the same model is served. It is a local studio in your browser that
 lists the sessions you had with open models, verifies the ones you pick, and can stand
-between OpenCode and OpenRouter so that a host is paid only while it passes. This is early
-work.
+between OpenCode and OpenRouter and refuse the calls to a host that does not pass. This is
+early work.
 
 <p align="center">
   <img src="docs/figures/studio-session.png" width="100%" alt="A session open in the studio after it was verified. The list of sessions is on the left, the questions of the open session are in the middle, and the result with one card for each mechanism is on the right.">
@@ -31,7 +31,7 @@ work.
 | Attest | Verification mechanisms | You build a reference for a model from a host you trust. Its card shows a fingerprint of the answers and one hash over the weight files the model's maker published. |
 | Audit | Sessions | You open a past session, pick the mechanisms and press Verify inference. The answers are compared with the reference while you watch. |
 | Prove | Sessions | When a host sent a proof with its answer, the proof is verified on your machine and no reference is needed. It counts for a model only when it is about the weights you named as that model's. |
-| Pay | Live calls | OpenCode's calls to a host go out only while that host passes. A call that is held back is never sent, so nothing is paid for it. |
+| Pay | Live calls | OpenCode's calls to a host are refused once that host does not pass. A call that is held back is never sent, so nothing is paid for it, and the calls before it were paid. |
 | Attack | Attack | You swap some answers for another model's and see if a mechanism is too strict or too loose. |
 | Report | Reports | Every verification leaves a report you can open, download and print. |
 
@@ -104,8 +104,9 @@ Press Add a mechanism to build one of your own in four steps.
 1. Choose what it compares.
 2. Choose whose answers count as the real model's. That can be a host on OpenRouter, a server
    of your own, a past session with many answers to each question, or a reference you have.
-3. Choose what is asked. The model can write new questions, so that no host can have prepared
-   for them.
+3. Choose what is asked. The model can write new questions, so that they stand in no list a
+   host could have learned from. A host that is verified often sees all of them in time, and
+   what it cannot know is which of them come next.
 4. See what it costs at most and start. Every question is asked many times. The first answers
    are the reference, and the later ones show how far the same model is from itself.
 
@@ -119,16 +120,29 @@ The new mechanism then works on past sessions and on live calls like the others.
 
 Live calls stands between a program on your machine and OpenRouter.
 
-1. Choose the model, the one host that may answer, the mechanisms, and how many calls may
-   pass until the host is verified again.
+1. Choose the model, the one host that may answer, the mechanisms, how many calls may pass
+   until the host is verified again, and what verifying may cost in an hour.
 2. Press Connect OpenCode. This writes one address into OpenCode's config file, and
    Disconnect puts back what was there.
 3. Use OpenCode as before. The first call waits while the host is asked and judged. When the
    host passes, the call goes out and the host is paid. When it does not, OpenCode shows why
    and the call is never sent.
 
-Every call leaves a receipt with its host, its tokens, what was paid and the report that
-allowed it. Calls for other models pass through as they are.
+A hold stops the next call and nothing more. A call that is refused is never sent, so nothing
+is paid for it. The calls that went out before a verification failed were paid. Unless you
+choose another number, that is at most 10 calls between two verifications. Calls that are on
+their way at the same moment or go out while the host is asked again come on top.
+
+The questions of a verification cost money too, and that money goes to the host that is being
+verified. You pay the router and the router pays the host, so the dollars on a receipt and in
+a report are what the router reported.
+
+A host that could not be verified is asked again after 1 minute, and after 2, 4 and 8 minutes
+when that happens again in a row. No verification starts once those of the last hour cost
+what you allow, which is $1 unless you choose another amount.
+
+Every call leaves a receipt with its host, its tokens, the cost the router reported and the
+report that allowed it. Calls for other models pass through as they are.
 
 While OpenCode is connected it reaches OpenRouter through the studio only, so it cannot use
 those models while the studio is off. This command puts OpenCode back when the studio is not
@@ -168,6 +182,9 @@ from.
 - A proof shows that weights with a certain fingerprint gave the answer. You have to know from
   somebody other than the host that this fingerprint is the model's, and name it in the config.
   Without it a proof that holds gets the result Can't tell.
+- A host can tell the questions of a verification from the calls of a program. The questions
+  are short, and the reference fixes the set they are drawn from. A host can answer them with
+  the real model and the other calls with another one, and no result shows that.
 
 ## Commands
 
@@ -291,8 +308,9 @@ in these cases and no others.
   line of plain text, is masked only when the value has one of those shapes. An answer's
   token probabilities are left out when its tokens spell out masked text.
 - A key you save goes into a file only you can read, and pages show its last four characters.
-  The key OpenCode sends with a call is used for that call and for the questions that verify
-  its host, and it is kept nowhere.
+  The key OpenCode sends with a call is used for that call and for the verification that the
+  call starts or makes due, and it is kept nowhere. A verification you start on the page uses
+  the key you saved.
 - OpenCode's database is opened read-only, and the place where it keeps its own keys is never
   read. A proxy database, when the config names one, is opened read-only too, and four tables of
   it are read by name.

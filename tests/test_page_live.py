@@ -9,7 +9,7 @@ from made_up_host import KEY, shown_of
 from oiv import hosts
 from oiv.gate import CALLS
 from studio_kit import page, part, start, words
-from test_gate import HEADERS, MODEL, body, grown, setting, world  # noqa: F401  a gate, its rule and a router behind it
+from test_gate import HEADERS, MODEL, Clock, body, grown, minute, no_credit, setting, world  # noqa: F401  a gate, its rule and a router behind it
 from test_hosts import entry
 from test_page_opencode import listed
 
@@ -114,7 +114,9 @@ def test_a_good_host_is_shown_with_its_receipts(client, setting):  # noqa: F811
     assert "Matches" in said and "Calls go through" in said and "after 4 more calls" in said
     row = words(part(text, "Receipts"))
     assert "Alpha" in row and "$0.0007" in row and "40" in row and "Paid" in row
-    assert re.search(r"Calls paid 1 ", said) and re.search(r"Paid for calls \$0\.0007", said) and "Paid for verifying $" in said
+    assert re.search(r"Calls paid 1 ", said) and re.search(r"Router reported for calls \$0\.0007", said) and "Router reported for verifying $" in said
+    assert "Router reported" in words(part(text, "Receipts")) and "what the router reported" in text, "a cost is what the router said, and no more"
+    assert "The next call is refused before it is sent" in said and "up to 5 of them" in said, "a hold is told with the number of the rule"
     assert re.search(r'href="/reports/[\w-]+"', text)
 
 
@@ -125,7 +127,7 @@ def test_a_host_that_differs_is_held_until_somebody_lets_it_through(client, sett
     assert call(client).status_code == 422
     text = page(client, LIVE)
     said = words(text)
-    assert "Differs" in said and "Its calls are held back and nothing is paid" in said and "Let it through" in said and "Held back 1" in said
+    assert "Differs" in said and "Its calls are refused before they are sent, so nothing is paid for them" in said and "Let it through" in said and "Held back 1" in said
     assert "Held back" in words(part(text, "Receipts")) and "$0" in words(part(text, "Receipts"))
     assert send(client, "allow") == LIVE and "You let it through" in words(page(client, LIVE))
     assert call(client).status_code == 200 and len(router.calls) == 1
@@ -138,6 +140,75 @@ def test_it_can_be_verified_by_hand(client, setting):  # noqa: F811
     assert send(client, "verify") == LIVE
     assert "Add your OpenRouter key" in words(page(client, LIVE)) and not router.requests
     guard.home.save_key("openrouter", KEY)
+    send(client, "verify")
+    assert "Matches" in words(page(client, LIVE)) and behind.rounds() == 1
+
+
+def test_a_verification_by_hand_takes_the_saved_key_and_never_the_one_of_a_call(client, setting):  # noqa: F811
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    turn_on(client, rule)
+    assert call(client).status_code == 200 and behind.rounds() == 1
+    assert {asked.header("authorization") for asked in router.requests} == {f"Bearer {KEY}"}, "the questions that a call starts go out with its key"
+    asked = len(router.requests)
+    send(client, "verify")
+    assert "Add your OpenRouter key under Keys to verify from this page." in words(page(client, LIVE))
+    assert len(router.requests) == asked and behind.rounds() == 1, "the key of the call that came before is not there to use"
+    guard.home.save_key("openrouter", "a-saved-key-0c4e81b7d2")
+    send(client, "verify")
+    assert behind.rounds() == 2 and {a.header("authorization") for a in router.requests[asked:]} == {"Bearer a-saved-key-0c4e81b7d2"}
+
+
+# what verifying may cost --------------------------------------------------------------------
+def test_what_verifying_may_cost_in_an_hour_is_chosen_with_the_rule(client, setting):  # noqa: F811
+    _, rule, _ = setting
+    text = page(client, LIVE)
+    assert re.search(r'name="cap" value="1" checked', text) and all(f'name="cap" value="{value}"' in text for value in ("0.25", "5", "25"))
+    assert "$0.25" in words(text) and "no new one starts" in words(text)
+    assert send(client, "choose", model=MODEL, host="alpha/us", mechanism=list(rule.mechanisms), every="25", hold="yes", cap="25") == LIVE
+    assert re.search(r'name="cap" value="25" checked', page(client, LIVE)), "it is kept with the other choices while somebody chooses"
+    turn_on(client, rule, cap="5")
+    assert client.app.state.gate.rule.cap == 5.0 and "$5.00 in one hour" in words(page(client, LIVE))
+    assert re.search(r'name="cap" value="5" checked', page(client, f"{LIVE}?change=1"))
+    turn_on(client, rule, cap="a lot")
+    assert client.app.state.gate.rule.cap == 1.0, "what is no choice is the usual amount"
+
+
+def test_the_page_says_when_a_host_that_could_not_be_verified_is_asked_again(client, setting):  # noqa: F811
+    guard, rule, behind = setting
+    router = behind(taste=1)
+    router.bend = no_credit
+    clock = client.app.state.gate.clock = Clock()
+    turn_on(client, rule)
+    assert call(client).status_code == 422
+    asked, said = len(router.requests), words(page(client, LIVE))
+    assert "It could not be verified." in said and f"The host is asked again with the first call after {minute(clock.now + 60)}." in said and "Let it through" in said
+    answer = call(client)
+    assert answer.status_code == 422 and f"is asked again with the first call after {minute(clock.now + 60)}" in answer.json()["error"]["message"]
+    assert len(router.requests) == asked
+    router.bend = lambda number, asked: None
+    guard.home.save_key("openrouter", KEY)
+    send(client, "verify")
+    assert "Matches" in words(page(client, LIVE)), "somebody who starts one by hand does not wait"
+
+
+def test_the_page_says_when_the_hour_cost_what_is_allowed(client, setting):  # noqa: F811
+    guard, rule, behind = setting
+    behind(taste=1)
+    gate = client.app.state.gate
+    clock = gate.clock = Clock()
+    turn_on(client, rule)
+    gate.paid(gate.rule, 1.25)
+    sentence = f"Verifying this host cost $1.25 in the last hour, which reaches the $1.00 you allow, so it is not asked again before {minute(clock.now + 3600)}."
+    answer = call(client)
+    assert answer.status_code == 422 and sentence in answer.json()["error"]["message"]
+    assert sentence in words(page(client, LIVE)) and "Let it through" in words(page(client, LIVE))
+    guard.home.save_key("openrouter", KEY)
+    send(client, "verify")
+    assert sentence in words(page(client, LIVE)) and behind.rounds() == 0, "one that is started by hand costs money as well"
+    send(client, "allow")
+    assert call(client).status_code == 200
+    clock.now += 3600
     send(client, "verify")
     assert "Matches" in words(page(client, LIVE)) and behind.rounds() == 1
 

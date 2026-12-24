@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from oiv import asking, hosts, opencode_config
-from oiv.gate import EVERY, FAILED, HELD, KIND, PAID, PASSED, STOPPED, Gate, Rule
+from oiv.gate import CAP, CAPS, EVERY, FAILED, HELD, KIND, PAID, PASSED, STOPPED, Gate, Rule
 from oiv.library import Choice, Library
 from oiv.pipeline import _model
 from oiv.reports import Reports
@@ -42,13 +42,14 @@ class Setup:
         if brought is not None:
             kept = {"model": self._named(brought.model), "mechanisms": [brought.id]}
         elif not isinstance(kept, dict):
-            kept = {"model": rule.model, "host": rule.tag, "mechanisms": list(rule.mechanisms), "every": rule.every, "hold": rule.hold} if rule and change else {}
+            kept = {"model": rule.model, "host": rule.tag, "mechanisms": list(rule.mechanisms), "every": rule.every, "hold": rule.hold, "cap": rule.cap} if rule and change else {}
         newest = next((self._named(m.model) for m in reversed(own) if _model(m.model) in known), "")
         self.model = kept.get("model") if kept.get("model") in self.models else newest or next(iter(self.models), "")
         self.listed = hosts.kept(self.library.home, self.model) if self.model else None
         self.listing = self.listed.host(kept["host"] or "" if "host" in kept else self._used()) if self.listed else None
         self.every = kept.get("every") if kept.get("every") in EVERY else 10
         self.hold = kept.get("hold", True) is not False
+        self.cap = kept.get("cap") if kept.get("cap") in CAPS else CAP
         self.choices: list[Choice] = gate.choices(self.model) if self.model else []
         can = [c.mechanism for c in self.choices if c.how == "ask"]
         self.mechanisms = [m.id for m in can if m.id in kept["mechanisms"]] if "mechanisms" in kept and kept.get("model") == self.model else \
@@ -79,6 +80,7 @@ class Setup:
             "mechanisms": [{"id": c.mechanism.id, "name": c.mechanism.name, "can": c.how == "ask", "on": c.mechanism.id in self.mechanisms,
                             "text": f"Compares with {words.shown(c.reference.label)}." if c.how == "ask" else words.shown(c.why)} for c in self.choices],
             "every": [{"count": count, "on": count == self.every} for count in EVERY], "hold": self.hold,
+            "caps": [{"value": f"{cap:g}", "text": f"${cap:g}", "on": cap == self.cap} for cap in CAPS],
             "cost": {"host": words.shown(self.listing.host), "requests": sum(plan.estimate.requests for plan in plans),
                      "dollars": f"${sum(plan.most for plan in plans):,.2f}"} if plans else None,
         }
@@ -90,26 +92,28 @@ def standing_of(gate: Gate, rule: Rule, library: Library) -> dict:
     names = [mechanism.name for mechanism in library.mechanisms() if mechanism.id in rule.mechanisms]
     host = words.shown(listing.host if listing else rule.tag)
     left = words.plural(max(1, rule.every - standing.since), "more call")
+    passes = standing.allowed or standing.outcome == MATCH
+    wait = gate.not_before(rule, standing) if job is None and (not passes or standing.since >= rule.every) else ""  # why no verification starts where one is wanted
     if job is not None:
         said = "Its answers are compared with the real model's. A call that comes now waits for the result." if rule.hold else \
             "Its answers are compared with the real model's. Calls go on in the meantime."
-    elif standing.allowed:
-        said = f"You let it through. The next verification comes after {left}."
-    elif not standing.outcome:
+    elif passes and not wait:
+        said = f"{'You let it through' if standing.allowed else 'Calls go through'}. The next verification is due after {left}."
+    elif not standing.outcome and not wait:
         said = "The first call starts a verification and waits for its result."
-    elif standing.outcome == MATCH:
-        said = f"Calls go through. The next verification comes after {left}."
     else:
-        seen = "" if standing.outcome == DIFFERS else "It could not be verified. "
-        said = seen + ("Its calls are held back and nothing is paid until it passes or you let it through." if rule.hold else
-                       f"Its calls still go through, since you chose to be told only. The next verification comes after {left}.")
+        seen = "" if standing.outcome == DIFFERS else "It could not be verified again. " if passes else "It could not be verified. "
+        said = seen + ("Its calls are refused before they are sent, so nothing is paid for them, until it passes or you let it through." if rule.hold else
+                       f"Its calls still go through, since you chose to be told only. The next verification is due after {left}.")
     return {
         "host": host, "model": words.short_model(rule.model), "said": said, "outcome": standing.outcome, "report": standing.report,
         "facts": [(name, value) for name, value in (
             ("Verified with", ", ".join(words.shown(name) for name in names) or "Nothing that is there any more"), ("How often", f"Every {rule.every} calls"),
-            ("If it does not pass", "Its calls are held back" if rule.hold else "You are told, and calls go on"),
-            ("Last verified", words.when(standing.at))) if value],
-        "trouble": words.shown(standing.trouble), "held": bool(rule.hold and standing.outcome and standing.outcome != MATCH and not standing.allowed and job is None),
+            ("If it does not pass", "The next call is refused before it is sent, so nothing is paid for it. Calls since the last verification were paid, "
+                                    f"up to {rule.every} of them and those sent at the same moment or while the host was asked again." if rule.hold else "You are told, and calls go on"),
+            ("Verifying stops at", f"${rule.cap:,.2f} in one hour"), ("Last verified", words.when(standing.at))) if value],
+        "trouble": " ".join(part for part in (words.shown(standing.trouble), wait) if part),
+        "held": bool(rule.hold and job is None and (wait or (standing.outcome and not passes))),
         "progress": {"said": job.said or "Starting", "done": job.view.get("answers", 0), "total": job.view.get("total", 0)} if job is not None else None,
     }
 
@@ -139,8 +143,8 @@ def add(app: FastAPI, studio: Studio) -> None:
                          "state": name, "kind": kind, "why": words.shown(one.get("why") or ""), "report": str(one.get("report") or "")})
         spent = sum(((r.get("asked") or {}).get("dollars") or 0) for r in Reports(now.library.home).all() if r.get("kind") == KIND)
         paid = [one for one in found if one["state"] in (PAID, STOPPED) and one.get("dollars")]
-        return rows, [("Calls paid", words.number(len(paid))), ("Paid for calls", words.dollars(sum(one["dollars"] for one in paid))),
-                      ("Held back", words.number(sum(one["state"] == HELD for one in found))), ("Paid for verifying", words.dollars(spent))]
+        return rows, [("Calls paid", words.number(len(paid))), ("Router reported for calls", words.dollars(sum(one["dollars"] for one in paid))),
+                      ("Held back", words.number(sum(one["state"] == HELD for one in found))), ("Router reported for verifying", words.dollars(spent))]
 
     def back(change: bool = False) -> RedirectResponse:
         return RedirectResponse(f"{ADDRESS}?change=1" if change else ADDRESS, status_code=303)
@@ -162,7 +166,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         """The choices of the form as they are kept until they are used."""
         every = sent.get("every", "")
         draft = {"model": sent.get("model", "")[:200], "host": sent.get("host", "")[:200], "mechanisms": sent.getlist("mechanism")[:50],
-                 "every": int(every) if every in {str(count) for count in EVERY} else 10, "hold": bool(sent.get("hold"))}
+                 "every": int(every) if every in {str(count) for count in EVERY} else 10, "hold": bool(sent.get("hold")),
+                 "cap": next((cap for cap in CAPS if f"{cap:g}" == sent.get("cap")), CAP)}
         library.home.set("live-draft", draft)
         return draft
 
@@ -198,7 +203,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         elif not setup.mechanisms:
             said["trouble"] = "Choose at least one mechanism that can run."
         else:
-            gate.turn_on(Rule(setup.model, setup.listing.tag, tuple(setup.mechanisms), setup.every, setup.hold))
+            gate.turn_on(Rule(setup.model, setup.listing.tag, tuple(setup.mechanisms), setup.every, setup.hold, setup.cap))
             now.library.home.set("live-draft", None)
             return back()
         return back(gate.rule is not None)
@@ -215,11 +220,12 @@ def add(app: FastAPI, studio: Studio) -> None:
         elif act == "allow":
             gate.allow()
         elif act == "verify":
-            key = now.library.home.key(asking.KEY) or gate.key
-            if gate.rule is not None and key:
+            rule, key = gate.rule, now.library.home.key(asking.KEY)  # the saved one alone. The key of a call is for what that call starts
+            wait = gate.not_before(rule, gate.standing, by_hand=True) if rule is not None else ""
+            if rule is not None and key and not wait:
                 gate.verify(key)
             else:
-                said["trouble"] = "Add your OpenRouter key under Keys, or send a message in OpenCode first. The host is asked with it."
+                said["trouble"] = wait if key else "Add your OpenRouter key under Keys to verify from this page."
         elif act == "connect":
             connect(now, here(request))
         elif act == "disconnect":

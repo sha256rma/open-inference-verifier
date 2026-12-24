@@ -456,6 +456,25 @@ def test_the_live_spec_says_what_the_gate_does_as_the_code_has_it():
         assert f"`{state}`" in text, state
 
 
+def test_the_docs_say_what_a_hold_is_and_what_verifying_may_cost_as_the_code_has_it():
+    spec, readme = " ".join(doc("spec/live.md").split()), " ".join(doc("README.md").split())
+    usual = gate.Rule("", "", ())
+    first, *more = (seconds // 60 for seconds in gate.WAITS)
+    assert all(seconds % 60 == 0 for seconds in gate.WAITS) and gate.HOUR == 3600
+    waits = f"after {first} minute, and after {', '.join(str(n) for n in more[:-1])} and {more[-1]} minutes when that happens again in a row"
+    assert waits in spec and waits in readme and f"from then on every {more[-1]} minutes" in spec
+    amount = lambda dollars: f"${dollars:g}"
+    assert f"{', '.join(amount(cap) for cap in gate.CAPS[:-1])} or {amount(gate.CAPS[-1])}, and {amount(usual.cap)} unless you choose another amount" in spec
+    assert f"which is {amount(usual.cap)} unless you choose another amount" in readme and usual.cap == gate.CAP and gate.CAP in gate.CAPS
+    for text in (spec, readme):
+        assert "A hold stops the next call and nothing more." in text
+        assert f"{usual.every} unless you choose another number" in text or f"at most {usual.every} calls between two verifications" in text
+        assert "You pay the router" in text and "what the router reported" in text and "while the host is asked again come on top" in text
+        assert "A host can tell the questions of a verification from the calls of a program" in text or "it can tell the two apart" in text
+    for said in (gate.__doc__, readme, spec):
+        assert "paid only" not in said and "pay back" not in said, "no more is promised than a call that is not sent"
+
+
 def test_the_setting_the_live_spec_shows_is_the_one_that_connects_opencode(tmp_path, monkeypatch):
     from oiv import opencode_config
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))

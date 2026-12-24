@@ -124,12 +124,12 @@ def test_a_router_that_cannot_be_reached_is_told_as_one(client, setting, monkeyp
     assert guard.receipts()[0]["state"] == "failed"
 
 
-def test_the_last_key_is_kept_in_memory_and_nowhere_else(client, setting):  # noqa: F811
+def test_the_key_of_a_call_is_kept_nowhere(client, setting):  # noqa: F811
     guard, rule, behind = setting
     behind(taste=1)
     guard.turn_on(rule)
-    client.post(ADDRESS, content=body(), headers=HEADERS)
-    assert client.app.state.gate.key == KEY
+    assert client.post(ADDRESS, content=body(), headers=HEADERS).status_code == 200
+    assert not hasattr(client.app.state.gate, "key")
     for path in guard.home.path.rglob("*"):
         assert path.is_dir() or KEY.encode() not in path.read_bytes(), path
 

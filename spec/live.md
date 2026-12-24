@@ -2,13 +2,14 @@
 
 The studio can stand between a program on your machine and OpenRouter. The program sends its
 calls to `http://127.0.0.1:8740/v1`, and the studio passes them on to
-`https://openrouter.ai/api/v1`. A call for the model you guard goes out only while its host
-passes.
+`https://openrouter.ai/api/v1`. A call for the model you guard is refused before it leaves
+your machine while its host does not pass.
 
 ## The guard
 
 You choose one model, one host, the mechanisms, how many calls may pass between two
-verifications (5, 10, 25 or 50) and what happens when the host does not pass.
+verifications (5, 10, 25 or 50), what verifying may cost in an hour and what happens when the
+host does not pass.
 
 1. The first call waits. The host is asked questions of the reference, and its answers are
    judged as in any other verification ([results.md](results.md)).
@@ -17,10 +18,45 @@ verifications (5, 10, 25 or 50) and what happens when the host does not pass.
 3. When the result is Differs or Can't tell, the next call is refused and never leaves your
    machine, so nothing is paid for it.
 4. You can let the host through until its next verification, choose another host or change the
-   mechanisms. A host that could not be asked is asked again with the next call.
+   mechanisms. A host that could not be verified is asked again after a wait.
 
 With Only tell me in place of Hold its calls back, every call goes out and the page says what
 was found.
+
+## What is paid
+
+A hold stops the next call and nothing more. A call that is refused never reaches the host, so
+nothing is paid for that call. The calls that went out before a verification failed were paid,
+and a hold does not bring that money back. Between two verifications that is at most as many
+calls as you chose, which is 10 unless you choose another number. Calls that are on their way
+at the same moment or go out while the host is asked again come on top, since calls go on
+during a verification that is not the first.
+
+The questions of a verification are paid too, at the host's usual price, and they are paid to
+the host that is being verified. A host that does not pass was still paid for its answers to
+them.
+
+You pay the router and the router pays the host, so no money goes from here to a host. The
+dollars in a receipt and in a report are what the router reported for the call or for the
+questions, and the studio has no second source for them.
+
+## What verifying may cost
+
+A host that could not be verified is not asked again with the next call. It is asked again
+after 1 minute, and after 2, 4 and 8 minutes when that happens again in a row, and from then
+on every 8 minutes. A call that comes in between is refused with words that name the time, and
+it starts no verification. A verification that ends with a result starts the row anew. Let it
+through and turning the guard off and on work at once, and Verify now does not wait either.
+
+You also choose what the verifications of one host may cost in one hour, which is $0.25, $1,
+$5 or $25, and $1 unless you choose another amount. What counts is what the router reported
+for each run of questions that brought answers. Once the runs of the last hour cost that much,
+no verification starts until enough of them are older than an hour, and the page and the
+refusal say so in one sentence that names the time. The run that reaches the amount is asked
+in full, so an hour can cost more than you chose by what one verification costs.
+
+While a verification is due and may not start, the calls to a guarded host are refused unless
+you chose Only tell me, since nothing says any more that the host still passes.
 
 ## What changes in a call
 
@@ -46,9 +82,10 @@ again.
 
 ## Keys
 
-The questions for a verification go through the key that came with the call. That key is held
-in memory while the studio runs and is written nowhere. Verify now uses the key saved under
-Keys, or the one of the newest call when there is none.
+The questions of a verification that a call starts or makes due go through the key that came
+with that call. The key is held while those questions go out, is used for nothing after them
+and is written nowhere. Verify now uses the key saved under Keys and no other. When none is
+saved, the page says to add one.
 
 ## Receipts
 
@@ -63,7 +100,7 @@ each day.
 | `model`, `host`, `tag` | what was asked for and who answered |
 | `report` | the report that allowed the call or held it back |
 | `generation`, `answered_by` | the router's id for the answer, and the host it names |
-| `tokens_in`, `tokens_out`, `dollars` | what the router says was used and paid |
+| `tokens_in`, `tokens_out`, `dollars` | what the router reported as used and as the cost of the call |
 | `why` | what went wrong with a call that failed |
 
 A receipt holds no prompt and no answer.
@@ -92,8 +129,12 @@ OpenAI's. Give it the address on the page and your OpenRouter key.
 
 ## Limits
 
-- A host is judged on test questions and not on your own calls. A host that knows which
-  questions are tests could answer those with the real model and yours with another. New
-  questions, asked at times it does not know, make that harder and do not rule it out.
+- A host is judged on test questions and not on your own calls, and it can tell the two apart.
+  The questions are short, and the reference fixes the set they are drawn from, so a host that
+  is asked often comes to see all of them. Such a host can answer the questions with the real
+  model and your calls with another one, and no verification shows that. Which questions come
+  next is not known to it, and that hides nothing once a question has arrived.
+- A hold stops the next call. It brings back neither what the calls before it cost nor what
+  the questions cost.
 - A verification says how the host answered at that moment. The calls after it are paid on the
   strength of it until the next one.
