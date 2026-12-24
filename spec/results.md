@@ -103,8 +103,9 @@ asked no more often than the scale can read it, which is once for every 4 answer
 reference holds to it.
 
 The button says how many requests that makes at most and what they cost at most. The asking
-stops before it goes over that. A guarded host gets another pick of questions each time, so
-that it does not know which ones come.
+stops before it goes over that. A guarded host is asked in an order that is drawn anew each time, and
+with another pick of questions where the reference holds more than a run asks, so that it
+does not know which ones come next.
 
 ## Reports
 

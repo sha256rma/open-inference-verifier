@@ -13,8 +13,8 @@ host does not pass. One of the mechanisms has to read the answers themselves. To
 first-token probabilities are notes beside it, and a rule made of notes alone is not turned
 on, since it could let no host through.
 
-1. The first call waits. The host is asked questions of the reference, and its answers are
-   judged as in any other verification ([results.md](results.md)). The asking stops as soon
+1. The first call waits while the host is asked questions of the reference, and its answers
+   are judged as in any other verification ([results.md](results.md)). The asking stops as soon
    as the evidence is enough, so a verification can cost less than the price the page shows,
    which is the most it can cost.
 2. When the result is Matches, the call goes out. So do the next ones, until as many as you
@@ -72,8 +72,8 @@ others, and `usage` asks for the cost. The rest of the call goes out as it came,
 answer on its way back, piece by piece. A program that hangs up ends its call at the router
 too.
 
-Calls for other models and every other request pass through unchanged, and nobody verifies
-them. They get a receipt as well.
+Calls for other models and every other request pass through unchanged and get a receipt as
+well, and nobody verifies them.
 
 ## A refused call
 
@@ -129,7 +129,7 @@ is left alone, and the page shows the lines to add by hand. Disconnect brings ba
 there before, and so does `oiv disconnect` when the studio is not running.
 
 While OpenCode is connected and the studio is off, its calls to OpenRouter fail and nothing is
-paid. The studio says so when it is stopped.
+paid, which the studio says when it is stopped.
 
 Another program works in the same way when it lets you set the address of an API like
 OpenAI's. Give it the address on the page and your OpenRouter key.

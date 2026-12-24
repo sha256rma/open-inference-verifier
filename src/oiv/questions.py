@@ -6,8 +6,8 @@ spread each time, and another model with another spread. A question with one rig
 every model, and so it says nothing about which model gave it.
 
 A fresh set holds questions of two kinds. Test "w" asks for one word of the model's own choice. Test "c" gives the
-opening of a text that breaks off and asks how it goes on. A model writes them, so that nobody can have prepared
-for them, and every line it writes is held to one of the two forms here. Whatever is still missing after a few tries
+opening of a text that breaks off and asks how it goes on. A model writes them, so that no host has seen them before
+they are first asked, and every line it writes is held to one of the two forms here. Whatever is still missing after a few tries
 is put together from the word lists below.
 
 This module opens no connection. `fresh` sends its requests through oiv.wire.

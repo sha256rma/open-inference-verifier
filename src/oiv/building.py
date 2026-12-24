@@ -8,8 +8,8 @@ Where token probabilities are compared as well, the host is asked every question
 more. Those answers are kept apart as an honest run, which shows how much the numbers of the
 same model vary. The text audit does not read them.
 
-The model can write the questions itself, so that nobody can have prepared for them. All
-answers are kept while they come. Building that was stopped goes on from there when it is
+The model can write the questions itself, so that no host has seen them before they are first
+asked. All answers are kept while they come. Building that was stopped goes on from there when it is
 started again, and nothing is paid for twice.
 """
 from __future__ import annotations
