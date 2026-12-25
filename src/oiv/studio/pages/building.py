@@ -31,9 +31,9 @@ from oiv.wire import WireError
 ADDRESS = "/mechanisms/new"
 KIND, ABOUT = "build", "mechanism"
 STEPS = (("What to compare", "A name, a model and the methods"), ("The real model", "Whose answers count as the real ones"),
-         ("Questions", "What is asked and how often"), ("Build", "What it costs, and the building itself"))
+         ("Questions", "What OIV asks and how often"), ("Build", "What it costs, and the building itself"))
 GIVERS = {"host": "A host on OpenRouter that I trust", "maker": "The maker's own service", "server": "Another server",
-          "session": "A past session I trust", "reference": "A reference that is there already"}
+          "session": "A past session I trust", "reference": "A reference you already have"}
 SIZES = {"small": "Small", "usual": "Usual", "large": "Large"}
 SHOWN = 8  # sessions named on the last page
 
@@ -151,7 +151,7 @@ class Draft:
             if self.giver not in GIVERS:
                 return "Choose whose answers count as the real model's."
             if self.giver == "host":
-                return "Choose a host." if self.listing is None else "Add your OpenRouter key. The host is asked through it." if not self.key else ""
+                return "Choose a host." if self.listing is None else "Add your OpenRouter key. OIV asks the host through it." if not self.key else ""
             if self.giver in ("maker", "server"):
                 at = urlsplit(self.get("address"))
                 if at.scheme not in ("http", "https") or not at.hostname:
@@ -280,10 +280,10 @@ def add(app: FastAPI, studio: Studio) -> None:
     def second(draft: Draft) -> dict:
         model, listed = draft.get("model"), draft.listed
         texts = {
-            "host": "It is asked through your OpenRouter key, which costs a few cents.",
+            "host": "OIV asks it through your OpenRouter key. That costs a few cents.",
             "maker": "Asked at its own address, with a key you have there.",
             "server": "Such as the official weights on a GPU of yours, or on this computer.",
-            "session": "Its answers are there already, so it costs nothing.",
+            "session": "It holds its answers already, so it costs nothing.",
             "reference": "Uses its answers under your own name, with a line of your own.",
         }
         return {
@@ -311,12 +311,12 @@ def add(app: FastAPI, studio: Studio) -> None:
 
     def fourth(draft: Draft) -> dict:
         if not draft.asks:
-            return {"line": "The answers are there already. It costs nothing.", "most": ""}
+            return {"line": "OIV holds the answers already. It costs nothing.", "most": ""}
         order = draft.order()
         (count, answers), cost = building.expected(order), building.most(draft.library, order).dollars
         name = draft.label[:1].upper() + draft.label[1:] if draft.giver == "host" else draft.label
         return {"line": f"Asks {name} {count} questions many times over and keeps {answers:,} answers.", "most": _money(cost) if cost else "",
-                "after": "Nothing from your sessions is sent." if draft.get("questions") == "fresh" else "The questions of the past session are sent, and none of its answers."}
+                "after": "OIV sends nothing from your sessions." if draft.get("questions") == "fresh" else "OIV sends the questions of the past session and none of its answers."}
 
     def built(draft: Draft, mechanism_id: str) -> dict | None:
         """The page after building, with what the new reference is and where it can be used."""
@@ -348,7 +348,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             view["built"] = built(draft, job.result)
         elif job is not None:
             view["failed"] = words.shown(str(job.error)) if isinstance(job.error, (building.NotBuilt, ConfigError, QuestionError, HomeError)) else \
-                words.shown(f"The building stopped. {type(job.error).__name__}: {job.error}")
+                words.shown(f"The building stopped. {job.error} ({type(job.error).__name__})")
         if not studio.admin():
             return studio.page(request, "building-simple.html", place="sessions", title="Build a verification", v=view, s=simple(draft))
         if not view["running"] and not view["built"]:
