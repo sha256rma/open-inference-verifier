@@ -54,9 +54,9 @@ token probabilities the host did not report.
 | `first-token` | the mean distance in nats between the probabilities for the first token | 3 times the largest distance an honest sample shows |
 
 You can set a line between 10 and 40 points. A farther line takes more answers, and an honest
-host reaches the lower one less often ([evidence.md](evidence.md)). Where a number fits no line of
-this scale, OIV uses the usual line. A mark of the measure before it is such a number.
-A note finds Same while its value stays at or under its mark, and Not the same over it.
+host reaches the lower one less often ([evidence.md](evidence.md)). Where a kept number fits no
+line of this scale, OIV uses the usual line. A mark kept from the older measure is such a
+number. A note finds Same while its value stays at or under its mark, and Not the same over it.
 
 OIV keeps a line or a mark that you moved on the Attack page for that mechanism. It uses the
 new value from then on, for past sessions and live calls. Mechanisms that share a reference
@@ -97,8 +97,9 @@ reference was made, which is off where the trusted source has such a reference.
 | the token count alone | 10 questions, once each |
 
 OIV stops asking as soon as the pointer reaches a line, so it asks no more than the evidence
-needs. Calls already on their way still cost money, and OIV keeps them. OIV asks a question at
-most once for every 4 answers the reference holds to it, since the scale cannot read more.
+needs. Calls already on their way still cost money, so OIV waits for their answers and keeps
+them. OIV asks a question at most once for every 4 answers the reference holds to it, since the
+scale cannot read more.
 
 The button says how many requests that makes at most and what they cost at most. OIV stops
 asking before it goes over that. It asks a guarded host in a new random order each time. Where
