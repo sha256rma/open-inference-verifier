@@ -258,4 +258,4 @@ def test_the_package_describes_itself_the_way_the_readme_does():
     description = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["description"]
     assert description == "Weighs the evidence that a session with an open model was served the way a trusted reference is served."
     assert "the model its host claimed" not in description
-    assert "served the way a\ntrusted reference" in (root / "README.md").read_text(encoding="utf-8")
+    assert "served the way a trusted reference" in " ".join((root / "README.md").read_text(encoding="utf-8").split())
