@@ -20,21 +20,22 @@ from oiv.studio import core
 from oiv.studio.app import POLICY, create_app
 from studio_kit import page, session_id, start, words
 
-PLACES = ["/", "/mechanisms", "/live", "/attack", "/reports", "/settings"]
+PLACES = ["/", "/live", "/reports", "/settings"]
+ADMIN = ["/mechanisms", "/attack"]  # the owner's pages, last in the sidebar under a divider
 
 
 @pytest.fixture(scope="module")
 def studio(tmp_path_factory):
-    """A studio in which nobody pressed anything. No test may press a button in it or change its files."""
-    return start(build_audit_world(tmp_path_factory.mktemp("studio")))
+    """A studio of the admin in which nobody pressed anything. No test may press a button in it or change its files."""
+    return start(build_audit_world(tmp_path_factory.mktemp("studio")), admin=True)
 
 
 @pytest.fixture
 def small(world):
-    """A small folder of two past sessions with its config, for tests that change or break a file."""
+    """A small folder of two past sessions with its config, for tests that change or break a file. The admin uses it."""
     (world / "rules.toml").write_text(AUDIT_RULES, encoding="utf-8")
     (world / "config.toml").write_text(
-        f'[studio]\nrules = "{world}/rules.toml"\ncache = "{world}/cache"\ndata = "{world}/made"\n\n[[source]]\nname = "past"\n'
+        f'[studio]\nadmin = true\nrules = "{world}/rules.toml"\ncache = "{world}/cache"\ndata = "{world}/made"\n\n[[source]]\nname = "past"\n'
         f'runs = "{world}/runs"\nquestions = "{world}/questions.json"\nroutes = "{world}/routes.json"\nmodel = "model-x"\n', encoding="utf-8")
     return world
 
@@ -65,13 +66,45 @@ def test_no_page_and_no_button_holds_up_the_calls_that_pass_through_at_the_same_
     assert slow == []
 
 
-def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(studio):
+def plain(small):
+    """A studio over the small folder for somebody who is no admin."""
+    config = small / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace("admin = true\n", ""), encoding="utf-8")
+    return start(small)
+
+
+def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(small):
     side = lambda text: re.search(r'(?s)<nav class="side".*?</nav>', text)[0]
-    some = session_id(studio, "audit1", "fp8_other2")
-    for path, marked in (("/", "/"), (f"/sessions/{some}", "/"), (f"/sessions/{some}/turns/0", "/"), ("/mechanisms", "/mechanisms")):
+    studio = plain(small)
+    some = session_id(studio, "audit1", "wl_node-a_alpha")
+    for path, marked in (("/", "/"), (f"/sessions/{some}", "/"), (f"/sessions/{some}/turns/0", "/"), ("/reports", "/reports")):
         links = re.findall(r'<a href="([^"]+)"( aria-current="page")?', side(page(studio, path)))
         assert [address for address, _ in links] == PLACES and [address for address, mark in links if mark] == [marked], path
     assert "aria-current" not in side(page(studio, "/nowhere", 404))
+    assert 'aria-label="Admin"' not in side(page(studio, "/"))
+
+
+def test_the_admin_sees_the_owners_pages_last_in_the_sidebar_under_a_divider(small):
+    side = lambda text: re.search(r'(?s)<nav class="side".*?</nav>', text)[0]
+    client = start(small, admin=True)
+    for path, marked in (("/", "/"), ("/mechanisms", "/mechanisms"), ("/attack", "/attack")):
+        text = side(page(client, path))
+        links = re.findall(r'<a href="([^"]+)"( aria-current="page")?', text)
+        assert [address for address, _ in links] == PLACES + ADMIN and [address for address, mark in links if mark] == [marked], path
+    admin = re.search(r'(?s)<ul class="side-admin" aria-label="Admin">(.*?)</ul>\s*</nav>', text)
+    assert admin and re.findall(r'href="([^"]+)"', admin[1]) == ADMIN, "the owner's pages form the last list"
+    assert "<h" not in admin[1] and words(admin[1]) == "Verification mechanisms Attack"
+    assert "M12 3.5 5 6v5.5" in admin[1] and 'r="4.2"' in admin[1], "both keep their icons"
+    css = (Path(core.__file__).parent / "static" / "studio.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.side-admin \{([^}]*)\}", css)
+    assert rule and "border-top" in rule[1], "a divider stands over the owner's pages"
+    assert not re.search(r"\.side-folded[^{]*\.side-admin[^{]*\{[^}]*(display: none|border)", css), "the folded sidebar keeps the divider"
+
+
+def test_the_test_studio_runs_as_admin_only_when_asked(small):
+    assert plain(small).app.state.studio.admin() is False
+    assert start(small, admin=True).app.state.studio.admin() is True
+    assert start(small).app.state.studio.admin() is True, "the config keeps the switch"
 
 
 def test_the_theme_and_the_folds_come_from_cookies(studio):
@@ -165,6 +198,11 @@ def test_a_request_addressed_to_another_host_is_refused(studio):
         assert studio.get(path, headers={"host": "evil.example"}).status_code == 400, path
 
 
+@pytest.mark.parametrize("host", ["testserver/x", "testserver:80/x", "testserver?x", "testserver#x", "x@testserver", "127.0.0.1:8740/a"])
+def test_a_host_header_that_holds_more_than_a_host_and_port_is_refused(studio, host):
+    assert studio.get("/", headers={"host": host}).status_code == 400
+
+
 @pytest.mark.parametrize("headers", [{"origin": "http://evil.example"}, {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"},
                                      {"origin": "null"}, {"origin": "http://testserver", "sec-fetch-site": "cross-site"}])
 def test_only_this_studios_own_pages_may_change_anything(studio, headers):
@@ -223,7 +261,7 @@ def test_a_config_without_sessions_says_what_to_do_and_names_the_file(tmp_path, 
 def test_the_example_config_works_as_it_stands(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))  # nothing of the reader's own machine is looked at
     (tmp_path / "config.toml").write_text((Path(__file__).parents[1] / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
-    client = start(tmp_path)
+    client = start(tmp_path, admin=True)
     assert "Send a message to an open model in OpenCode" in words(page(client, "/"))
     assert "You have built no mechanism yet" in words(page(client, "/mechanisms"))
 

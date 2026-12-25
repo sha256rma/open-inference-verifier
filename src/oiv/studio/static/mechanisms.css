@@ -53,3 +53,4 @@
 .picks a span:first-child { flex: 1; }
 .picks .soft { font-weight: 400; font-size: 13.5px; }
 @media (max-width: 720px) { .two { grid-template-columns: 1fr; } .under { padding-left: 8px; } }
+.row-acts { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }

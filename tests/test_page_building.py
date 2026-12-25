@@ -23,13 +23,13 @@ def world(tmp_path, monkeypatch):
     root = build_audit_world(tmp_path / "world")
     monkeypatch.setattr(hosts, "get_json", lambda *a, **k: pytest.fail("the list was read without being asked for"))
     monkeypatch.setattr(building, "SIZES", {"small": building.Size(6, 4, 10), "usual": building.Size(9, 6, 10), "large": building.Size(12, 8, 12)})
-    return start(root)
+    return start(root, admin=True)
 
 
 @pytest.fixture
 def wide(tmp_path):
     """The same audit over many more questions, so that a reading can reach a line."""
-    return start(build_audit_world(tmp_path / "wide", wide=True))
+    return start(build_audit_world(tmp_path / "wide", wide=True), admin=True)
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def named(tmp_path):
     write_jsonl(root / "named" / "one.jsonl", [line("t1-fruit", "Fig")])
     with (root / "config.toml").open("a", encoding="utf-8") as config:
         config.write(f'\n[[source]]\nname = "named"\nadapter = "probe-runs"\nruns = "{root}/named"\nmodel = "{MODEL}"\n')
-    return start(root)
+    return start(root, admin=True)
 
 
 def send(client, **fields):
@@ -300,3 +300,91 @@ def test_starting_again_forgets_the_choices(world):
     first(world)
     assert world.post(f"{NEW}/clear", follow_redirects=False).headers["location"] == NEW
     assert "Step 1 of 4" in words(page(world, NEW)) and "My model X" not in page(world, NEW)
+
+
+# the simple way, for somebody who is no admin -------------------------------------------------
+MAKER = entry("vendor/fp8", "Vendor")
+SIMPLE = f"{NEW}?model={MODEL}"
+WORDS = ("mechanism", "reference", "token", "text audit", "Step 1", "Trusted source")
+
+
+@pytest.fixture
+def everybody(tmp_path, monkeypatch):
+    root = build_audit_world(tmp_path / "world")
+    monkeypatch.setattr(hosts, "get_json", lambda *a, **k: pytest.fail("the list was read without being asked for"))
+    monkeypatch.setattr(building, "SIZES", {"small": building.Size(6, 4, 10), "usual": building.Size(9, 6, 10), "large": building.Size(12, 8, 12)})
+    return start(root)
+
+
+def plain_words(text: str) -> str:
+    said = words(text)
+    assert not any(word.lower() in said.lower() for word in WORDS), said
+    return said
+
+
+def read_hosts(client, monkeypatch, *entries):
+    page(client, SIMPLE)  # the page keeps the model it is about
+    listed(monkeypatch, *entries)
+    answer = client.post(f"{NEW}/hosts", follow_redirects=False)
+    assert answer.status_code == 303 and answer.headers["location"] == f"{NEW}?model=vendor/model-x"
+    monkeypatch.setattr(hosts, "get_json", lambda *a, **k: pytest.fail("the list was read again"))
+
+
+def test_somebody_who_is_no_admin_builds_from_one_page_that_first_reads_the_hosts(everybody):
+    page(everybody, NEW, status=404)
+    text = page(everybody, SIMPLE)
+    said = plain_words(text)
+    assert "short questions" in said and "OpenRouter key" in said and "this computer" in said
+    assert 'formaction="/mechanisms/new/hosts"' in text or 'action="/mechanisms/new/hosts"' in text
+    assert "Build it for at most" not in said and 'action="/mechanisms/new/build"' not in text
+    assert page(everybody, f"{NEW}?session={session_id(everybody, 'audit1', 'fp8_other2')}").count('action="/mechanisms/new/hosts"') == 1
+
+
+def test_the_maker_answers_for_the_real_model_when_it_serves_it(everybody, monkeypatch):
+    read_hosts(everybody, monkeypatch, entry("alpha/us", "Alpha"), MAKER)
+    text = page(everybody, SIMPLE)
+    said = plain_words(text)
+    assert "Vendor" in said and "A host you trust" not in said and "<select" not in text
+    cost = re.search(r"Build it for at most (\$[\d.,]+)", said)
+    assert cost and said.index(f"at most {cost[1]}") < said.index("Build it for")
+    assert 'type="password" name="key"' in text, "no key is saved yet"
+
+
+def test_without_the_maker_a_host_you_trust_is_chosen_first(everybody, monkeypatch):
+    read_hosts(everybody, monkeypatch, entry("alpha/us", "Alpha"), entry("beta", "Beta", prompt=3e-7))
+    text = page(everybody, SIMPLE)
+    said = plain_words(text)
+    assert "A host you trust" in said and 'value="alpha/us"' in text and 'value="beta"' in text and "Build it for" not in said
+    assert send(everybody, step="2", host="beta") == f"{NEW}?model=vendor/model-x"
+    library(everybody).home.save_key("openrouter", KEY)
+    text = page(everybody, SIMPLE)
+    assert re.search(r'value="beta" selected', text) and "Build it for at most $" in words(text) and 'name="key"' not in text
+
+
+def test_the_build_takes_the_usual_choices_whatever_the_forms_said(everybody, monkeypatch):
+    read_hosts(everybody, monkeypatch, MAKER)
+    send(everybody, step="1", name="Mine", model=MODEL, method=["token-count"], go="next")
+    send(everybody, step="3", questions="session", size="large", go="next")
+    seen = []
+    monkeypatch.setattr(building, "from_host", lambda library, order, job: seen.append(order) or (_ for _ in ()).throw(building.NotBuilt("Stopped here.")))
+    where = everybody.post(f"{NEW}/build", data={"key": KEY}, follow_redirects=False).headers["location"]
+    assert where.startswith(f"{NEW}?run=") and library(everybody).home.key(asking.KEY) == KEY
+    (order,) = seen
+    assert (order.name, order.model, order.methods, order.questions, order.size) == ("My model-x", MODEL, tuple(ALL), None, building.SIZES["usual"])
+    assert order.host.tag == "vendor/fp8"
+    said = plain_words(page(everybody, where))
+    assert "Nothing was built" in said and "Stopped here." in said
+
+
+def test_what_is_built_leads_to_sessions_and_guardrails_and_to_no_admin_page(everybody, monkeypatch):
+    library(everybody).home.save_key("openrouter", KEY)
+    read_hosts(everybody, monkeypatch, entry("alpha/us", "Alpha"), MAKER)
+    page(everybody, SIMPLE)
+    with Model() as host:
+        monkeypatch.setattr(wire, "ROUTER", host.url)
+        monkeypatch.setattr(asking, "ROUTER", host.url)
+        monkeypatch.setattr("oiv.studio.pages.building.ROUTER", host.url)
+        text = page(everybody, everybody.post(f"{NEW}/build", follow_redirects=False).headers["location"])
+    said = plain_words(text)
+    assert "is ready" in said and "Verify a session with it" in said and '<a class="button" href="/live">' in text and "Open Guardrails" in said
+    assert "/mechanisms" not in text.split("<main", 1)[1] and "/attack" not in text and "with=" not in text

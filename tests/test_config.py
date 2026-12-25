@@ -69,6 +69,15 @@ def test_defaults_apply_when_sections_are_missing(tmp_path):
     assert isinstance(config.cache, Path)
 
 
+def test_the_admin_pages_stay_off_unless_the_config_turns_them_on(tmp_path):
+    (tmp_path / "config.toml").write_text(GOOD, encoding="utf-8")
+    assert load_config(tmp_path / "config.toml").admin is False
+    (tmp_path / "config.toml").write_text(GOOD.replace("port = 9001", "port = 9001\nadmin = true"), encoding="utf-8")
+    assert load_config(tmp_path / "config.toml").admin is True
+    assert "[studio]: admin must be true or false" in refused(tmp_path, GOOD.replace("port = 9001", 'admin = "yes"'))
+    assert "admin = " in (Path(__file__).parents[1] / "config.example.toml").read_text(encoding="utf-8")
+
+
 def test_home_is_expanded_in_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     config = load_config(write(tmp_path, "[[source]]\nname = \"only\"\nruns = \"~/runs\"\n"))
@@ -293,7 +302,7 @@ def test_a_name_the_program_does_not_know_is_refused_where_it_stands(tmp_path):
     assert "reference 'model-x.maker'" in words and "'lable'" in words and "label" in words
     assert "[studio]" in refused(tmp_path, GOOD.replace("port = 9001", "prot = 9001"))
     # The studio had a switch of this name once, so a config from then says so by name.
-    assert "[studio]: 'presenting' is not a setting. Settings are port, rules, cache and data" in refused(
+    assert "[studio]: 'presenting' is not a setting. Settings are port, rules, cache, data and admin" in refused(
         tmp_path, GOOD.replace("port = 9001", "presenting = false"))
 
 

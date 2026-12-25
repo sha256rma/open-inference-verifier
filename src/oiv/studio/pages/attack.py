@@ -368,20 +368,22 @@ def add(app: FastAPI, studio: Studio) -> None:
                 continue  # the button says what is wrong with it when it is pressed
         return others(now, asked, model, questions) if questions else [], list(near.values())
 
-    def pick(request: Request, now: Now):
+    def pick(request: Request, now: Now, mechanism: str = ""):
+        """The reports to choose from. With `mechanism`, only those it measured something in, and it stays chosen."""
         shown = []
         for report in studio.reports.all():
-            if len(shown) < PICKS and (targets(report, now.library) or on_proof(report, now.library)):
-                shown.append(card(report))
+            found = [target.mechanism.id for target in targets(report, now.library)] + [proof.id for proof in [on_proof(report, now.library)] if proof]
+            if len(shown) < PICKS and found and (not mechanism or mechanism in found):
+                shown.append({**card(report), "mechanism": mechanism})
         return studio.page(request, "attack.html", place="attack", title="Attack", picks=shown, report=None)
 
     @app.get("/attack")
-    def show(request: Request, report: str = "", run: str = "", at: str = ""):
+    def show(request: Request, report: str = "", run: str = "", at: str = "", mechanism: str = ""):
         now, waiting = studio.taken(request)
         if waiting is not None:
             return waiting
         if not report:
-            return pick(request, now)
+            return pick(request, now, mechanism)
         loaded = studio.reports.load(report)
         if loaded is None:
             return studio.not_found(request, "report", ("/attack", "Attack"))
@@ -391,15 +393,16 @@ def add(app: FastAPI, studio: Studio) -> None:
         if not found:
             return studio.notice(request, "There is nothing to attack in this report", ["No mechanism with a line or a mark measured anything in it."],
                                  back=("/attack", "Attack"), place="attack")
-        return draw(request, now, loaded, found, run, at)
+        return draw(request, now, loaded, found, run, at, mechanism=mechanism)
 
-    def draw(request: Request, now: Now, loaded: dict, found: list[Target], run: str, at: str = "", refused: str = ""):
+    def draw(request: Request, now: Now, loaded: dict, found: list[Target], run: str, at: str = "", refused: str = "", mechanism: str = ""):
         """The page of one report. `refused` is what a form asked for that cannot be had, in a sentence."""
         job = studio.jobs.get(run) if run else None
         if job is not None and ((job.kind, job.about) != ("attack", loaded["id"]) or job.view["on"] not in {target.key for target in found}):
             job = None
         models, altered = offers(now, found)
-        view = job.view if job else {"on": found[-1].key, "how": "other" if models else "copy" if altered else "saved", "other": "", "copy": "",
+        first = next((target for target in found if target.mechanism.id == mechanism), found[-1])
+        view = job.view if job else {"on": first.key, "how": "other" if models else "copy" if altered else "saved", "other": "", "copy": "",
                                      "share": SHARE}
         target = next(target for target in found if target.key == view["on"])
         measured = view.get("found") or attack.Found()

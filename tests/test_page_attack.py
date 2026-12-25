@@ -58,14 +58,14 @@ def send(client, **fields):
 @pytest.fixture(scope="module")
 def plain(tmp_path_factory):
     """A studio with one report, in which no other model answered the questions."""
-    client = start(build_audit_world(tmp_path_factory.mktemp("plain")))
+    client = start(build_audit_world(tmp_path_factory.mktemp("plain")), admin=True)
     return client, verified(client)
 
 
 @pytest.fixture(scope="module")
 def attacked(tmp_path_factory):
     """A studio in which another model's answers took the place of every answer, once for each note."""
-    client = start(with_another_model(tmp_path_factory.mktemp("attacked")))
+    client = start(with_another_model(tmp_path_factory.mktemp("attacked")), admin=True)
     report = verified(client)
     return client, report, {on: send(client, report=report, on=on, how="other", other=other_model(client), do="run") for on in (TOKENS, FIRST)}
 
@@ -73,14 +73,14 @@ def attacked(tmp_path_factory):
 @pytest.fixture(scope="module")
 def wide(tmp_path_factory):
     """A studio over a wide world, in which another model's answers took the place of every answer and the scale read the sessions."""
-    client = start(with_another_model(tmp_path_factory.mktemp("wide"), wide=True))
+    client = start(with_another_model(tmp_path_factory.mktemp("wide"), wide=True), admin=True)
     report = verified(client)
     return client, report, send(client, report=report, on=TEXT, how="other", other=other_model(client), do="run")
 
 
 @pytest.fixture
 def own(tmp_path):
-    client = start(with_another_model(tmp_path / "world"))
+    client = start(with_another_model(tmp_path / "world"), admin=True)
     return client, verified(client)
 
 
@@ -133,7 +133,7 @@ def scale_of(report):
 
 # which session ----------------------------------------------------------------------------
 def test_without_a_verified_session_the_page_leads_to_the_sessions(tmp_path):
-    text = page(start(build_audit_world(tmp_path / "world")), "/attack")
+    text = page(start(build_audit_world(tmp_path / "world"), admin=True), "/attack")
     assert "Verify a session first" in words(text) and re.search(r'<a class="button main" href="/">', text)
 
 
@@ -142,6 +142,16 @@ def test_verified_sessions_are_there_to_pick_from(plain):
     text = page(client, "/attack")
     card = re.search(rf'(?s)<a class="pick" href="/attack\?report={report}".*?</a>', text).group(0)
     assert "Maker" in words(card) and "model-x" in words(card) and re.search(r"\d\d:\d\d", words(card)) and "data-outcome" in card
+
+
+def test_the_attack_button_of_a_mechanism_leads_to_its_reports_with_it_chosen(attacked):
+    client, report, _ = attacked
+    text = page(client, "/attack?mechanism=token-count")
+    assert re.search(rf'<a class="pick" href="/attack\?report={report}&amp;mechanism=token-count"', text)
+    chosen = page(client, f"/attack?report={report}&mechanism=token-count")
+    assert re.search(rf'value="{TOKENS}" checked', chosen) and not re.search(rf'value="{TEXT}" checked', chosen)
+    assert re.search(rf'value="{FIRST}" checked', page(client, f"/attack?report={report}&mechanism=first-token"))
+    assert '<a class="pick"' not in page(client, "/attack?mechanism=nobody")
 
 
 def test_a_report_that_is_gone_is_not_found(plain):
@@ -271,7 +281,7 @@ def test_a_model_with_many_sessions_is_offered_once_and_one_of_them_is_read(tmp_
     root = with_another_model(tmp_path / "world")
     for name in ("few", "fewer"):
         answered_by_another(root, name, 4)
-    client = start(root)
+    client = start(root, admin=True)
     report, read, real = verified(client), [], page_module.load_turns
     monkeypatch.setattr(page_module, "load_turns", lambda session: read.append(session.route) or real(session))
     text = page(client, f"/attack?report={report}")

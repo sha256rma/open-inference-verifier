@@ -163,7 +163,8 @@ def test_the_list_can_be_held_to_one_outcome(bare):
 
 
 # one report -----------------------------------------------------------------------------
-def test_a_report_has_a_page_of_its_own(pressed):
+def test_a_report_has_a_page_of_its_own(pressed, monkeypatch):
+    monkeypatch.setattr(pressed.app.state.studio, "owner", True)  # the admin, who can attack a result
     report = reports(pressed).all()[2]
     text = page(pressed, f"/reports/{report['id']}")
     said = words(text)
@@ -258,11 +259,12 @@ def test_a_report_of_the_format_before_reads_in_its_own_words(bare):
     assert re.fullmatch(r"Alpha model-x Differs 40 of 40 1[56] January 2027, \d\d:\d\d", line(rows(page(bare, "/reports"))[made]))
 
 
-def test_the_page_says_what_it_was_held_against(pressed):
+def test_the_page_says_what_it_was_held_against(pressed, monkeypatch):
+    monkeypatch.setattr(pressed.app.state.studio, "owner", True)  # the admin, who can open a reference
     report = reports(pressed).all()[0]
     box = part(page(pressed, f"/reports/{report['id']}"), "What it was held against")
     said, digest = words(box), report["reference"][0]["digest"]
-    assert "Maker's service" in said and "Trusted source Example Lab" in said and re.search(r"Holds [\d,]+ answers", said)
+    assert "Maker's service" in said and "Reference source Example Lab" in said and re.search(r"Holds [\d,]+ answers", said)
     assert digest[:12] in said and f'data-copy="{digest}"' in box
     assert 'href="/mechanisms/references/model-x.maker"' in box, "a reference that is still there can be opened"
 
@@ -342,7 +344,7 @@ def test_two_references_and_a_mechanism_of_ones_own(bare):
         "My model X, text audit Held against Answers of a past session", "Token count Held against Maker's service",
         "My model X, token count Held against Answers of a past session"]
     said = words(part(text, "What it was held against"))
-    assert "Maker's service" in said and "Trusted source Yourself" in said and "60 answers" in said
+    assert "Maker's service" in said and "60 answers" in said and "Trusted source" not in said and "Yourself" not in said, "only the admin sees the source"
     assert [row[0] for row in table(page(bare, f"/reports/{keep(bare)}"))] == ["Text audit", "Token count"], "with one reference there is nothing to tell apart"
 
 

@@ -323,6 +323,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         whys = [c.why for c in choices]  # one mechanism can have a reason of its own, and what stands in the way of most is told
         shown["why"] = "No mechanism is there for this session." if not whys else whys[0] if choices[0].reference is None else max(whys, key=whys.count)
         shown["build"] = not choices or any(c.reference is None or c.why == NO_QUESTION for c in choices)
+        # Somebody who is no admin reads one plain sentence, unless a reference that is there could not be loaded.
+        shown["broken"] = any(c.why.lower().startswith("reference '") for c in choices)
         return shown
 
     def panel(now: Now, session: Session, turns: list, run: str) -> dict:
@@ -340,13 +342,15 @@ def add(app: FastAPI, studio: Studio) -> None:
         can = [c for c in choices if c.how != "cannot"] if session.kind != proofs.KIND or not session.error else []
         last = studio.reports.last_for(session.id)
         shown = {
-            "trusted": library.trusted().name if session.kind != proofs.KIND else "", "state": "ready" if can else "none" if key else "key", "run": run if job else "",
+            # what the answers get compared with, by the reference's own label and never by the service it came from
+            "compared": next((c.reference.label for c in [*can, *choices] if c.reference is not None and session.kind != proofs.KIND), ""),
+            "state": "ready" if can else "none" if key else "key", "run": run if job else "",
             # A proof counts for a model only against fingerprints the config names, so the pane says when it names none.
             "pinned": session.kind == proofs.KIND and any(library.terms(c.mechanism)["trusted"] for c in choices),
             # The mechanisms that decide come first, since the scale is what the pane is about.
             "cards": sorted((choice_view(c, c.mechanism.id in chosen if job else c.mechanism.on, found.get(c.mechanism.id)) for c in choices),
                             key=lambda card: not card["decides"]),
-            "why": "", "build": False, "said": "", "answers": view.get("answers", 0), "total": view.get("total", 0), "result": None, "trouble": "",
+            "why": "", "build": False, "broken": False, "said": "", "answers": view.get("answers", 0), "total": view.get("total", 0), "result": None, "trouble": "",
             "detail": "", "asked": view.get("asked", ""), "last": {"id": last["id"], "at": words.when(last.get("at"))} if last and not job else None,
             "ask": {"host": words.shown(plans[0].listing.host), "requests": sum(len(plan.jobs) for plan in plans),
                     "dollars": f"${sum(plan.most for plan in plans):,.2f}"} if plans else None,
@@ -436,12 +440,14 @@ def add(app: FastAPI, studio: Studio) -> None:
         session = now.workspace.session(session_id)
         if session is None:
             return studio.not_found(request, "session")
-        chosen, library = set(sent.getlist("mechanism")), now.library
+        library = now.library
         try:
             turns = opened.turns(session)
         except SourceError:  # its page says why
             return RedirectResponse(f"/sessions/{session_id}", status_code=303)
         choices, plans = choices_for(library, session, turns)
+        # Only the admin picks mechanisms. Everybody else gets every one that is on, as the pane promised.
+        chosen = set(sent.getlist("mechanism")) if studio.admin() else {c.mechanism.id for c in choices if c.mechanism.on}
         choices, key = [c for c in choices if c.mechanism.id in chosen], library.home.key(asking.KEY)
         if not any(c.how in ("saved", "proof") or c.how == "ask" and key for c in choices):
             return RedirectResponse(f"/sessions/{session_id}", status_code=303)

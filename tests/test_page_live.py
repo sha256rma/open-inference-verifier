@@ -120,7 +120,7 @@ def test_a_studio_without_any_reference_says_what_to_do_first(tmp_path, monkeypa
     root = tmp_path / "bare"
     root.mkdir()
     (root / "config.toml").write_text(f'[studio]\ncache = "{root}/cache"\ndata = "{root}/data"\n')
-    text = page(start(root), LIVE)
+    text = page(start(root, admin=True), LIVE)
     assert "Build a reference" in words(text) and 'href="/mechanisms/new"' in text
 
 

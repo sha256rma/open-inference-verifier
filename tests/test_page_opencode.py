@@ -317,10 +317,11 @@ def known(world, monkeypatch):
 
 
 @pytest.fixture
-def wide(known):
+def wide(known, monkeypatch):
     """The same session with a key saved and a mechanism built here over the wider made-up world, and that mechanism's id.
-    Five questions are too few for the evidence to reach a line, and these fifty are enough."""
+    Five questions are too few for the evidence to reach a line, and these fifty are enough. The admin picks that mechanism alone."""
     client, chosen = known
+    monkeypatch.setattr(client.app.state.studio, "owner", True)
     library = client.app.state.studio.now().library
     library.home.save_key("openrouter", KEY)
     wide_folder(library.home.place("references", OWN), id=OWN, model=MODEL, label="Alpha's own service", kind="trusted-host")

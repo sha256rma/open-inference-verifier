@@ -28,6 +28,13 @@
     <ul class="side-foot">
       <li><a href="/settings"{% if frame.place == "settings" %} aria-current="page"{% endif %} title="Keys">{{ ui.icon("key") }}<span class="side-label">Keys</span></a></li>
     </ul>
+{% if frame.admin %}
+    <ul class="side-admin" aria-label="Admin">
+{% for name, (address, label, icon, step) in owned.items() %}
+      <li><a href="{{ address }}"{% if frame.place == name %} aria-current="page"{% endif %} title="{{ label }}">{{ ui.icon(icon) }}<span class="side-label">{{ label }}</span></a></li>
+{% endfor %}
+    </ul>
+{% endif %}
   </nav>
   <main id="main" tabindex="-1" data-place="{{ frame.place }}">
 {% if frame.stale %}<p class="banner" role="status">The files changed and could not be read again, so this page shows what was read before. {{ frame.stale }}</p>{% endif %}

@@ -35,10 +35,13 @@ FORM = 200_000  # characters of a form, which is more than any page here sends
 # The pages in the sidebar, by the name a page gives itself: its address, its label, its icon and the step it shows.
 PLACES = {
     "sessions": ("/", "Sessions", "sessions", "Audit and prove"),
-    "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
     "live": ("/live", "Live calls", "bolt", "Pay"),
-    "attack": ("/attack", "Attack", "target", "Attack"),
     "reports": ("/reports", "Reports", "report", "Report"),
+}
+# The pages for the owner alone, which the config turns on with admin, in the same shape.
+ADMIN = {
+    "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
+    "attack": ("/attack", "Attack", "target", "Attack"),
 }
 # What a page says when the files could not be read, by the step that failed: what happened, then what to do about it.
 FAILED = {
@@ -104,6 +107,7 @@ class Studio:
         self.state, self.error = "reading", ""
         self.where = ""  # the step that failed while the state is "failed", a key of FAILED
         self.stale = ""  # what could not be read again, while the pages still show an earlier read
+        self.owner: bool | None = None  # the config's admin switch, unknown until a read succeeds
         self.jobs = Jobs(threaded)
         self._watched: list[Path] = [self.config_path]
         self._seen: dict | None = None
@@ -112,7 +116,7 @@ class Studio:
         self._proxies: dict[str, ProxyDb | None] = {}
         self._templates = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True, undefined=StrictUndefined,
                                       trim_blocks=True, lstrip_blocks=True)
-        self._templates.globals.update(version=_version(), places=PLACES, words=words)
+        self._templates.globals.update(version=_version(), places=PLACES, owned=ADMIN, words=words)
 
     @property
     def home(self) -> Home:
@@ -171,7 +175,7 @@ class Studio:
         marked = [session.path for session in workspace.sessions if session.error]
         self._watched += marked
         self._seen = {**self._seen, **{str(path): _stamp(path) for path in marked}}
-        self._show(workspace=workspace, library=library, state="ready", where="", stale="")
+        self._show(workspace=workspace, library=library, owner=config.admin, state="ready", where="", stale="")
 
     def start(self) -> threading.Thread | None:
         """Reads on a thread of its own, so pages answer in the meantime. None when one is at it already."""
@@ -206,13 +210,17 @@ class Studio:
             self.open()
 
     # pages ------------------------------------------------------------------------------
+    def admin(self) -> bool:
+        """True when the config turns on the pages for the owner alone."""
+        return self.owner is True
+
     def page(self, request: Request, template: str, *, place: str = "", title: str = "", status: int = 200, **context) -> HTMLResponse:
         """One page inside the frame every page shares. `place` is the page's name in the sidebar."""
         cookies = request.cookies
         # Without a cookie the theme is left out, and the page follows what the system is set to.
         frame = {"place": place, "title": title, "theme": theme if (theme := cookies.get("oiv-theme")) in ("light", "dark") else "",
                  "folded": {part for part in cookies.get("oiv-folded", "").split(".") if part}, "stale": words.shown(self.now().stale),
-                 "address": request.url.path}
+                 "address": request.url.path, "admin": self.admin()}
         # Stored text can hold half of a two-part character, and a page with one in it cannot be sent.
         return HTMLResponse(whole_text(self._templates.get_template(template).render(frame=frame, **context)), status_code=status)
 

@@ -25,26 +25,26 @@ LATE = 1_800_000_000.0 + 9 * 86400  # after every session of the made-up audit
 @pytest.fixture(scope="module")
 def studio(tmp_path_factory):
     """A studio in which nobody pressed anything. No test may press a button in it."""
-    return start(build_audit_world(tmp_path_factory.mktemp("studio")))
+    return start(build_audit_world(tmp_path_factory.mktemp("studio")), admin=True)
 
 
 @pytest.fixture(scope="module")
 def pressed(tmp_path_factory):
     """A studio in which three sessions were verified. The addresses the button led to are kept beside it."""
-    client = start(build_audit_world(tmp_path_factory.mktemp("pressed"), wide=True))
+    client = start(build_audit_world(tmp_path_factory.mktemp("pressed"), wide=True), admin=True)
     led = {route: press(client, session_id(client, "audit1", route)).headers["location"] for route in ("fp8_other2", "wl_node_same1", "wl_node_same0")}
     return client, led
 
 
 @pytest.fixture
 def own(tmp_path):
-    return start(build_audit_world(tmp_path / "world"))
+    return start(build_audit_world(tmp_path / "world"), admin=True)
 
 
 @pytest.fixture
 def wide(tmp_path):
     """A studio of a test's own in which the evidence can reach a line."""
-    return start(build_audit_world(tmp_path / "world", wide=True))
+    return start(build_audit_world(tmp_path / "world", wide=True), admin=True)
 
 
 def plain_session(root, name, per_question=8, **changes):
@@ -286,7 +286,7 @@ def test_the_list_and_an_answer_look_at_no_reference(own, monkeypatch):
 
 def test_the_mechanisms_can_be_picked(studio):
     text = part(page(studio, f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}"), "Verification")
-    assert "Trusted source Example Lab Change" in words(text)
+    assert "Compared with Maker's service" in words(text) and "Example Lab" not in words(text)
     for name in ("token-count", "first-token", "text-audit"):
         assert re.search(rf'<input type="checkbox" role="switch" name="mechanism" value="{name}" checked', text), name
     assert "Nothing is sent." in words(text)
@@ -294,7 +294,7 @@ def test_the_mechanisms_can_be_picked(studio):
 
 def test_a_session_of_a_model_without_a_reference(studio):
     text = part(page(studio, f"/sessions/{session_id(studio, None, 'gamma')}"), "Verification")
-    assert "Example Lab has no reference for this model." in words(text) and "Build a mechanism for it" in words(text)
+    assert "Example Lab has no reference for this model." in words(text) and "Build a verification" in words(text)
     assert "Verify inference" not in words(text)
 
 
@@ -307,7 +307,7 @@ def test_a_session_that_names_no_model_opens_and_offers_no_verification(tmp_path
     write_jsonl(tmp_path / "runs" / "alpha.jsonl", [{key: value for key, value in line("t1-fruit", "Pear").items() if key != "model"}])
     (tmp_path / "config.toml").write_text(f'[studio]\ncache = "{tmp_path}/cache"\ndata = "{tmp_path}/made"\n\n[[source]]\nname = "past"\nruns = "{tmp_path}/runs"\n',
                                           encoding="utf-8")
-    client = start(tmp_path)
+    client = start(tmp_path, admin=True)
     text = page(client, f"/sessions/{session_id(client, None, 'alpha')}")
     assert "Not named" in words(part(text, "Session")) and "1 question, 1 answer" in words(part(text, "Session"))
     assert "Verify inference" not in words(part(text, "Verification"))
@@ -324,7 +324,7 @@ def test_a_mechanism_that_cannot_run_on_a_session_says_so_before_the_press(own, 
 def test_a_mechanism_the_reference_holds_nothing_for_says_so_before_the_press(tmp_path):
     root = build_audit_world(tmp_path / "world")
     without_probabilities(root / "runs" / "ref" / "wl_node_maker.jsonl")
-    client = start(root)
+    client = start(root, admin=True)
     text = part(page(client, f"/sessions/{session_id(client, 'audit1', 'fp8_other2')}"), "Verification")
     assert "The reference holds no token probabilities." in words(text) and 'value="first-token" disabled' in text
 
@@ -334,16 +334,16 @@ def test_a_session_that_asked_other_questions_offers_to_build_a_mechanism_for_it
     page(own, "/")  # the next page finds the new file
     some = session_id(own, "late", "fp8_other")
     said = verification(own, f"/sessions/{some}")
-    assert "The reference holds none of these questions." in said and "Build a mechanism for it" in said and "Verify inference" not in said
+    assert "The reference holds none of these questions." in said and "Build a verification" in said and "Verify inference" not in said
 
 
 def test_a_session_that_asked_other_questions_is_told_so_when_one_mechanism_has_a_reason_of_its_own(tmp_path):
     root = build_audit_world(tmp_path / "world")
     without_probabilities(root / "runs" / "ref" / "wl_node_maker.jsonl")
     write_jsonl(root / "runs" / "late" / "fp8_other.jsonl", [line("t9-weather", "Rain", ts=LATE + i, provider="hub:Late") for i in range(4)])
-    client = start(root)
+    client = start(root, admin=True)
     said = verification(client, f"/sessions/{session_id(client, 'late', 'fp8_other')}")
-    assert "The reference holds none of these questions." in said and "Build a mechanism for it" in said
+    assert "The reference holds none of these questions." in said and "Build a verification" in said
 
 
 def test_a_session_without_an_answer_opens_and_offers_nothing(own, tmp_path):
@@ -376,7 +376,7 @@ def test_a_session_file_that_cannot_be_opened_any_more_is_told_and_nothing_is_me
 def test_a_session_file_that_is_a_folder_measures_nothing(tmp_path):
     root = build_audit_world(tmp_path / "world")
     (root / "runs" / "late" / "folder.jsonl").mkdir(parents=True)
-    client = start(root)
+    client = start(root, admin=True)
     some = session_id(client, "late", "folder")
     assert press(client, some).headers["location"] == f"/sessions/{some}" and client.get(f"/sessions/{some}/questions/t1-fruit").status_code == 503
     assert words(page(client, f"/sessions/{some}")).count("could not be read.") == 1, "the page says it once"
@@ -555,7 +555,7 @@ def held(tmp_path, monkeypatch):
         return verify(library, reports, subject, choices, turns, job, **more)
 
     monkeypatch.setattr("oiv.studio.pages.sessions.verify", waiting)
-    client = start(build_audit_world(tmp_path / "world", wide=True), background=True)
+    client = start(build_audit_world(tmp_path / "world", wide=True), background=True, admin=True)
     until(lambda: client.app.state.studio.state == "ready")
     yield client, let, began
     let.set()
@@ -745,7 +745,7 @@ def test_a_question_opens_whatever_its_id_is_and_no_address_shows_a_secret(tmp_p
     ids = ["a/b", "a b", 'q"x', "..", ".", "", "t1#x", "t1?x", "100%", "~a1", "\u00e9t\u00e9", "\u05e9\u05dc\u05d5\u05dd", "x" * 300, DECOY_SECRETS[2]]
     root = build_audit_world(tmp_path / "world")
     write_jsonl(root / "runs" / "late" / "ids.jsonl", [{**line("t1-fruit", f"Answer {i}.", ts=LATE + i), "q": name} for i, name in enumerate(ids)])
-    client = start(root)
+    client = start(root, admin=True)
     text = page(client, f"/sessions/{session_id(client, 'late', 'ids')}")
     assert DECOY_SECRETS[2] not in text and "A question without a name" in text
     addresses = [html.unescape(address) for address in re.findall(r'data-src="([^"]+)"', text)]
@@ -852,7 +852,7 @@ def test_names_from_the_config_are_masked_too(tmp_path):
     config = root / "config.toml"
     text = config.read_text(encoding="utf-8").replace('hub = "Hub"', f'hub = "Hub {DECOY_SECRETS[0]}"').replace('name = "direct"', f'name = "direct {DECOY_SECRETS[2]}"')
     config.write_text(text.replace('label = "', f'label = "{DECOY_SECRETS[1]} '), encoding="utf-8")
-    client = start(root)
+    client = start(root, admin=True)
     some = session_id(client, "audit1", "fp8_other2")
     pages = [page(client, path) for path in ("/", f"/sessions/{some}", press(client, some).headers["location"])]
     assert not any(secret in text for text in pages for secret in DECOY_SECRETS) and "Hub [redacted]" in pages[1]
@@ -865,7 +865,7 @@ def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
     write_jsonl(tmp_path / "runs" / "gamma.jsonl", [{**line("t1-tool", answer), "lp": cut}])
     (tmp_path / "config.toml").write_text(f'[studio]\ncache = "{tmp_path}/cache"\ndata = "{tmp_path}/made"\n\n[[source]]\nname = "direct"\nruns = "{tmp_path}/runs"\n',
                                           encoding="utf-8")
-    client = start(tmp_path)
+    client = start(tmp_path, admin=True)
     text = page(client, f"/sessions/{session_id(client, None, 'gamma')}/turns/0")
     assert "Token probabilities" in text and "are not shown" in text and 'class="token"' not in text and "[redacted]" in text and "decoy" not in text
 
