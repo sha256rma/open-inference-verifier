@@ -17,7 +17,7 @@ TEXT, TOKENS, FIRST = "text-audit:text-audit", "token-count:token-count", "first
 LINES = ["10", "15", "20", "25", "30", "40"]
 NOTE = "What a host reports about itself decides nothing, so this mark changes no outcome."
 NO_LINE = "Set the line between 10 and 40 points."
-PARTS = "OIV found no honest run to use. These sessions are parts of the reference itself, and OIV compares each with the rest of it."
+PARTS = "OIV found no honest run to use. It took these sessions from the reference itself and compares each with the rest of it."
 
 
 def answered_by_another(root, name="delta", count=16, questions=None):

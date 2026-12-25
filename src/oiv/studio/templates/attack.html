@@ -3,7 +3,7 @@
 <script src="/static/attack.js?v={{ version }}" defer></script>{% endblock %}
 
 {# Where the honest sessions come from. `picked` says how the ones after the whole runs were made. #}
-{% macro whence(runs, picked) %}{{ ui.info(("These sessions come from " ~ words.plural(runs, "honest run") ~ ", first whole, then " ~ picked ~ ". OIV compares no session with itself. So few runs cannot show all that changes over time.") if runs else "OIV found no honest run to use. These sessions are parts of the reference itself, and OIV compares each with the rest of it. The reference was answered all at once, so they show nothing that changes over time.") }}{% endmacro %}
+{% macro whence(runs, picked) %}{{ ui.info(("These sessions come from " ~ words.plural(runs, "honest run") ~ ", first whole, then " ~ picked ~ ". OIV compares no session with itself. So few runs cannot show all that changes over time.") if runs else "OIV found no honest run to use. It took these sessions from the reference itself and compares each with the rest of it. The reference answered all at once, so they show nothing that changes over time.") }}{% endmacro %}
 
 {# A note. Its sessions on one line, with the mark across it. #}
 {% macro sheet(r, busy) %}
