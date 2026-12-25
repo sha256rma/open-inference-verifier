@@ -148,11 +148,19 @@ def test_a_file_that_was_read_is_named_the_short_way_with_the_line_it_started_at
     assert lines(body) == [said] and blocks(body, "did-back") == ["flour\nsugar"] and str(Path.home()) not in body
 
 
-def test_a_long_path_keeps_its_end_on_the_line_and_shows_whole_once_opened(session):
+def test_a_path_keeps_its_end_in_sight_and_shows_whole_once_its_line_is_opened(session):
     path = "/home/cook/" + "deep/" * 80 + "pie.txt"
-    body = shown(session, call("read", {"path": path}, "flour"))
-    (line,) = lines(body)
-    assert line.endswith("deep/pie.txt") and len(line) < 80 and blocks(body, "did-code") == [path]
+    body = shown(session, call("read", {"path": path}, "flour"), call("shell", {"command": "ls " + path}, "pie.txt"))
+    assert lines(body) == [f"Read {path}", "Ran a command " + f"ls {path}"[:149] + "\u2026"]
+    assert '<code class="did-what" data-whole data-tail>' in body and body.count("data-whole") == 1, "the command stands whole under its line"
+    assert "direction: rtl" in sets(".did-what[data-tail]"), "a line too short for a path cuts its start and keeps the name of the file"
+    assert "white-space: normal" in sets(".did[open] > summary .did-what[data-whole]")
+
+
+def test_a_path_or_an_address_past_all_reason_is_cut(session):
+    path, address = "/home/cook/" + "deep/" * 400 + "pie.txt", "https://example.org/" + "pie/" * 400
+    read, fetched = lines(shown(session, call("read", {"path": path}, "flour"), call("webfetch", {"url": address}, "pie")))
+    assert read == "Read \u2026" + path[-999:] and fetched == "Fetched " + address[:999] + "\u2026"
 
 
 def test_a_file_that_was_written_shows_what_went_into_it(session):

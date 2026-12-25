@@ -106,12 +106,16 @@ p.did, .did > summary { display: flex; align-items: center; gap: 8px; }
 .did-words { flex: none; color: var(--ink); }
 .did-what, .did-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .did-what { color: var(--ink); font-size: 12.5px; }
-.did-bad, .did-note { flex: none; font-size: 12.5px; }
+/* A path says most at its end, so a line too short for it cuts its start. An opened line shows all of what it holds. */
+.did-what[data-tail] { direction: rtl; text-align: left; }
+.did[open] > summary .did-what[data-whole], p.did .did-what[data-whole] { direction: ltr; overflow: visible; white-space: normal; }
+.did-fact, .did-bad, .did-note { flex: none; font-size: 12.5px; }
 .did-bad { color: var(--trouble); font-weight: 600; }
 .did > summary > .icon:last-child { margin-left: auto; color: var(--ink-3); transition: transform .15s; }
 .did[open] > summary > .icon:last-child { transform: rotate(180deg); }
 /* What stands under an opened line. Code and what came back keep their lines and scroll inside their own block. */
 .did-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 0 6px 23px; color: var(--ink); }
+.did-detail > .prose { color: var(--ink-2); }
 .did-code, .did-back, .did-diff { max-width: 100%; max-height: 340px; overflow: auto; white-space: pre; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; tab-size: 4; }
 .did-code { padding: 9px 11px; border-radius: var(--round); background: var(--sunk); }
 .did-back { padding: 1px 0 1px 11px; border-left: 2px solid var(--line-strong); color: var(--ink-2); }

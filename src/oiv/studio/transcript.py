@@ -15,8 +15,9 @@ from oiv.redact import redact
 from oiv.sessions import opencode
 from oiv.studio import prose, words
 
-LINE = 150  # letters of a command, an address or a pattern on its line
-FITS = 60  # letters of a path on its line, which is about what a narrow pane has room for
+LINE = 150  # letters of a command, a name or a first thought on its line
+WHOLE = 1000  # letters of a path, an address or a pattern on its line, which shows them all once it is opened
+FITS = 60  # letters of an input that fit on its row. A longer one gets a block
 TOLD = 4000  # letters of one text that are shown
 MATCHED = 300  # lines of an edit that are compared one by one. A longer edit shows all that went out, then all that came in
 WAITING = ("pending", "streaming", "running")  # what OpenCode calls a tool until it is done
@@ -83,15 +84,10 @@ def _rows(given: dict) -> list[dict]:
     return [{"kind": "rows", "rows": rows}] if rows else []
 
 
-def _place(given: dict) -> tuple[str, list[dict]]:
-    """A file's place as its line has it, and the whole of it where the line holds only its end."""
+def _place(given: dict) -> str:
+    """A file's place, the short way. One that is too long keeps its end, where the name of the file stands."""
     path = words.short_path(_said(given, "path", "filePath"))
-    return (path, []) if len(path) <= FITS else ("\u2026" + path[1 - FITS:], _block("code", path))
-
-
-def _head(text: str) -> tuple[str, list[dict]]:
-    """A pattern or an address as its line has it, and the whole of it where the line may not hold it all."""
-    return words.excerpt(text, LINE), _block("code", text) if len(text) > FITS or "\n" in text else []
+    return path if len(path) <= WHOLE else "\u2026" + path[1 - WHOLE:]
 
 
 def _changed(old: str, new: str) -> list[dict]:
@@ -110,14 +106,19 @@ def _changed(old: str, new: str) -> list[dict]:
 
 
 # a line for each tool ----------------------------------------------------------------------
-def _line(icon: str, did: str, what: str = "", more: str = "", detail=()) -> dict:
-    """One thing the model did. `what` is of the session and goes in mono, `more` is said in quiet ink."""
-    return {"kind": "did", "icon": icon, "did": did, "what": what, "more": more, "bad": "", "note": "", "detail": list(detail)}
+def _line(icon: str, did: str, what: str = "", more: str = "", detail=(), fact: str = "", whole: bool = True, tail: bool = False) -> dict:
+    """One thing the model did. `what` is of the session and goes in mono, `more` is said in quiet ink, and a `fact` is short.
+
+    A line that holds the whole of `what` shows all of it once it is opened. Where the end of it says most, as in a
+    path, a line too short for it cuts its start."""
+    return {"kind": "did", "icon": icon, "did": did, "what": what, "whole": whole, "tail": tail, "more": more, "fact": fact,
+            "bad": "", "note": "", "detail": list(detail)}
 
 
 def _shell(given: dict, noted: dict) -> dict:
     command, left = _said(given, "command"), _number(noted, "exit")
-    line = _line("terminal", "Ran a command", words.excerpt(command.strip().split("\n")[0], LINE), detail=_block("code", command) or _rows(given))
+    line = _line("terminal", "Ran a command", words.excerpt(command.strip().split("\n")[0], LINE), detail=_block("code", command) or _rows(given),
+                 whole=False)
     line["bad"] = f"Exit {left}" if left else ""
     return line
 
@@ -127,39 +128,39 @@ def _execute(given: dict, noted: dict) -> dict:
 
 
 def _read(given: dict, noted: dict) -> dict:
-    (path, whole), first = _place(given), _number(given, "offset") or 1
-    return _line("report", "Read" if path else "Read a file", path, f"from line {words.number(first)}" if first > 1 else "",
-                 whole if path else _rows(given))
+    path, first = _place(given), _number(given, "offset") or 1
+    return _line("report", "Read" if path else "Read a file", path, detail=[] if path else _rows(given),
+                 fact=f"from line {words.number(first)}" if first > 1 else "", tail=True)
 
 
 def _write(given: dict, noted: dict) -> dict:
-    (path, whole), content = _place(given), given.get("content")
+    path, content = _place(given), given.get("content")
     if not path or not isinstance(content, str):
-        return _line("pencil", "Wrote" if path else "Wrote a file", path, detail=_rows(given))
-    return _line("pencil", "Wrote", path, detail=whole + _block("code", words.shown(content)))
+        return _line("pencil", "Wrote" if path else "Wrote a file", path, detail=_rows(given), tail=True)
+    return _line("pencil", "Wrote", path, detail=_block("code", words.shown(content)), tail=True)
 
 
 def _edit(given: dict, noted: dict) -> dict:
-    (path, whole), old, new = _place(given), given.get("oldString"), given.get("newString")
+    path, old, new = _place(given), given.get("oldString"), given.get("newString")
     if not path or not isinstance(old, str) or not isinstance(new, str):
-        return _line("pencil", "Edited" if path else "Edited a file", path, detail=_rows(given))
-    return _line("pencil", "Edited", path, detail=whole + _changed(words.shown(old), words.shown(new)))
+        return _line("pencil", "Edited" if path else "Edited a file", path, detail=_rows(given), tail=True)
+    return _line("pencil", "Edited", path, detail=_changed(words.shown(old), words.shown(new)), tail=True)
 
 
 def _fetched(given: dict, noted: dict) -> dict:
-    address, whole = _head(_said(given, "url"))
-    return _line("globe", "Fetched" if address else "Fetched a page", address, detail=whole if address else _rows(given))
+    address = words.excerpt(_said(given, "url"), WHOLE)
+    return _line("globe", "Fetched" if address else "Fetched a page", address, detail=[] if address else _rows(given))
 
 
 def _grep(given: dict, noted: dict) -> dict:
-    (pattern, whole), found = _head(_said(given, "pattern")), _number(noted, "matches")
-    return _line("search", "Searched for" if pattern else "Searched", pattern,
-                 "" if found is None else f"{words.number(found)} match{'' if found == 1 else 'es'}", whole if pattern else _rows(given))
+    pattern, found = words.excerpt(_said(given, "pattern"), WHOLE), _number(noted, "matches")
+    return _line("search", "Searched for" if pattern else "Searched", pattern, detail=[] if pattern else _rows(given),
+                 fact="" if found is None else f"{words.number(found)} match{'' if found == 1 else 'es'}")
 
 
 def _glob(given: dict, noted: dict) -> dict:
-    (pattern, whole), found = _head(_said(given, "pattern")), _number(noted, "count")
-    return _line("search", "Looked for files", pattern, "" if found is None else words.plural(found, "file"), whole if pattern else _rows(given))
+    pattern, found = words.excerpt(_said(given, "pattern"), WHOLE), _number(noted, "count")
+    return _line("search", "Looked for files", pattern, detail=[] if pattern else _rows(given), fact="" if found is None else words.plural(found, "file"))
 
 
 def _asked(given: dict, noted: dict) -> dict:
@@ -185,8 +186,8 @@ def _todos(given: dict, noted: dict) -> dict:
         if text:
             rows.append({"name": STATES.get(state, "Open") if isinstance(state, str) else "Open", "text": text, "cut": cut, "long": False})
     done = sum(row["name"] == "Done" for row in rows)
-    return _line("check", "Updated the to-do list", more=f"{words.number(done)} of {words.number(len(rows))} done" if rows else "",
-                 detail=[{"kind": "rows", "rows": rows}] if rows else _rows(given))
+    return _line("check", "Updated the to-do list", detail=[{"kind": "rows", "rows": rows}] if rows else _rows(given),
+                 fact=f"{words.number(done)} of {words.number(len(rows))} done" if rows else "")
 
 
 def _used(name: str, given: dict) -> dict:

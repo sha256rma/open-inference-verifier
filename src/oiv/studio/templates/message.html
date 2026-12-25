@@ -44,7 +44,7 @@
 {% endif %}
 {% endmacro %}
 {# One thing the model did, in a line. #}
-{% macro told(d) %}{{ ui.icon(d.icon, 15) }}<span class="did-words">{{ d.did }}</span>{% if d.what %}<code class="did-what">{{ d.what }}</code>{% endif %}{% if d.more %}<span class="did-more">{{ d.more }}</span>{% endif %}{% if d.bad %}<span class="did-bad">{{ d.bad }}</span>{% endif %}{% if d.note %}<span class="did-note">{{ d.note }}</span>{% endif %}{% endmacro %}
+{% macro told(d) %}{{ ui.icon(d.icon, 15) }}<span class="did-words">{{ d.did }}</span>{% if d.what %}<code class="did-what"{% if d.whole %} data-whole{% endif %}{% if d.tail %} data-tail{% endif %}><bdi>{{ d.what }}</bdi></code>{% endif %}{% if d.more %}<span class="did-more">{{ d.more }}</span>{% endif %}{% if d.fact %}<span class="did-fact">{{ d.fact }}</span>{% endif %}{% if d.bad %}<span class="did-bad">{{ d.bad }}</span>{% endif %}{% if d.note %}<span class="did-note">{{ d.note }}</span>{% endif %}{% endmacro %}
 <div class="message">
   {% if m.text %}<p class="question-text">{{ m.text }}</p>{% endif %}
   {% for item in m.flow %}
