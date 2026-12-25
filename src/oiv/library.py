@@ -207,16 +207,25 @@ class Library:
 
     def questions_of(self, reference: ReferenceInfo) -> dict[str, tuple[str, str, dict]]:
         """The test, the text and the settings of each question a reference holds, where it knows them."""
+        try:
+            return self.questions_read(reference)
+        except ValueError:
+            return {}
+
+    def questions_read(self, reference: ReferenceInfo) -> dict[str, tuple[str, str, dict]]:
+        """The same, and ValueError for a question file that is there and cannot be read. A reference without one holds none."""
         held = next((h for h in self.references() if h.id == reference.id), None)
         if held is None:
             return {}
-        path = held.entry.questions if held.entry.adapter == "probe-runs" else held.entry.path / "questions.json"
+        path = Path(held.entry.questions if held.entry.adapter == "probe-runs" else held.entry.path / "questions.json")
+        if not path.is_file():
+            return {}
         try:
-            tests = json.loads(Path(path).read_text(encoding="utf-8"))["tests"]
+            tests = json.loads(path.read_text(encoding="utf-8"))["tests"]
             return {q["id"]: (test, q["text"], {k: v for k, v in spec.items() if k != "questions"})
                     for test, spec in tests.items() for q in spec.get("questions", []) if q["id"] in set(reference.questions)}
-        except (OSError, TypeError, ValueError, KeyError, AttributeError):
-            return {}
+        except (OSError, TypeError, ValueError, KeyError, AttributeError) as error:
+            raise ValueError(f"The questions of {reference.label} cannot be read.") from error
 
     def judge(self, reference: ReferenceInfo, methods=METHODS) -> Judge:
         """The reference with its methods made ready. The last few stay in memory, since a large one takes seconds."""

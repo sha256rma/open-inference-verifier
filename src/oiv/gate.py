@@ -297,13 +297,21 @@ class Gate:
         """Why a verification that exists for a model cannot run now, or nothing."""
         nobody = Session(id=SESSION, source="", path=self.home.path, tag=None, route="", route_info=None, claimed_model=model, via=None,
                          questions=None, settings={}, kind="live")
-        library = self._library()
-        # one built for this model targets it, and one of the trusted source does when its reference holds questions to ask
-        found = [c for c in library.choices(nobody, set(), can_ask=True) if c.mechanism.on and SCALE in c.mechanism.methods
-                 and (c.mechanism.reference is not None or (c.reference is not None and library.questions_of(c.reference)))]
+        library, found = self._library(), []
+        for choice in library.choices(nobody, set(), can_ask=True):
+            if not (choice.mechanism.on and SCALE in choice.mechanism.methods):
+                continue
+            if choice.mechanism.reference is not None:  # one built for this model targets it
+                found.append(choice.why)
+            elif choice.reference is not None:  # one of the trusted source does when its reference holds questions to ask
+                try:
+                    if library.questions_read(choice.reference):
+                        found.append(choice.why)
+                except ValueError as error:
+                    found.append(str(error))
         if not found or self.choices(model):
             return ""
-        return next((c.why for c in found if c.why), "None of its mechanisms can ask a host now.")
+        return next((why for why in found if why), "None of its mechanisms can ask a host now.")
 
     def ladder(self, model: str, tools: bool = False) -> list[Listing]:
         """The hosts of a model as the kept list has them, cheapest first. Nothing is read for it."""

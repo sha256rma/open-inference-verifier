@@ -741,6 +741,22 @@ def test_a_verification_that_exists_and_cannot_run_holds_the_calls_until_somebod
     assert router.requests[-1].raw == sent and guard.receipts()[0]["state"] == "allowed"
 
 
+def test_a_reference_whose_questions_cannot_be_read_holds_the_calls_and_says_why(setting):
+    guard, behind = setting
+    router = behind()
+    library = guard._library()
+    (made,) = guard.choices(MODEL)
+    library.switch(made.mechanism.id, False)
+    sent = body()
+    through(guard, sent)
+    assert router.requests[0].raw == sent and guard.receipts()[0]["why"] == "No verification for this model yet", "a reference with no question file asks nothing"
+    trusted = next(held for held in library.references() if held.id != REFERENCE and held.entry.adapter != "probe-runs")
+    (trusted.entry.path / "questions.json").write_text("{ damaged")
+    told = refused(guard)
+    assert told.startswith("The verification of model-x cannot run. The questions of ") and told.endswith(f" cannot be read. {TAIL}")
+    assert len(router.requests) == 1
+
+
 def test_a_pinned_call_leaves_without_the_fields_that_could_send_it_elsewhere(setting):
     guard, behind = setting
     router = behind()
