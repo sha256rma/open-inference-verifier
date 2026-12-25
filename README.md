@@ -71,6 +71,9 @@ A source in the config says where sessions are kept. They are read in place and 
 | `opencode` | The conversations OpenCode saves on this machine. |
 | `proofs` | Answers that came with a proof ([spec/proofs.md](spec/proofs.md)). |
 
+The list shows sessions by platform, which is OpenCode, Routstr or OpenRouter. A source can
+name its platform ([spec/probe-runs.md](spec/probe-runs.md)).
+
 A session that holds answers to a reference's questions is compared as it is, and nothing is
 sent. An OpenCode session holds none of them, so its host has to be asked, which takes an
 OpenRouter key that you add under Keys.

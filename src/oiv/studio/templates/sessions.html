@@ -55,8 +55,8 @@
       {% if total %}
       <div class="finds">
         <input type="search" placeholder="Search" aria-label="Search the sessions" data-finds="cards">
-        {% if sources|length > 1 %}
-        <form method="get" action="/"><select name="from" aria-label="Show the sessions of" data-sends><option value="">All sessions</option>{% for name in sources %}<option value="{{ name }}"{% if name == source %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></form>
+        {% if platforms %}
+        <form method="get" action="/"><select name="from" aria-label="Show the sessions of" data-sends><option value="">All platforms</option>{% for one in platforms %}<option value="{{ one.id }}"{% if one.id == platform %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></form>
         {% endif %}
       </div>
       {% endif %}
@@ -66,7 +66,7 @@
           <h3>{{ group.day }}</h3>
           <ul>
           {% for card in group.cards %}
-            <li data-key="{{ card.id }}" data-words="{{ card.words }}"><a class="card" href="/sessions/{{ card.id }}{% if source %}?from={{ source|urlencode }}{% endif %}"{% if card.id == opened %} aria-current="page"{% endif %}>
+            <li data-key="{{ card.id }}" data-words="{{ card.words }}"><a class="card" href="/sessions/{{ card.id }}{% if platform %}?from={{ platform }}{% endif %}"{% if card.id == opened %} aria-current="page"{% endif %}>
               <span class="card-name">{{ card.name }}</span>
               <span class="card-model">{{ card.model }}</span>
               <span class="card-at">{{ card.at }}{% if card.route %}, {{ card.route }}{% endif %}</span>

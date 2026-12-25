@@ -8,6 +8,7 @@ from pathlib import Path
 
 from oiv.home import DEFAULT as DEFAULT_DATA
 from oiv.naming import Display
+from oiv.platforms import PLATFORMS
 from oiv.references.model import KINDS
 
 DEFAULT_PORT = 8740
@@ -38,6 +39,7 @@ class Source:
     verifier: Path | None = None  # the program that verifies a proof, which the adapter "proofs" calls
     trusted: dict = field(default_factory=dict)  # what its owner trusts, by the names the verifier knows, which a proof has to be about before it counts
     toys: bool = False  # true when the verifier may take a proof of a toy model, which never counts
+    platform: str | None = None  # the id of its platform, for a source whose other settings do not tell it
 
 
 @dataclass(frozen=True)
@@ -114,7 +116,8 @@ _ONCE = {
 # The sections written once for each entry, as [[name]]: their settings, the ones an entry needs, and the one that names it.
 _EACH = {
     "source": ({"name": _TEXT, "adapter": _TEXT, "runs": _TEXT, "database": _TEXT, "questions": _TEXT, "routes": _TEXT,
-                "proxy_db": _TEXT, "model": _TEXT, "via": _TEXT, "settings": _TABLES, "verifier": _TEXT, "trusted": _NAMES, "toys": _YES_OR_NO}, ("name",), "name"),
+                "proxy_db": _TEXT, "model": _TEXT, "via": _TEXT, "platform": _TEXT, "settings": _TABLES, "verifier": _TEXT, "trusted": _NAMES,
+                "toys": _YES_OR_NO}, ("name",), "name"),
     "reference": ({"id": _TEXT, "label": _TEXT, "kind": _TEXT, "model": _TEXT, "adapter": _TEXT, "path": _TEXT,
                    "reference_run": _TEXT, "honest_runs": _TEXTS, "questions": _TEXT, "same_service": _TEXTS,
                    "seed": _WHOLE, "weights": _TEXT, "seeds": _WHOLES}, ("id", "model"), "id"),
@@ -196,6 +199,9 @@ def _held_to_its_shape(data: dict) -> None:
                 if adapter not in known:
                     raise ConfigError(f"{where}: unknown adapter {adapter!r}. Adapters are {_listed(known)}")
                 needs += known[adapter]
+            platforms = [platform.id for platform in PLATFORMS]
+            if "platform" in entry and entry["platform"] not in platforms:  # only a source can hold one
+                raise ConfigError(f"{where}: unknown platform {entry['platform']!r}. Platforms are {_listed(platforms)}")
             for setting in needs:
                 if not entry.get(setting):  # left out, or left as empty text
                     raise ConfigError(f"{where} needs {setting}")
@@ -227,7 +233,7 @@ def load_config(path: Path | None = None) -> Config:
             name=s["name"], runs=_path(s.get("runs")), questions=_path(s.get("questions")), routes=_path(s.get("routes")),
             proxy_db=_path(s.get("proxy_db")), model=s.get("model"), via=s.get("via"), settings=dict(s.get("settings", {})),
             adapter=s.get("adapter", "probe-runs"), database=_database(s), verifier=_path(s.get("verifier")),
-            trusted=dict(s.get("trusted", {})), toys=s.get("toys", False),
+            trusted=dict(s.get("trusted", {})), toys=s.get("toys", False), platform=s.get("platform"),
         )
         for s in data.get("source", [])
     ]

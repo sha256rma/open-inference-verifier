@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 import repo_rules
+from oiv.platforms import PLATFORMS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,10 +77,16 @@ def test_repository_keeps_its_rules():
     assert repo_rules.violations(ROOT) == []
 
 
-def test_the_maker_and_the_owner_are_not_named_and_the_router_may_be(tmp_path):
+def test_the_maker_and_the_owner_are_not_named_and_the_platforms_may_be(tmp_path):
     path = tmp_path / "note.md"
     for word in ("Deep" + "Seek", "kartik" + "eya"):
         path.write_text(f"Sessions reached through {word} are read in place.\n", encoding="utf-8")
         assert repo_rules.text_violations(path), word
-    path.write_text("Sessions reached through OpenRouter are read in place.\n", encoding="utf-8")
-    assert repo_rules.text_violations(path) == []
+    assert [platform.name for platform in PLATFORMS] == ["OpenCode", "Routstr", "OpenRouter"]
+    for platform in PLATFORMS:
+        path.write_text(f"Sessions reached through {platform.name} are read in place. A config calls it {platform.id}.\n", encoding="utf-8")
+        assert repo_rules.text_violations(path) == [], platform.name
+
+
+def test_every_other_banned_word_is_still_banned():
+    assert len(repo_rules.BANNED) == 12 and not any(platform.id in word or word in platform.id for platform in PLATFORMS for word in repo_rules.BANNED)

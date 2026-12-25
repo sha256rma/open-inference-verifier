@@ -10,7 +10,7 @@ from pathlib import Path
 
 _REVERSED = [
     "yelhcteb", "amgine", "gnirut", "ebmob", "sumsirubnab", "sussoloc",  # the private analogy
-    "is.detacitnehtua", "rtstuor", "hcnebfer", "sbal gahb", "sbalgahb",  # services and private code
+    "is.detacitnehtua", "hcnebfer", "sbal gahb", "sbalgahb",  # services and private code
     "keespeed", "ayekitrak",  # the maker and the owner, which only the data may name
 ]
 BANNED = [w[::-1] for w in _REVERSED]

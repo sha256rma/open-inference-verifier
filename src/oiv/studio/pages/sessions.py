@@ -22,6 +22,7 @@ from oiv.config import ConfigError
 from oiv.library import Choice, Library
 from oiv.naming import host_label, route_numbers
 from oiv.pipeline import Workspace
+from oiv.platforms import PLATFORMS, Platform, platform_of
 from oiv.references.probe_runs import DEFAULT_STATISTICS
 from oiv.sessions import opencode, proofs
 from oiv.sessions.probe_runs import Session, SourceError, load_turns, question_tests, read_page, reason
@@ -116,19 +117,26 @@ def name_of(workspace: Workspace, session: Session) -> tuple[str, str]:
     return words.shown(f"{host}, {service}" if service else host), words.shown(router)
 
 
-def cards(workspace: Workspace, source: str = "") -> list[dict]:
-    """The sessions as cards, newest first, by the day they started."""
+def platforms_of(workspace: Workspace) -> dict[str, Platform | None]:
+    """The platform of each session, by the session's id. Its source in the config tells it."""
+    by_source = {source.name: platform_of(source) for source in workspace.config.sources}
+    return {s.id: by_source.get(s.source) for s in workspace.sessions}
+
+
+def cards(workspace: Workspace, homes: dict, platform: str = "") -> list[dict]:
+    """The sessions of one platform, or of all, as cards, newest first, by the day they started."""
     titles = {s.id: name_of(workspace, s)[0] for s in workspace.sessions}
     routes = route_numbers(workspace.sessions, titles)
     reads = {s.id: (titles[s.id], s.claimed_model, words.when(s.started)) for s in workspace.sessions}
     alike, days = Counter(reads.values()), OrderedDict()
     for s in workspace.sessions:
-        if source and words.shown(s.source) != source:
+        home = homes[s.id]
+        if platform and (home is None or home.id != platform):
             continue
         model = words.short_model(s.claimed_model)
         card = {"id": s.id, "name": titles[s.id], "model": model, "at": words.clock(s.started), "unreadable": bool(s.error),
                 "route": routes[s.id] if alike[reads[s.id]] > 1 else ""}
-        card["words"] = " ".join([card["name"], model, words.shown(s.source), words.day(s.started)]).lower()
+        card["words"] = " ".join([card["name"], model, words.shown(s.source), home.name if home else "", words.day(s.started)]).lower()
         days.setdefault(words.day(s.started), []).append(card)
     return [{"day": day, "cards": found} for day, found in days.items()]
 
@@ -352,9 +360,10 @@ def add(app: FastAPI, studio: Studio) -> None:
         return {"groups": groups(question_tests(made), made_here(made)), "query": f"asked={run}" + (f"&report={report}" if report else "")}
 
     def draw(request: Request, now: Now, session: Session | None = None, run: str = "", status: int = 200) -> HTMLResponse:
-        sources = list(dict.fromkeys(words.shown(s.source) for s in now.workspace.sessions))
-        source = next((name for name in sources if name == request.query_params.get("from")), "")
-        context = {"days": cards(now.workspace, source), "sources": sources, "source": source,
+        homes = platforms_of(now.workspace)
+        listed = [one for one in PLATFORMS if one in homes.values()]  # the platforms that have a session, in the program's order
+        platform = next((one.id for one in listed if one.id == request.query_params.get("from")), "")
+        context = {"days": cards(now.workspace, homes, platform), "platforms": listed, "platform": platform,
                    "total": len(now.workspace.sessions), "config": words.shown(str(now.workspace.config_path)), "session": None, "panel": None, "opened": "",
                    "from_opencode": any(source.adapter == opencode.KIND for source in now.workspace.config.sources), "asked": None, "trouble": ""}
         title = "Sessions"

@@ -126,15 +126,50 @@ def test_the_newest_day_comes_first(studio):
     assert newest == sorted(newest, reverse=True) and len(days) == len(set(days)) > 3
 
 
-def test_only_one_source_can_be_shown(studio):
-    text = page(studio, "/?from=direct")
-    assert len(cards(text)) == 1 and '<option value="direct" selected>' in text
-    one = next(iter(cards(text)))
-    assert len(cards(page(studio, f"/sessions/{one}?from=direct"))) == 1, "the choice stays when a card is opened"
+def options(text, name):
+    """What a select of the list offers: the value and the words of each choice, and the value that is chosen."""
+    select = re.search(rf'(?s)<select name="{name}".*?</select>', text)[0]
+    return re.findall(r'<option value="([^"]*)"[^>]*>([^<]*)</option>', select), re.findall(r'<option value="([^"]*)" selected>', select)
 
 
-def test_a_source_that_is_not_there_any_more_hides_no_session(studio):
-    assert len(cards(page(studio, "/?from=an+older+name"))) == len(cards(page(studio, "/")))
+def test_the_list_offers_platforms_and_never_the_name_of_a_source(studio):
+    """The made-up audit has a source with a proxy database, which is Routstr's, and one that went through a made-up router."""
+    offered, chosen = options(page(studio, "/"), "from")
+    assert offered == [("", "All platforms"), ("routstr", "Routstr")] and chosen == []
+    assert {source.name for source in studio.app.state.studio.workspace.config.sources} == {"past", "direct"}
+
+
+def test_only_one_platform_can_be_shown(studio):
+    sessions = studio.app.state.studio.workspace.sessions
+    text = page(studio, "/?from=routstr")
+    assert set(cards(text)) == {s.id for s in sessions if s.source == "past"} and len(cards(text)) == len(sessions) - 1
+    assert options(text, "from")[1] == ["routstr"]
+
+
+def test_a_session_without_a_platform_shows_under_all_platforms_alone(studio):
+    alone = session_id(studio, None, "gamma")
+    assert alone in cards(page(studio, "/")) and alone not in cards(page(studio, "/?from=routstr"))
+
+
+@pytest.mark.parametrize("value", ["an+older+name", "direct", "past", "opencode", "openrouter", "Routstr", ""])
+def test_a_platform_that_is_unknown_or_has_no_session_hides_no_session(studio, value):
+    text = page(studio, f"/?from={value}")
+    assert len(cards(text)) == len(studio.app.state.studio.workspace.sessions) and options(text, "from")[1] == []
+
+
+def test_the_search_finds_a_card_by_the_name_of_its_platform(studio):
+    found = dict(re.findall(r'<li data-key="([0-9a-f]+)" data-words="([^"]*)"', page(studio, "/")))
+    assert "routstr" in found[session_id(studio, "audit1", "fp8_other2")].split()
+    assert "routstr" not in found[session_id(studio, None, "gamma")]
+
+
+def test_a_platform_the_config_names_is_listed_in_the_order_the_program_has(tmp_path):
+    root = build_audit_world(tmp_path / "world")
+    config = root / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace('via = "hub"', 'via = "hub"\nplatform = "opencode"'), encoding="utf-8")
+    client = start(root)
+    assert options(page(client, "/"), "from")[0] == [("", "All platforms"), ("opencode", "OpenCode"), ("routstr", "Routstr")]
+    assert set(cards(page(client, "/?from=opencode"))) == {session_id(client, None, "gamma")}
 
 
 def test_only_the_card_of_the_open_session_is_marked(studio):
@@ -739,7 +774,7 @@ def test_no_page_and_no_report_shows_a_secret(studio, pressed):
         assert left in seen, left
 
 
-def test_names_from_the_config_are_masked_too_and_one_source_can_still_be_shown(tmp_path):
+def test_names_from_the_config_are_masked_too(tmp_path):
     root = build_audit_world(tmp_path / "world", wide=True)
     config = root / "config.toml"
     text = config.read_text(encoding="utf-8").replace('hub = "Hub"', f'hub = "Hub {DECOY_SECRETS[0]}"').replace('name = "direct"', f'name = "direct {DECOY_SECRETS[2]}"')
@@ -749,8 +784,6 @@ def test_names_from_the_config_are_masked_too_and_one_source_can_still_be_shown(
     pages = [page(client, path) for path in ("/", f"/sessions/{some}", press(client, some).headers["location"])]
     assert not any(secret in text for text in pages for secret in DECOY_SECRETS) and "Hub [redacted]" in pages[1]
     assert "do not look like [redacted]" in words(pages[2])
-    chosen = re.search(r'<option value="(direct [^"]*)"', pages[0])[1]
-    assert len(cards(client.get("/", params={"from": chosen}).text)) == 1
 
 
 def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
@@ -771,6 +804,6 @@ def test_a_session_whose_maker_named_the_host_is_called_by_it_even_when_nothing_
     (root / "named.json").write_text(json.dumps({"alpha_fast": {"tag": "alpha/fast", "model": "vendor/model-x", "host": "Alpha"},
                                                  "gamma": {"tag": "gamma", "model": "vendor/model-x", "host": "Gamma"}}), encoding="utf-8")
     with (root / "config.toml").open("a", encoding="utf-8") as config:
-        config.write(f'\n[[source]]\nname = "named"\nruns = "{root}/named"\nroutes = "{root}/named.json"\nmodel = "model-x"\nvia = "hub"\n')
-    text = words(page(start(root), "/?from=named"))
+        config.write(f'\n[[source]]\nname = "named"\nruns = "{root}/named"\nroutes = "{root}/named.json"\nmodel = "model-x"\nvia = "hub"\nplatform = "openrouter"\n')
+    text = words(part(page(start(root), "/?from=openrouter"), "Sessions"))
     assert "Alpha, fast" in text and "Gamma" in text and "Unknown host" not in text
