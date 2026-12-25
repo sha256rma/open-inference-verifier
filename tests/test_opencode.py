@@ -187,7 +187,38 @@ def test_tool_input_and_output_are_kept_in_every_shape_they_come_in(book):
     look, write, saw = exchanges(only(book))[0].steps[0].parts
     assert look.input == '{"what": "pêche"}' and look.output == "two pictures\n[pear.png]\n[image/png]"
     assert (write.status, write.input, write.output) == ("streaming", '{"path": "li', "")
-    assert (saw.status, saw.output) == ("error", "The saw is blunt.")
+    assert (saw.status, saw.error, saw.output) == ("error", "The saw is blunt.", "")
+
+
+def test_a_tool_that_failed_keeps_its_error_apart_from_what_it_gave_back_until_then(book):
+    cut = tool("saw", {"wood": "oak"}, "The saw is blunt.", status="error")
+    cut["state"]["content"] = [text("Half a plank.")]
+    unnamed = tool("saw", {"wood": "elm"}, None, status="error")
+    unnamed["state"]["error"] = {"type": "tool.aborted"}
+    book.session()
+    book.step("ses_pie", 1, cut, unnamed, tool("read", {"path": "a"}, "b"))
+    assert [(part.error, part.output) for part in exchanges(only(book))[0].steps[0].parts] == [
+        ("The saw is blunt.", "Half a plank."), ("tool.aborted", ""), ("", "b")]
+
+
+def test_a_tool_keeps_what_opencode_noted_about_its_run(book):
+    ran = tool("shell", {"command": "ls"}, "a.txt")
+    ran["state"]["metadata"] = {"status": "exited", "exit": 1, "truncated": False, "note": "pêche"}
+    odd = tool("shell", {"command": "ls"}, "a.txt")
+    odd["state"]["metadata"] = ["exit", 1]
+    book.session()
+    book.step("ses_pie", 1, ran, odd, tool("read", {"path": "a"}, "b"))
+    first, second, third = exchanges(only(book))[0].steps[0].parts
+    assert json.loads(first.metadata) == {"status": "exited", "exit": 1, "truncated": False, "note": "pêche"} and "pêche" in first.metadata
+    assert (second.metadata, third.metadata) == ("", "")
+
+
+def test_reasoning_says_how_long_it_took_where_its_start_and_its_end_are_noted(book):
+    timed = lambda words, **times: {**thought(words), "time": {name: ms(at) for name, at in times.items()}}
+    book.session()
+    book.step("ses_pie", 1, timed("They bake.", created=1, completed=9.5), thought("And they cool."), timed("Backwards.", created=5, completed=2),
+              {**thought("At noon."), "time": "noon"}, text("Pear"))
+    assert [part.seconds for part in exchanges(only(book))[0].steps[0].parts] == [8.5, None, None, None, None]
 
 
 def test_a_part_that_holds_nothing_is_left_out(book):
@@ -555,6 +586,20 @@ def test_an_earlier_version_kept_what_came_back_inside_the_message(tmp_path):
     session = only(book)
     assert (session.turns, session.ok) == (1, 1)
     assert [(part.kind, part.text) for part in exchanges(session)[0].steps[0].parts] == [("reasoning", "Something sweet."), ("text", "Pear")]
+
+
+def test_an_answer_from_before_the_table_of_parts_is_read_beside_the_newer_ones(book):
+    """An upgrade of OpenCode adds the table and leaves the answers it finds as they are."""
+    book.session()
+    book.user("ses_pie", "Name a fruit.", 0)
+    book.step("ses_pie", 1, content=[thought("Something sweet."), tool("read", {"path": "fruits.txt"}, "pear")])
+    book.step("ses_pie", 2, text("A pear."))
+    book.step("ses_pie", 3, text("Or a plum."), content=[text("Or a plum.")])  # an answer kept in both places is told once
+    old, new, both = exchanges(only(book))[0].steps
+    assert [(part.kind, part.text, part.name, part.output) for part in old.parts] == [
+        ("reasoning", "Something sweet.", "", ""), ("tool", "", "read", "pear")]
+    assert [part.text for part in new.parts] == ["A pear."] and [part.text for part in both.parts] == ["Or a plum."]
+    assert only(book).ok == 3
 
 
 def test_what_is_being_written_is_read_once_it_is_saved(pie):

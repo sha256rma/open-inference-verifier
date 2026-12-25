@@ -210,7 +210,7 @@ def _piece(part: opencode.Part) -> dict:
     """One piece of a model's answer. A tool is told in one line, with what it was given and what it gave back under it."""
     if part.kind != "tool":
         return {"kind": part.kind, "text": words.shown(part.text)}
-    given, gave = words.shown(part.input), words.shown(part.output)
+    given, gave = words.shown(part.input), words.shown("\n".join(filter(None, (part.error, part.output))))
     return {"kind": "tool", "name": words.shown(part.name), "line": words.excerpt(given, LINE), "given": given[:TOLD], "gave": gave[:TOLD],
             "failed": part.status == "error"}
 
