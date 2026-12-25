@@ -323,7 +323,7 @@ def test_the_reference_spec_names_every_kind_and_every_statistic():
     for name in (*KINDS, *STATISTIC_KEYS, "probe-runs", "folder", "same_service", "seed", "seeds", "weights"):
         assert f"`{name}`" in text, name
     listed = ", ".join(f"`{kind}`" for kind in KINDS[:-1]) + f" or `{KINDS[-1]}`"
-    assert text.count(listed) == 2 and "any other kind than these three" in text
+    assert text.count(listed) == 2 and "OIV refuses a reference of any other kind" in text
 
 
 def test_the_seeds_paragraph_names_every_mechanism_that_reads_a_seed_of_its_own():
@@ -469,7 +469,7 @@ def test_the_evidence_spec_states_what_follows_from_the_numbers_as_the_code_give
     assert {line: cells[0] for line, cells in table(text, "Line").items()} == {f"{line:g}": f"at most {100 * 10 ** (-line / 10):g}%" for line in lines}
     assert "`10 ** (-L / 10)`" in text and f"a chance of at most {10 ** (-evidence.LINE / 10):.0%}" in said
     assert 10 ** (evidence.LINE / 10) == 100 and "odds of 100 to 1" in said
-    assert "ever reaches 100 is at most 1 in 100" in said and "as many as 1 in 100 can read Differs at the usual line" in said
+    assert "ever reaches 100 with a chance of at most 1 in 100" in said and "as many as 1 in 100 can read Differs at the usual line" in said
     assert all(rule.points(n / 1000) <= rule.points(1.0) for n in range(1, 1001)) and "No answer adds more than the most usual one" in said
     assert f"an unusual answer {evidence.SHARE * 10:g} times in 10 (`SHARE`)" in said
     assert "`tests/test_evidence.py`" in text and (ROOT / "tests" / "test_evidence.py").exists()
@@ -477,8 +477,8 @@ def test_the_evidence_spec_states_what_follows_from_the_numbers_as_the_code_give
 
 def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_spec_says():
     text = flat(doc("spec/evidence.md"))
-    assert ("the share of the answers to that question that are less usual than it is, plus a part of the share that are as usual as it is, "
-            "with the new answer counted among those") in text
+    assert ("the share of the answers to that question that are less usual than it is. To that OIV adds a part of the share that are as usual as it is, "
+            "with the new answer among those") in text
     # one word. Pear is held twice and Apple once, so a new word is as usual as Apple, and no answer is less usual
     assert evidence._Words(["Pear", "Pear", "Apple"]).add("Fig") == (0.0, 0.5)
     assert evidence._Words(["Pear", "Pear", "Apple"]).add(" pear.") == (0.25, 1.0) and "without case and without punctuation at its edges" in text
@@ -491,8 +491,8 @@ def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_
     seed, question = "0123456789abcdef/session-1", WIDE[0]
     whole = int.from_bytes(hashlib.sha256(f"{seed}\n{question}\n3".encode()).digest()[:8], "big")
     assert evidence.drawn(seed, question, 3) == (whole + 1) / 2 ** 64
-    assert ("The three are joined by line breaks, the first 8 bytes of the hash are read as a whole number, "
-            "and that number plus 1 is divided by 2 to the power of 64") in text
+    assert ("OIV joins the three with line breaks. It reads the first 8 bytes of the hash as a whole number. "
+            "It adds 1 to that number and divides by 2 to the power of 64") in text
     # it says where in the stretch of its equals an answer lands, and the place gives the points
     reference, rule = wide_reference(), Rule()
     assert "one-word" in reference.tests[question.split("-")[0]]["statistics"]
@@ -537,7 +537,7 @@ def test_a_reading_is_made_the_way_the_evidence_spec_says():
     # the order
     order = [Answer("t1-w00", "a"), Answer("t1-w00", "b"), Answer("t1-w01", "c")]
     assert [turn.answer for turn in evidence.in_turn(turns(order))] == ["a", "c", "b"] and "then the second to each" in text
-    assert inspect.signature(ask.run).parameters["workers"].default > 1 and "several calls are on their way at a time" in text
+    assert inspect.signature(ask.run).parameters["workers"].default > 1 and "OIV keeps several calls on their way at a time" in text
     # a reading that stops looks at nothing after it
     result = Judge(wide_reference()).judge(turns(Sampler(taste=2).answers(8, seed=5)), [SCALE], seed="a")
     (found,) = result.parts
@@ -576,7 +576,7 @@ def test_the_result_spec_states_every_number_as_the_code_has_it():
     assert marks["first-token"][1].startswith(f"{first_token.FACTOR} times the largest distance") and DEFAULT_MARKS["first-token"] == first_token.FACTOR
     assert f"between {evidence.LINES[0]:g} and {evidence.LINES[1]:g} points" in text
     notes = flat(part(doc("spec/results.md"), "The notes"))
-    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "With fewer than ten answers to a question" in notes and "fewer than thirty" in notes
+    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "a question has fewer than ten answers" in notes and "fewer than thirty" in notes
     assert f"{samples.LEVEL:.0%} of {samples.FIRST_DRAWS:,} pretend sessions" in notes
     assert f"{samples.LEAST_QUESTIONS} questions or more, each with {samples.POOL} honest answers or more" in notes
     assert first_token.MIN_REQUESTS == 2 and "two answers to a question" in notes
@@ -777,7 +777,7 @@ def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_c
     from oiv import pipeline
     section = " ".join(part(doc("spec/reference.md"), "A reference in the config").split())
     assert "`kind`, `weights` and `model` come from the folder's `reference.json`" in section
-    assert "is refused" in section and "`label` and `same_service` are yours to set" in section
+    assert "OIV refuses an entry that gives another value" in section and "`label` and `same_service` are yours to set" in section
     code = inspect.getsource(pipeline._held_to_its_folder)
     assert 'for setting in ("kind", "weights", "model")' in code
     assert '"label" in config.stated' in code and '"same_service" in config.stated' in code
@@ -801,7 +801,7 @@ def test_the_reference_spec_says_what_the_scale_does_with_honest_runs_and_with_h
     whole = " ".join(doc("spec/reference.md").split())
     assert "No mechanism reads it" not in whole
     assert f"| `{evidence.ELSEWHERE}` |" in doc("spec/reference.md") and "reads it as an honest setup" in whole
-    assert "the Attack page does not offer it" in whole
+    assert "The Attack page does not offer it" in whole
     brought = SimpleNamespace(altered=[SimpleNamespace(name=f"{evidence.ELSEWHERE}--other-software", answers=[]), SimpleNamespace(name="4-bit--small.copy", answers=[])])
     assert [name for name, _ in attack.copies(brought)] == ["4-bit--small.copy"]
 
@@ -1011,15 +1011,15 @@ def test_the_docs_list_the_result_of_a_file_that_could_not_be_read():
 
 def test_the_probe_run_spec_says_what_follows_when_a_field_holds_another_type():
     line = " ".join(part(doc("spec/probe-runs.md"), "A line").split())
-    for said in (UNREADABLE, "is shown with every line and is not scored until the file is mended", "the first such line",
-                 "a time in milliseconds is not", "A reference with such a line is refused",
+    for said in (UNREADABLE, "OIV shows the session with every line and does not score it until the file is mended", "the first such line",
+                 "a time in milliseconds is not", "OIV refuses a reference with such a line",
                  "passed over, as a token the host did not list"):
         assert said in line, said
     # the example of what a page says is what the code says about such a line
     assert f"`{probe_runs._problem({'status': 200, 'pt': '12'})}`" in line
     # every field the code holds to its type is named in that paragraph
     held = set(re.findall(r'"([a-z]+)"', inspect.getsource(probe_runs._problem))) - {"status", "ts"}
-    paragraph = line[line.index("A field that holds another type"):]
+    paragraph = line[line.index("OIV never guesses at a field that holds another type"):]
     assert held and all(f"`{name}`" in paragraph for name in held | {"status", "ts"}), held
 
 
@@ -1042,7 +1042,7 @@ def test_the_reference_spec_says_a_file_an_entry_names_has_to_exist():
     from oiv.references import probe_runs as read_in_place
     section = " ".join(part(doc("spec/reference.md"), "A reference read from probe-run files").split())
     assert "A file that one of these three settings names has to exist" in section
-    assert "would change what a session is held against" in section
+    assert "would change what OIV holds a session against" in section
     # one refusal in the code for each of the three settings
     assert inspect.getsource(read_in_place._load).count("does not exist") == 3
 
