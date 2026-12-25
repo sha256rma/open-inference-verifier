@@ -15,6 +15,7 @@ import pytest
 
 from made_up_host import Service
 from oiv import opencode_config
+from oiv.gate import TAIL
 from oiv.home import Home
 
 NODE = shutil.which("node")
@@ -22,12 +23,11 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed, and
 DRIVER = Path(__file__).with_name("plugin_driver.mjs")
 SHIPPED = Path(__file__).resolve().parents[1] / "integrations" / "opencode"
 ONLY = {"providerID": "openrouter"}
-NONE = {"state": "none", "kind": "info", "stamp": "m|t|none||", "said": "Alpha is asked before it is paid. The first call waits for the result."}
-ASKED = {"state": "verifying", "kind": "info", "stamp": "m|t|verifying||", "said": "Alpha is being asked. A call that comes now waits for the result."}
-PASSED = {"state": "passed", "kind": "success", "stamp": "m|t|passed|r1|1", "said": "Alpha passes. These answers look like My model X."}
-HELD = {"state": "held", "kind": "error", "stamp": "m|t|held|r2|2", "said": "Alpha did not pass, so its calls are held back. Open the page to see why."}
-REFUSED = ("Alpha did not pass: this call was not sent and nothing was paid for it. Open the Live calls page of Open Inference Verifier "
-           "to see why, to choose another host or to let it through. Then write continue here.")
+NONE = {"state": "none", "kind": "info", "stamp": "m|none", "said": "The next call of model-x starts its verification and waits for the result."}
+ASKED = {"state": "verifying", "kind": "info", "stamp": "m|verifying|Alpha", "said": "Verifying Alpha for model-x. A call that comes now waits for the result."}
+PASSED = {"state": "verified", "kind": "success", "stamp": "m|verified|t|r1|1", "said": "model-x through Alpha is verified. These answers look like My model X."}
+HELD = {"state": "held", "kind": "error", "stamp": "m|held|none", "said": "No host of model-x passed. Its calls are held back. Open the page to see why."}
+REFUSED = f"No host of model-x passed. {TAIL}"
 APART = ("This call cannot go through Open Inference Verifier as OpenCode is set up now, so it was not sent. "
          "Run oiv connect opencode again, or run oiv disconnect opencode to have OpenCode call OpenRouter directly again.")
 
@@ -183,7 +183,7 @@ def test_a_call_that_is_held_back_gets_the_address_of_the_page(folder, home):
         held = lambda status, words: run("server", folder, calls=0, held={"status": status, "base": studio.url, "body": {"error": {"code": status, "message": words}}})["held"]
         told = held(422, REFUSED)
         assert told == {"status": 422, "retry": "false", "type": "application/json", "body": {"error": {"code": 422, "message": f"{REFUSED} That page is at {page}"}}}
-        named = REFUSED.replace("Open Inference Verifier to", f"Open Inference Verifier at {page} to")
+        named = REFUSED.replace("Open Inference Verifier,", f"Open Inference Verifier at {page},")
         assert held(422, named)["body"]["error"]["message"] == named, "a sentence that names the address already stays as it is"
         assert held(422, "The router does not know this setting.")["body"]["error"]["message"] == "The router does not know this setting."
         assert held(503, REFUSED)["body"]["error"]["message"] == REFUSED
@@ -229,7 +229,7 @@ def test_the_command_shows_how_the_host_stands_now_and_is_found_by_its_name(fold
         opencode_config.connect(studio.url, home)
         did = run("tui", folder, slash="oiv", toasts=1)
     assert did["toasts"] == [toast(PASSED, 6000)], "it is shown when somebody asks, also when it is no news"
-    assert did["commands"] == [{"id": "oiv.standing", "title": "How the guarded host stands", "palette": True, "slash": {"name": "oiv"}}]
+    assert did["commands"] == [{"id": "oiv.standing", "title": "How Guardrails stand", "palette": True, "slash": {"name": "oiv"}}]
 
 
 def test_the_command_says_so_when_no_studio_answers(folder, home):

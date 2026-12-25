@@ -1,4 +1,4 @@
-"""What a program on this machine is told about the guarded host, and how the studio proves that it is the one that answers.
+"""What a program on this machine hears about Guardrails, and how the studio proves that it is the one that answers.
 The plugin for OpenCode asks this before each call."""
 import hashlib
 import hmac
@@ -12,14 +12,13 @@ from fastapi.testclient import TestClient
 
 from conftest import build_audit_world
 from oiv import hosts, opencode_config
-from oiv.gate import KIND, SESSION, SPENT, Rule, Standing
+from oiv.gate import KEPT, KIND, Guarded, Standing
 from oiv.home import Home
 from oiv.reports import FORMAT, Reports
 from oiv.studio.app import create_app
 from studio_kit import start
 
 MODEL = "vendor/model-x"
-RULE = Rule(MODEL, "alpha/us", ("text-audit",), 5, True)
 PAGE = "http://testserver/live"
 HERE = "http://127.0.0.1:80/v1"  # this studio as a press of its button names it, where the test client gives it no port of its own
 NONCE = "5f" * 32
@@ -28,7 +27,7 @@ ALPHA = {"tag": "alpha/us", "provider_name": "Alpha", "pricing": {"prompt": "0.0
 
 @pytest.fixture(scope="module")
 def studio(tmp_path_factory):
-    """A studio that knows one host of one model by its name. Each test says what is guarded and how the host stands."""
+    """A studio that knows one host of one model by its name. Each test says what is known about the model."""
     client = start(build_audit_world(tmp_path_factory.mktemp("standing")))
     home = client.app.state.studio.library.home
     home.write(hosts.path(home, MODEL), json.dumps({"model": MODEL, "read_at": 5000.0, "document": {"data": {"endpoints": [ALPHA]}}}))
@@ -36,28 +35,31 @@ def studio(tmp_path_factory):
 
 
 def report(client, outcome: str) -> str:
-    """A report as a verification of the guarded host leaves it."""
+    """A report as a verification of a host leaves it."""
     return Reports(client.app.state.studio.library.home).save({
         "format": FORMAT, "at": 1000.0, "kind": KIND, "outcome": outcome, "reference": [{"id": "r1", "label": "My model X"}],
         "mechanisms": [{"method": "text-audit", "outcome": outcome, "reference": "r1", "detail": {}}]})
 
 
-def told(client, rule: Rule | None = RULE, **found) -> dict:
-    """What the studio says once this is guarded and the host stands like this."""
+def told(client, monkeypatch, on=True, last=MODEL, can=True, **state) -> dict:
+    """What the studio says once Guardrails stand like this, and a model with or without a verification came last."""
     gate = client.app.state.gate
-    gate.turn_off()
-    if rule is not None:
-        gate.turn_on(rule)
-        gate.home.set("standing", asdict(Standing(**found)) if found else None)
+    monkeypatch.setattr(gate, "choices", lambda model: ["a verification"] if can else [])
+    gate.home.set("guardrails", {"on": on, "last": last})
+    gate.home.set(KEPT, {"model-x": asdict(Guarded(MODEL, **state))} if state else None)
     answer = client.get("/live/standing")
     assert answer.status_code == 200 and answer.headers["content-type"] == "application/json"
     return answer.json()
 
 
-def test_a_studio_says_that_it_is_there_and_where_its_page_is(studio):
-    said = told(studio, None)
+def matched(client, at=None, **more) -> dict:
+    return {"tag": "alpha/us", "hosts": {"alpha/us": Standing("match", report(client, "match"), time.time() if at is None else at, **more)}}
+
+
+def test_a_studio_says_that_it_is_there_and_where_its_page_is(studio, monkeypatch):
+    said = told(studio, monkeypatch, on=False)
     assert said == {"oiv": 1, "page": PAGE, "state": "off", "kind": "info", "stamp": "off",
-                    "said": f"No host is guarded, so every call passes through. Open {PAGE} to choose one."}
+                    "said": f"Guardrails are off, so every call goes on as it is. Open {PAGE} to turn them on."}
 
 
 def test_a_studio_that_still_reads_its_files_says_so_and_does_not_fail(tmp_path):
@@ -66,151 +68,74 @@ def test_a_studio_that_still_reads_its_files_says_so_and_does_not_fail(tmp_path)
                                                    "said": "The studio is still reading its files."}
 
 
-def test_before_the_first_verification_it_says_who_is_asked_and_that_the_call_waits(studio):
-    said = told(studio)
-    assert (said["state"], said["kind"]) == ("none", "info") and said["said"] == "Alpha is asked before it is paid. The first call waits for the result."
-    only_told = told(studio, Rule(MODEL, "alpha/us", ("text-audit",), 5, False))
-    assert only_told["said"] == "Alpha is asked with the first call. Calls go on in the meantime."
+def test_before_any_call_it_says_that_the_first_one_starts_a_verification(studio, monkeypatch):
+    said = told(studio, monkeypatch, last="")
+    assert (said["state"], said["said"]) == ("on", "Guardrails are on. The first call of a model starts its verification.")
+    said = told(studio, monkeypatch)
+    assert (said["state"], said["kind"]) == ("none", "info") and said["said"] == "The next call of model-x starts its verification and waits for the result."
 
 
-def test_a_host_that_passed_is_told_in_the_words_of_its_report(studio):
-    said = told(studio, outcome="match", report=report(studio, "match"), at=2000.0, since=3)
-    assert (said["state"], said["kind"]) == ("passed", "success")
-    assert said["said"] == "Alpha passes. These answers look like My model X."
-    assert told(studio, outcome="match", report="gone", at=2000.0)["said"] == "Alpha passes."
+def test_a_model_without_a_verification_is_named_and_its_calls_go_on(studio, monkeypatch):
+    said = told(studio, monkeypatch, can=False)
+    assert (said["state"], said["kind"]) == ("unverified", "warning")
+    assert said["said"] == f"No verification exists for model-x yet, so its calls go on as they are. Open {PAGE} to build one."
 
 
-def test_a_host_that_did_not_pass_is_held_back_and_the_page_is_named(studio):
-    said = told(studio, outcome="differs", report=report(studio, "differs"), at=2000.0)
+def test_a_verified_host_is_told_with_its_model_and_the_words_of_its_report(studio, monkeypatch):
+    said = told(studio, monkeypatch, **matched(studio))
+    assert (said["state"], said["kind"]) == ("verified", "success")
+    assert said["said"] == "model-x through Alpha is verified. These answers look like My model X."
+
+
+def test_a_result_older_than_a_day_counts_no_more(studio, monkeypatch):
+    assert told(studio, monkeypatch, **matched(studio, at=time.time() - 86400))["state"] == "none"
+
+
+def test_a_model_whose_hosts_did_not_pass_is_held_and_the_page_is_named(studio, monkeypatch):
+    said = told(studio, monkeypatch, hosts={"alpha/us": Standing("differs", "", time.time())}, held="No host of model-x passed.")
     assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"Alpha did not pass, so its calls are held back. Open {PAGE} to see why."
+    assert said["said"] == f"No host of model-x passed. Its calls are held back. Open {PAGE} to see why."
 
 
-def test_a_host_that_could_not_be_asked_is_told_with_the_reason(studio):
-    said = told(studio, outcome="unclear", at=2000.0, trouble="The router refused the key.")
-    assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"Alpha could not be verified, so its calls are held back. The router refused the key. Open {PAGE} to see why."
+def test_calls_that_somebody_let_through_are_named_as_such(studio, monkeypatch):
+    said = told(studio, monkeypatch, hosts={"alpha/us": Standing("differs", "", time.time())}, allowed=True)
+    assert (said["state"], said["kind"], said["said"]) == ("allowed", "warning", "You let the calls of model-x through without a verification.")
 
 
-def test_somebody_who_chose_to_be_told_only_hears_that_calls_go_on(studio):
-    said = told(studio, Rule(MODEL, "alpha/us", ("text-audit",), 5, False), outcome="differs", at=2000.0)
-    assert (said["state"], said["kind"]) == ("told", "warning")
-    assert said["said"] == "Alpha did not pass. Its calls still go through, since you chose to be told only."
+def test_while_a_host_is_verified_it_says_which_and_that_a_call_waits(studio, monkeypatch):
+    gate, ends, running = studio.app.state.gate, threading.Event(), []
 
+    def work(job):
+        job.tell("Verifying Alpha", host="Alpha")
+        running.append(job)
+        ends.wait(5)
 
-def test_a_host_that_was_let_through_is_named_as_such(studio):
-    said = told(studio, outcome="differs", at=2000.0, allowed=True)
-    assert (said["state"], said["kind"], said["said"]) == ("allowed", "warning", "You let Alpha through until its next verification.")
-
-
-@pytest.mark.parametrize("found, words", [
-    ({}, "Alpha is being asked. A call that comes now waits for the result."),
-    ({"outcome": "unclear", "at": 2000.0, "trouble": "The router refused the key."}, "Alpha is being asked. A call that comes now waits for the result."),
-    ({"outcome": "match", "at": 2000.0}, "Alpha is being asked again. Calls go on in the meantime."),
-    ({"outcome": "differs", "at": 2000.0, "allowed": True}, "Alpha is being asked again. Calls go on in the meantime."),
-    ({"outcome": "differs", "at": 2000.0}, "Alpha is being asked again. Its calls stay held back until it passes."),
-])
-def test_while_the_host_is_asked_it_says_what_a_call_does_meanwhile(studio, found, words):
-    jobs, over = studio.app.state.studio.jobs, threading.Event()
-    jobs.threaded = True
+    threading.Thread(target=gate.jobs.start, args=(KIND, "model-x", work), daemon=True).start()  # the studio of a test may run its jobs in the thread that starts them
     try:
-        job = jobs.start(KIND, SESSION, lambda job: over.wait(30))
-        said = told(studio, **found)
-        assert (said["state"], said["kind"], said["said"]) == ("verifying", "info", words)
+        while not running:
+            time.sleep(0.01)
+        said = told(studio, monkeypatch)
+        assert (said["state"], said["said"]) == ("verifying", "Verifying Alpha for model-x. A call that comes now waits for the result.")
     finally:
-        over.set()
-        jobs.threaded = False
-    while job.busy:
-        time.sleep(0.01)
-    assert told(studio, **found)["state"] != "verifying"
+        ends.set()
+        while running and running[0].busy:
+            time.sleep(0.01)
 
 
-def test_the_stamp_changes_with_what_is_new_and_not_with_each_call(studio):
-    first = told(studio, outcome="match", report="one", at=2000.0, since=1)
-    assert told(studio, outcome="match", report="one", at=2000.0, since=4)["stamp"] == first["stamp"], "a call that went through is no news"
-    stamps = {first["stamp"], told(studio)["stamp"], told(studio, None)["stamp"],
-              told(studio, outcome="match", report="two", at=3000.0)["stamp"],
-              told(studio, outcome="differs", report="one", at=2000.0)["stamp"],
-              told(studio, outcome="differs", report="one", at=2000.0, allowed=True)["stamp"],
-              told(studio, Rule(MODEL, "beta", ("text-audit",), 5, True), outcome="match", report="one", at=2000.0)["stamp"]}
+def test_the_stamp_changes_with_what_is_new_and_not_with_each_call(studio, monkeypatch):
+    found = matched(studio, at=2000.0 + time.time() - 2000.0)
+    first = told(studio, monkeypatch, **found)
+    later = {**found, "hosts": {"alpha/us": Standing(**{**asdict(found["hosts"]["alpha/us"]), "since": 4})}}
+    assert told(studio, monkeypatch, **later)["stamp"] == first["stamp"], "a call that went through is no news"
+    stamps = {first["stamp"], told(studio, monkeypatch)["stamp"], told(studio, monkeypatch, on=False)["stamp"], told(studio, monkeypatch, can=False)["stamp"],
+              told(studio, monkeypatch, **matched(studio))["stamp"], told(studio, monkeypatch, held="No host of model-x passed.")["stamp"],
+              told(studio, monkeypatch, allowed=True)["stamp"]}
     assert len(stamps) == 7
 
 
-def test_a_host_the_list_does_not_name_any_more_goes_by_its_tag(studio):
-    assert told(studio, Rule(MODEL, "gone/eu", ("text-audit",), 5, True))["said"].startswith("gone/eu is asked before it is paid.")
-
-
-def test_it_holds_no_key_and_nothing_of_a_call(studio):
-    said = json.dumps(told(studio, outcome="unclear", at=2000.0, trouble="The key sk-or-v1-made-up-0123456789 was refused."))
+def test_it_holds_no_key_and_nothing_of_a_call(studio, monkeypatch):
+    said = json.dumps(told(studio, monkeypatch, held="No host of model-x passed. The key sk-or-v1-made-up-0123456789 was refused."))
     assert "made-up-0123456789" not in said
-
-
-# the waits and the most that verifying may cost -----------------------------------------------
-@pytest.fixture
-def costly(studio):
-    """The verifications of the last hour cost what the rule allows, so the gate starts no other one for now."""
-    home = studio.app.state.gate.home
-    home.set(SPENT, [{"at": time.time(), "model": MODEL, "tag": "alpha/us", "dollars": RULE.cap}])
-    yield lambda **found: studio.app.state.gate.not_before(RULE, Standing(**found))
-    home.set(SPENT, None)
-
-
-def test_a_host_that_could_not_be_asked_is_told_with_the_time_it_is_asked_again(studio):
-    found = {"outcome": "unclear", "at": time.time(), "trouble": "The router refused the key.", "troubles": 1}
-    said = told(studio, **found)
-    wait = studio.app.state.gate.not_before(RULE, Standing(**found))
-    assert wait.startswith("The host is asked again with the first call after "), "the gate's own sentence, which a refused call gets too"
-    assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"Alpha could not be verified, so its calls are held back. The router refused the key. {wait} Open {PAGE} to see why."
-
-
-def test_a_host_that_passed_is_held_back_once_its_next_verification_may_not_start(studio, costly):
-    found = {"outcome": "match", "report": report(studio, "match"), "at": 2000.0, "since": RULE.every}
-    said, wait = told(studio, **found), costly(**found)
-    assert "reaches the $1.00 you allow" in wait, "the gate's own sentence, which a refused call gets too"
-    assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"Alpha could not be verified again, so its calls are held back. {wait} Open {PAGE} to see why."
-    assert said["stamp"] != told(studio, **{**found, "since": 1})["stamp"], "which is news"
-    assert told(studio, **{**found, "since": 1})["said"] == "Alpha passes. These answers look like My model X.", "no verification is due yet"
-    through = told(studio, outcome="differs", at=2000.0, allowed=True, since=RULE.every)  # let through until a verification that may not start
-    assert (through["state"], through["said"]) == ("held", f"Alpha did not pass, so its calls are held back. {wait} Open {PAGE} to see why.")
-    assert told(studio, outcome="differs", at=2000.0, allowed=True, since=1)["state"] == "allowed"
-
-
-@pytest.mark.parametrize("found, why", [
-    ({"outcome": "match", "report": "gone", "at": 2000.0, "since": RULE.every}, "Alpha could not be verified again"),
-    ({"outcome": "differs", "at": 2000.0, "allowed": True, "since": RULE.every}, "Alpha did not pass"),
-    ({}, "Alpha could not be verified"),
-    ({"outcome": "unclear", "at": 2000.0, "trouble": "The router refused the key.", "troubles": 2}, "Alpha could not be verified"),
-])
-def test_the_notice_and_the_refusal_of_a_call_say_the_same(studio, costly, found, why):
-    said, wait = told(studio, **found), costly(**found)
-    refused = studio.post("/v1/chat/completions", json={"model": MODEL, "messages": [{"role": "user", "content": "Hello"}]},
-                          headers={"authorization": "Bearer sk-or-v1-made-up"})
-    assert refused.status_code == 422, "the gate held the call back, so nobody was asked or paid"
-    heard = refused.json()["error"]["message"]
-    more = "".join(f" {one}" for one in (found.get("trouble"), wait) if one)
-    assert wait and heard.startswith(f"{why}: this call was not sent and nothing was paid for it.{more} Open the Live calls page")
-    assert said["state"] == "held" and said["said"] == f"{why}, so its calls are held back.{more} Open {PAGE} to see why."
-
-
-def test_a_host_nobody_asked_yet_is_held_back_while_no_verification_may_start(studio, costly):
-    said, wait = told(studio), costly()
-    assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"Alpha could not be verified, so its calls are held back. {wait} Open {PAGE} to see why."
-
-
-def test_somebody_who_chose_to_be_told_only_keeps_the_calls_while_no_verification_may_start(studio, costly):
-    only_told = Rule(MODEL, "alpha/us", ("text-audit",), 5, False)
-    said = told(studio, only_told, outcome="match", report="gone", at=2000.0, since=RULE.every)
-    assert (said["state"], said["said"]) == ("passed", "Alpha passes.")
-    assert told(studio, only_told)["said"] == "Alpha is asked with the first call. Calls go on in the meantime."
-
-
-def test_a_host_that_did_not_pass_is_told_the_same_whatever_verifying_cost(studio, costly):
-    said = told(studio, outcome="differs", report=report(studio, "differs"), at=2000.0, since=RULE.every)
-    assert said["said"] == f"Alpha did not pass, so its calls are held back. Open {PAGE} to see why."
-
 
 
 # the studio proves that it is the one that answers ------------------------------------------

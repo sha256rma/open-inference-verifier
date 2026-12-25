@@ -103,9 +103,9 @@ def panel(gate: Gate, now: Now, model: str, at: float) -> dict:
         left = max(1, gate.every - standing.since)
         return {**found, "state": "Verified", "kind": "match", "host": words.shown(listing.host), "said": said, "report": standing.report,
                 "quiet": f"Verified {ago(at - standing.at)}. Next after {words.plural(left, 'more call')}."}
-    if state.hosts or state.held:
+    if state.held:
         differs = any(one.outcome == DIFFERS and at - (one.at or 0) < DAY for one in state.hosts.values())
-        return {**found, "state": "Held", "kind": "differs" if differs else "", "said": words.shown(state.held) or f"No host of {name} passed.", "allow": True}
+        return {**found, "state": "Held", "kind": "differs" if differs else "", "said": words.shown(state.held), "allow": True}
     return {**found, "state": "Not verified", "kind": "", "said": "Its next call starts a verification."}
 
 

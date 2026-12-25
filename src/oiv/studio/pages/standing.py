@@ -50,8 +50,8 @@ def told(gate: Gate, library: Library, page: str) -> dict:
         standing = state.hosts[listing.tag]
         return {"state": "verified", "kind": "success", "stamp": "|".join((model, "verified", listing.tag, standing.report, str(standing.at))),
                 "said": f"{name} through {words.shown(listing.host)} is verified.{_seen(library, standing.report)}"}
-    if state.hosts or state.held:
-        held = words.shown(state.held) or f"No host of {name} passed."
+    if state.held:
+        held = words.shown(state.held)
         return {"state": "held", "kind": "error", "stamp": f"{model}|held|{held}", "said": f"{held} Its calls are held back. Open {page} to see why."}
     return {"state": "none", "kind": "info", "stamp": f"{model}|none", "said": f"The next call of {name} starts its verification and waits for the result."}
 

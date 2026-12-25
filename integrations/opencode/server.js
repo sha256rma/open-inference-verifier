@@ -1,7 +1,7 @@
 // Open Inference Verifier for OpenCode, the part that runs inside OpenCode's server.
 //
-// OpenCode's calls to OpenRouter go to the studio on this machine, which passes a call on once
-// the host passed. Before a call goes there, the studio has to prove that it is the studio. So
+// OpenCode's calls to OpenRouter go to the studio on this machine, which passes a call on to a
+// host that passed. Before a call goes there, the studio has to prove that it is the studio. So
 // another program that takes its port gets no call and no key, and when no studio answers,
 // OpenCode says why at once where it would try for a long time otherwise. This file talks to
 // 127.0.0.1 alone, reads no prompt, writes nothing and logs nothing.
@@ -25,7 +25,7 @@ function settings() {
   }
 }
 
-// Asks the studio how the guarded host stands, with a number made up for this one question. The studio
+// Asks the studio how Guardrails stand, with a number made up for this one question. The studio
 // answers with a code that only the shared secret gives for that number and its port. An answer without
 // the right code is no answer, whoever sent it. The secret itself is never sent.
 async function ask(kept) {
@@ -74,7 +74,7 @@ export default Plugin.define({
       if (!kept || !event.request.url.startsWith(`${kept.calls}/`)) event.response = refusal(APART)
       else if (!(await ask(kept))) event.response = refusal(off(kept))
     }, ONLY)
-    // A call the studio held back comes with a sentence that names its Live calls page. The address of that page is put behind it.
+    // A call the studio held back comes with a sentence that names its Guardrails page. The address of that page is put behind it.
     await ctx.session.hook("http.response", async (event) => {
       const kept = settings()
       if (!kept || event.response.status !== 422) return

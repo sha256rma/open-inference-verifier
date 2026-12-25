@@ -1,7 +1,7 @@
 // Open Inference Verifier for OpenCode, the part that runs in the terminal interface.
 //
-// It shows a short notice when the studio has something new to say about the guarded host,
-// and the command /oiv shows how that host stands now. Every sentence about a host comes from
+// It shows a short notice when the studio has something new to say about Guardrails, and the
+// command /oiv shows how they stand now. Every sentence about a host comes from
 // the studio, and only from a studio that proved that it is the studio. This file talks to
 // 127.0.0.1 alone, reads no prompt, writes nothing and logs nothing.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
@@ -24,7 +24,7 @@ function settings() {
   }
 }
 
-// Asks the studio how the guarded host stands, with a number made up for this one question. The studio
+// Asks the studio how Guardrails stand, with a number made up for this one question. The studio
 // answers with a code that only the shared secret gives for that number and its port. An answer without
 // the right code is no answer, whoever sent it. The secret itself is never sent.
 async function ask(kept) {
@@ -49,7 +49,7 @@ const SHOWN = { info: 6000, success: 6000, warning: 9000, error: 12000 } // mill
 const APART = "OpenCode is not connected to the studio as it is set up now. Run oiv connect opencode again."
 const off = (kept) => `The studio is not running at ${kept.at.origin}. Start it with oiv studio.`
 
-// What a studio that proved itself says about the guarded host, or nothing.
+// What a studio that proved itself says about Guardrails, or nothing.
 async function standing() {
   const kept = settings()
   return kept ? ask(kept) : null
@@ -97,7 +97,7 @@ export default Plugin.define({
       priority: 10,
       commands: [{
         id: "oiv.standing",
-        title: "How the guarded host stands",
+        title: "How Guardrails stand",
         group: TITLE,
         palette: true,
         slash: { name: "oiv" },
