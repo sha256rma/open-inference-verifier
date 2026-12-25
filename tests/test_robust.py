@@ -50,15 +50,15 @@ RULE = '[[rule]]\nname = "x"\nmechanism = "token-count"\n'
 
 
 @pytest.mark.parametrize("text, reason", [
-    ("[result]\nlabel_at = 0\n", r"\[result\]: label_at must be a number above 0, found 0"),
-    ("[result]\nlabel_at = -3\n", r"\[result\]: label_at must be a number above 0, found -3"),
-    ('[result]\nlabel_at = "3"\n', r"\[result\]: label_at must be a number above 0, found '3'"),
-    ("[result]\nlabel_at = true\n", r"\[result\]: label_at must be a number above 0, found True"),
-    ("[result]\nlabel_at = nan\n", r"\[result\]: label_at must be a number above 0, found nan"),
-    ("[result]\ncap = -5\n", r"\[result\]: cap must be a number above 0, found -5"),
-    ("[result]\ncap = 0.0\n", r"\[result\]: cap must be a number above 0, found 0.0"),
-    ("[result]\ncap = inf\n", r"\[result\]: cap must be a number above 0, found inf"),
-    ('[result]\ncap = "high"\n', r"\[result\]: cap must be a number above 0, found 'high'"),
+    ("[result]\nlabel_at = 0\n", r"In \[result\], label_at takes a number greater than 0. OIV found 0\."),
+    ("[result]\nlabel_at = -3\n", r"In \[result\], label_at takes a number greater than 0. OIV found -3\."),
+    ('[result]\nlabel_at = "3"\n', r"In \[result\], label_at takes a number greater than 0. OIV found '3'\."),
+    ("[result]\nlabel_at = true\n", r"In \[result\], label_at takes a number greater than 0. OIV found True\."),
+    ("[result]\nlabel_at = nan\n", r"In \[result\], label_at takes a number greater than 0. OIV found nan\."),
+    ("[result]\ncap = -5\n", r"In \[result\], cap takes a number greater than 0. OIV found -5\."),
+    ("[result]\ncap = 0.0\n", r"In \[result\], cap takes a number greater than 0. OIV found 0\.0\."),
+    ("[result]\ncap = inf\n", r"In \[result\], cap takes a number greater than 0. OIV found inf\."),
+    ('[result]\ncap = "high"\n', r"In \[result\], cap takes a number greater than 0. OIV found 'high'\."),
 ])
 def test_a_label_line_or_a_cap_that_is_not_a_number_above_zero_is_refused(text, reason):
     with pytest.raises(ValueError, match=reason):
@@ -67,7 +67,7 @@ def test_a_label_line_or_a_cap_that_is_not_a_number_above_zero_is_refused(text, 
 
 @pytest.mark.parametrize("tests", ['"t1"', "[1, 2]", "true", '{ min = "t1" }'])
 def test_tests_that_are_not_a_list_of_names_are_refused(tests):
-    with pytest.raises(ValueError, match=r"rule 'x': tests must be a list of test names, as in tests = \[\"t1\"\], found "):
+    with pytest.raises(ValueError, match=r"In rule 'x', tests takes a list of test names, as in tests = \[\"t1\"\]\. OIV found "):
         parse_rules(RULE + f"[rule.when]\ntests = {tests}\n")
 
 
@@ -78,7 +78,7 @@ def test_a_list_of_test_names_is_still_read():
 
 @pytest.mark.parametrize("value", ['"yes"', "1", '["true"]'])
 def test_probabilities_that_are_not_true_or_false_are_refused(value):
-    with pytest.raises(ValueError, match=r"rule 'x': probabilities must be true or false, found "):
+    with pytest.raises(ValueError, match=r"In rule 'x', probabilities takes true or false\. OIV found "):
         parse_rules(RULE + f"[rule.when]\nprobabilities = {value}\n")
 
 
@@ -106,7 +106,7 @@ def test_a_rule_or_a_result_written_as_the_wrong_kind_of_table_is_refused(text, 
 
 @pytest.mark.parametrize("span", ['{ min = "5" }', "{ max = true }", "{ min = 1, max = [9] }", "{ min = nan }"])
 def test_a_range_whose_ends_are_not_numbers_is_refused(span):
-    with pytest.raises(ValueError, match=r"rule 'x': prompt_tokens takes min and max, as in prompt_tokens = \{ min = 1, max = 9 \}"):
+    with pytest.raises(ValueError, match=r"In rule 'x', prompt_tokens takes min and max, as in prompt_tokens = \{ min = 1, max = 9 \}"):
         parse_rules(RULE + f"[rule.when]\nprompt_tokens = {span}\n")
 
 
@@ -256,7 +256,7 @@ def test_a_cache_that_another_copy_is_writing_to_is_never_deleted(tmp_path, monk
     path = tmp_path / "oiv.sqlite"
     busy = held_cache(path, monkeypatch)
     before = os.stat(path).st_ino
-    with pytest.raises(RuntimeError, match="[Aa]nother copy of the program is using the cache") as refused:
+    with pytest.raises(RuntimeError, match="[Aa]nother copy of OIV uses the cache") as refused:
         Store(path)
     assert str(path) in str(refused.value) and "\n" not in str(refused.value)
     assert os.stat(path).st_ino == before
@@ -271,7 +271,7 @@ def test_a_command_says_in_one_line_that_another_copy_is_using_the_cache(tmp_pat
     busy = held_cache(tmp_path / "cache" / "oiv.sqlite", monkeypatch)
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 1
     error = capsys.readouterr().err
-    assert error.count("\n") == 1 and "nother copy of the program is using the cache" in error and "Traceback" not in error
+    assert error.count("\n") == 1 and "nother copy of OIV uses the cache" in error and "Traceback" not in error
     busy.rollback()
     busy.close()
     assert kept_values(tmp_path / "cache" / "oiv.sqlite") == 50
@@ -402,8 +402,8 @@ def test_a_command_starts_a_damaged_cache_over_and_carries_on(world, capsys):
 # a cache that cannot be used ------------------------------------------------------------
 def unusable(path, words) -> str:
     """The one line a command and the studio say of a cache that cannot be used."""
-    return (f"The cache at {path} could not be used ({words}). Mend that and start again, or delete the file, "
-            "since everything in it can be worked out again.")
+    return (f"OIV could not use the cache at {path} ({words}). Mend that and start again. Or delete the file, "
+            "since OIV can work out everything in it again.")
 
 
 def test_a_cache_that_cannot_be_opened_ends_a_command_in_one_line_that_names_it(world, capsys):
@@ -488,7 +488,7 @@ def test_a_cache_another_copy_takes_hold_of_in_the_middle_of_a_run_is_said_the_s
     busy.execute("BEGIN EXCLUSIVE")
     try:
         for work in (lambda: store.put("replay", "abc", "v2", {"n": 2}), lambda: store.get("replay", "abc", "v1")):
-            with pytest.raises(store_module.CacheBusy, match="[Aa]nother copy of the program is using the cache") as refused:
+            with pytest.raises(store_module.CacheBusy, match="[Aa]nother copy of OIV uses the cache") as refused:
                 work()
             assert str(path) in str(refused.value) and "\n" not in str(refused.value)
     finally:
@@ -536,8 +536,8 @@ def test_the_studio_says_of_a_disk_that_is_full_when_a_page_needs_the_cache_what
 
 
 # worker processes that are gone -----------------------------------------------------------
-GONE = ("A worker process stopped before its work was done. {} of {} sessions were replayed and kept. "
-        "Run the command again to carry on from there, with a smaller --workers if memory was short.\n")
+GONE = ("A worker process stopped before it finished. OIV replayed and kept {} of {} sessions. "
+        "Run the command again to carry on. Use a smaller --workers if memory ran short.\n")
 
 
 class WorkersGone:
@@ -1149,7 +1149,7 @@ def test_the_replay_command_says_which_files_it_could_not_read_and_why(world, ca
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 0
     printed = capsys.readouterr()
     assert "This file could not be read  1" in printed.out
-    assert printed.err == f"Not read: audit1/{ALPHA}.jsonl, line 5: pt holds text where a number is meant\n"
+    assert printed.err == f"OIV skipped a session. audit1/{ALPHA}.jsonl, line 5: pt holds text where a number is meant\n"
     assert cli.main(["replay", "--config", str(config), "--workers", "0", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)["sessions"]
     assert sorted(str(row["error"]) for row in rows) == [
@@ -1170,7 +1170,7 @@ def test_a_replay_stopped_from_the_keyboard_keeps_what_was_done_and_says_so_in_o
     monkeypatch.setattr(pipeline, "replay_session", stopped_at_the_second)
     assert stopped(["replay", "--config", str(config), "--workers", "0"]) == 130
     printed = capsys.readouterr()
-    assert printed.err == "Stopped. 1 of 2 sessions replayed and kept.\n" and printed.out == ""
+    assert printed.err == "Stopped. OIV replayed and kept 1 of 2 sessions.\n" and printed.out == ""
     assert len(Store(world / "cache" / "oiv.sqlite").keys("replay")) == 1
 
 
@@ -1183,7 +1183,7 @@ def test_ctrl_c_while_the_sessions_are_read_ends_the_command_in_one_line(world, 
     monkeypatch.setitem(pipeline.READERS, "probe-runs", interrupted)
     assert stopped(["replay", "--config", str(config)]) == 130
     printed = capsys.readouterr()
-    assert printed.err == "Stopped before any session was replayed.\n" and printed.out == ""
+    assert printed.err == "OIV stopped before it replayed any session.\n" and printed.out == ""
 
 
 def test_ctrl_c_in_validate_ends_the_command_in_one_line(world, monkeypatch, capsys):
@@ -1195,7 +1195,7 @@ def test_ctrl_c_in_validate_ends_the_command_in_one_line(world, monkeypatch, cap
     monkeypatch.setattr(validation, "validate", interrupted)
     assert stopped(["validate", "--config", str(tiny(world))]) == 130
     printed = capsys.readouterr()
-    assert printed.err == "Stopped. No table was saved.\n" and printed.out == ""
+    assert printed.err == "Stopped. OIV saved no table.\n" and printed.out == ""
     assert not (world / "cache" / "validation.txt").exists()
 
 
@@ -1272,7 +1272,7 @@ def test_ctrl_c_ends_a_replay_and_its_workers_at_once_and_keeps_what_was_done(tm
             os.killpg(group, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    said = re.fullmatch(r"Stopped\. (\d+) of 27 sessions replayed and kept\.\n", err)
+    said = re.fullmatch(r"Stopped\. OIV replayed and kept (\d+) of 27 sessions\.\n", err)
     assert process.returncode == 130 and said and out == "", (process.returncode, out, err)
     done = int(said.group(1))
     assert 2 <= done < 27 and done <= kept_replays(cache) <= done + 1
@@ -1391,7 +1391,7 @@ def test_the_saved_validation_table_and_a_folder_made_for_it_are_private(world, 
     finally:
         os.umask(usual)
     assert saved.read_text(encoding="utf-8") == validation.render(a_report(), every_row=True)
-    assert f"Full table saved to {saved}" in capsys.readouterr().out
+    assert f"OIV saved the full table to {saved}" in capsys.readouterr().out
     assert stat.S_IMODE(os.stat(saved).st_mode) == 0o600 and stat.S_IMODE(os.stat(saved.parent).st_mode) == 0o700
 
 
@@ -1424,7 +1424,7 @@ def test_a_scored_session_with_odd_lines_that_can_still_be_read_is_replayed_like
 
 # a rules file that is refused, as a command reports it --------------------------------------
 @pytest.mark.parametrize("rules, said", [
-    ('[[rule]]\nname = "x"\nmechanism = "token-count"\nevry = 2\n', "was refused. rule 'x': unknown setting 'evry'"),
+    ('[[rule]]\nname = "x"\nmechanism = "token-count"\nevry = 2\n', "was refused. Rule 'x' has an unknown setting 'evry'"),
     ('[[rule]\nname = "x"\n', "is not valid TOML"),
     ('[[rules]]\nname = "x"\nmechanism = "token-count"\n[results]\nlabel_at = 3\n', "was refused. unknown name 'results' at the top of the file"),
     (None, "could not be read"),

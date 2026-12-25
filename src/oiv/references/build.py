@@ -31,7 +31,7 @@ def _taken(run: Path | list[Answer], questions: QuestionSet) -> tuple[list[Answe
     try:
         answers, facts = read_answers(Path(run)) if isinstance(run, (str, Path)) else (list(run), {})
     except Unloadable as error:
-        raise BuildError(f"A run of answers cannot be used. {error}.") from None
+        raise BuildError(f"OIV cannot use a run of answers. {error}.") from None
     asked = {name for _, name, _, _ in questions.questions()}
     return [answer for answer in answers if answer.question in asked], facts
 
@@ -52,19 +52,19 @@ def _refuse_repeats(runs: list) -> None:
     paths = [Path(run).resolve() for run in runs if isinstance(run, (str, Path))]
     for path, count in Counter(paths).items():
         if count > 1:
-            raise BuildError(f"The run {path} is named twice. An honest run is a second sample of answers, so name each run once.")
+            raise BuildError(f"The run {path} appears twice. An honest run is a second sample of answers, so name each run once.")
 
 
 def _made(questions: QuestionSet, runs: list, told: dict, about: dict) -> tuple[Reference, QuestionSet]:
     """The reference that some runs make, and the questions it holds enough answers for."""
     if not runs:
-        raise BuildError("A reference needs at least one run of answers, and none was given.")
+        raise BuildError("A reference needs at least one run of answers. OIV got none.")
     _refuse_repeats(runs)
     answers, facts = _taken(runs[0], questions)
     counts, left_out = Counter(answer.question for answer in answers), []
     enough = {name for name, count in counts.items() if count >= LEAST}
     if not enough:
-        raise BuildError(f"None of the {questions.count} questions has {LEAST} answers or more in the reference's run, so there is nothing to hold "
+        raise BuildError(f"No question of the {questions.count} has {LEAST} answers or more in the reference's run, so OIV has nothing to hold "
                          "a session against. Collect more answers to each question.")
     if len(enough) < questions.count:
         left_out.append(_some(questions.count - len(enough), questions.count, "questions", f"fewer than {LEAST} answers in the reference's run"))
@@ -90,7 +90,7 @@ def _made(questions: QuestionSet, runs: list, told: dict, about: dict) -> tuple[
 
 
 def _in_the_way(into: Path) -> BuildError:
-    return BuildError(f"{into} is already there, so it was left alone. Give the reference another name, or move what is there away first.")
+    return BuildError(f"{into} is already there, so OIV left it alone. Give the reference another name, or move what is there away first.")
 
 
 def _put_in_place(reference: Reference, questions: QuestionSet, into: Path) -> None:
@@ -147,10 +147,10 @@ def build(into: Path, *, id: str, label: str, kind: str, model: str, questions: 
         raise
     except OSError as error:
         full = error.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", None))
-        advice = "Free some space and build it again." if full else "Choose another folder, or see that this account may write there."
-        raise BuildError(f"Could not write under {into.parent} ({error.strerror or type(error).__name__}). {advice}") from None
+        advice = "Free some space and build it again." if full else "Choose another folder, or make sure this account may write there."
+        raise BuildError(f"OIV could not write under {into.parent} ({error.strerror or type(error).__name__}). {advice}") from None
     except (QuestionError, ValueError) as error:      # the folder does not load, for a reason its loader words
-        raise BuildError(f"The reference could not be built, because {error}") from None
+        raise BuildError(f"OIV could not build the reference, because {error}") from None
 
 
 def split(path: Path, questions: QuestionSet, honest: int = 2, share: float = 0.5, least: int = 0) -> list[list[Answer]]:

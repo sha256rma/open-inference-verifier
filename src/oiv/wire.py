@@ -53,18 +53,18 @@ _NOT_FORWARDED = {"host", "content-length", "accept-encoding", "expect", "user-a
 _NOT_FORWARDED_STARTS = ("x-forwarded-", "x-stainless-", "sec-")
 # What a refusal means by its status. Its kind, what the service did, and what to do next.
 _REFUSALS = {
-    401: ("key", "refused the key", "Put in a key that it takes, then try again."),
-    402: ("credit", "wants to be paid first", "Add credit to the account the key belongs to, then try again."),
-    403: ("refused", "does not allow this request", "See what the key may be used for."),
+    401: ("key", "refused the key", "Put in a key that it takes. Then try again."),
+    402: ("credit", "asks for payment first", "Add credit to the account the key belongs to. Then try again."),
+    403: ("refused", "does not allow this request", "Find out what the key allows."),
     408: ("timeout", "gave up waiting for the request", "Try again."),
     413: ("refused", "finds the request too long", "Send less at once."),
-    429: ("limit", "takes no more requests for now", "Wait a while, then try again."),
+    429: ("limit", "takes no more requests for now", "Wait a while. Then try again."),
 }
 # What to do about a certificate, by the number OpenSSL gives what is wrong with it.
-_OTHER_NAME = "It is for another name, so see that the address is right."
-_OUT_OF_DATE = "A certificate holds for a set time, so see that this machine's clock is right."
+_OTHER_NAME = "It belongs to another name. Make sure the address is right."
+_OUT_OF_DATE = "A certificate holds for a set time. Make sure this machine's clock shows the right time."
 _CERTIFICATE = {9: _OUT_OF_DATE, 10: _OUT_OF_DATE, 62: _OTHER_NAME, 64: _OTHER_NAME,
-                18: "It is signed by no authority, so it does not show who answers. See that the address is right."}
+                18: "It has no authority behind it, so it does not show who answers. Make sure the address is right."}
 
 
 class WireError(Exception):
@@ -119,8 +119,8 @@ def _address(url) -> _Address:
     except (ValueError, TypeError, AttributeError):
         plain = False
     if not plain or not host or not (parts.scheme == "https" or (parts.scheme == "http" and host in LOCAL)):
-        raise WireError("The address has to start with https:// and name a host, with no user name and no fragment, and all of it in visible "
-                        f"ASCII. Plain http:// is taken only for {', '.join(LOCAL[:-1])} and {LOCAL[-1]}.")
+        raise WireError("Start the address with https:// and name a host. Leave out any user name and fragment. Use visible "
+                        f"ASCII only. Plain http:// works only for {', '.join(LOCAL[:-1])} and {LOCAL[-1]}.")
     secure = parts.scheme == "https"
     return _Address(secure, host, (443 if secure else 80) if port is None else port, (parts.path or "/") + (f"?{parts.query}" if parts.query else ""))
 
@@ -137,7 +137,7 @@ def _kept(key: str | None) -> str | None:
     """A key without the space that a file or a paste leaves around it. One that cannot be a key is refused without being shown."""
     key = (key or "").strip()
     if key and (len(key) > MAX_KEY or not _VISIBLE.fullmatch(key)):
-        raise WireError("The key holds something no key has, so it was not sent. A key is one line of visible ASCII with no spaces, so save it "
+        raise WireError("The key holds something no key has, so OIV did not send it. A key has one line of visible ASCII with no spaces. Save it "
                         "again with nothing else around it.", kind="key")
     return key or None
 
@@ -146,7 +146,7 @@ def _carried(headers: dict) -> dict[str, str]:
     """Headers as given, refused where HTTP cannot carry one. The header is not shown, since a key can sit in it."""
     for name, value in headers.items():
         if not (isinstance(name, str) and _NAME.fullmatch(name) and isinstance(value, str) and _VALUE.fullmatch(value)):
-            raise WireError("A header of this request holds something HTTP does not carry, so nothing was sent. Leave the header out, then try "
+            raise WireError("A header of this request holds something HTTP does not carry, so OIV sent nothing. Leave the header out. Then try "
                             "again.")
     return headers
 
@@ -335,7 +335,7 @@ def _exchange(call: _Call, limit: _Limit, most: int | None) -> tuple[http.client
 def _why(error: BaseException) -> str:
     """What became of a connection, in a few words. A service's own words are never among them, since it can repeat the key."""
     if isinstance(error, (socket.gaierror, UnicodeError)):
-        return "its name cannot be looked up"
+        return "the lookup of its name failed"
     if isinstance(error, TimeoutError):
         return "it did not answer in time"
     if isinstance(error, http.client.RemoteDisconnected):
@@ -466,10 +466,10 @@ def _meaning(status: int, asks_a_model: bool) -> tuple[str, str, str]:
     if status >= 500:
         return "down", "had a fault of its own", "Try again later."
     if not asks_a_model:
-        return "refused", "has nothing at this address" if status == 404 else "refused the request", "See that the address is right."
+        return "refused", "has nothing at this address" if status == 404 else "refused the request", "Make sure the address is right."
     if status == 404:
-        return "refused", "knows no such address or model", "See that the address and the name of the model are right."
-    return "refused", "refused the request", "See that the model and the settings are ones it takes."
+        return "refused", "knows no such address or model", "Make sure the address and the model name are right."
+    return "refused", "refused the request", "Make sure the service takes the model and the settings."
 
 
 def _span(seconds: float) -> str:
@@ -506,7 +506,7 @@ class _Call:
         return text if len(text) <= MAX_DETAIL else text[:MAX_DETAIL - 3] + "..."
 
     def late(self, went_out: bool) -> WireError:
-        return self.error(f"{self.address.where} took longer than the {self.seconds:g} s this program gives one request. Try again later.",
+        return self.error(f"{self.address.where} took longer than the {self.seconds:g} s OIV gives one request. Try again later.",
                           kind="timeout", maybe_billed=went_out)
 
     def trouble(self, error: BaseException, went_out: bool) -> WireError:
@@ -514,22 +514,22 @@ class _Call:
         where = self.address.where
         if isinstance(error, ssl.SSLCertVerificationError):
             advice = _CERTIFICATE.get(getattr(error, "verify_code", None), "If the address is right, name a current set of CA certificates with "
-                                      "the SSL_CERT_FILE variable, then try again.")
+                                      "the SSL_CERT_FILE variable. Then try again.")
             return self.error(f"{where} did not show a certificate this machine trusts ({getattr(error, 'verify_message', '')}). {advice}")
         if went_out and isinstance(error, http.client.HTTPException) and not isinstance(
                 error, (http.client.IncompleteRead, http.client.RemoteDisconnected)):
-            return self.error(f"{where} answered in something other than HTTP. See that the address is right, then try again.", kind="down",
+            return self.error(f"{where} answered in something other than HTTP. Make sure the address is right. Then try again.", kind="down",
                               maybe_billed=True)
         if went_out:
-            return self.error(f"{where} ended the connection before its answer was whole ({_why(error)}). Try again.", kind="down",
+            return self.error(f"{where} ended the connection before it sent its whole answer ({_why(error)}). Try again.", kind="down",
                               maybe_billed=True)
         if self.address.local and isinstance(error, ConnectionRefusedError):
             return self.error(f"Nothing answers at {where} ({_why(error).lower()}). Start the program that should answer there, or give another "
                               "address.", kind="down")
-        advice = "See that the address is right and that this machine is online, then try again."
+        advice = "Make sure the address is right and this machine is online. Then try again."
         if not self.address.local and any(os.environ.get(name) for name in _PROXIES):
-            advice = "This machine names a proxy and this program uses none, so see that the address can be reached without one."
-        return self.error(f"Could not reach {where} ({_why(error)}). {advice}", kind="down")
+            advice = "This machine names a proxy and OIV uses none. Make sure the address works without one."
+        return self.error(f"OIV could not reach {where} ({_why(error)}). {advice}", kind="down")
 
     def refusal(self, status: int, said: str, wait: float | None = None, inside: bool = False) -> WireError:
         """A service that said no, in its own words and in what they mean for a reader. `inside` is for an error in a good answer."""
@@ -537,7 +537,7 @@ class _Call:
         if status == 401 and not self.secrets:
             did = "asks for a key"
         if status == 429 and wait:
-            advice = f"Wait {_span(wait)}, then try again."
+            advice = f"Wait {_span(wait)}. Then try again."
         detail = self.shown(said)
         quoted = detail[:-1] if detail.endswith(".") and not detail.endswith("..") else detail
         words = f"{self.address.where} {did}" + ("" if status == 200 else f" ({status})") + (f' and said "{quoted}"' if quoted else "")
@@ -549,8 +549,8 @@ class _Call:
             to = urlsplit(location or "")._replace(query="", fragment="").geturl() or "no address"
         except ValueError:
             to = "no address"
-        return self.error(f"{self.address.where} answered with a redirect ({status}) to {self.shown(to)}. This program follows no redirect to "
-                          "another place, so give it the address the service itself answers at.", status)
+        return self.error(f"{self.address.where} answered with a redirect ({status}) to {self.shown(to)}. OIV follows no redirect to "
+                          "another place. Use the address the service itself answers at.", status)
 
     def result(self, response: http.client.HTTPResponse, raw: bytes, most: int):
         """What an answer holds, or the error it amounts to."""
@@ -560,7 +560,7 @@ class _Call:
         if not 200 <= status < 300:
             raise self.refusal(status, _said(raw), _wait(response.getheader("Retry-After")))
         if len(raw) > most:
-            raise self.error(f"{where} sent more than the {most:,} bytes this program reads of one answer. See that the address is right.", status,
+            raise self.error(f"{where} sent more than the {most:,} bytes OIV reads of one answer. Make sure the address is right.", status,
                              maybe_billed=True)
         if not raw.strip():
             raise self.error(f"{where} answered with nothing. Try again.", status, "down", maybe_billed=True)
@@ -568,8 +568,8 @@ class _Call:
         if fault := _fault(data):
             raise self.refusal(_code(fault), _words({"error": fault}), inside=True)
         if not isinstance(data, dict if self.method == "POST" else (dict, list)):
-            hint = ", which for a service like this often ends in /v1" if self.method == "POST" else ""
-            raise self.error(f"{where} answered with something this program cannot read. See that the address is right{hint}.", status,
+            hint = " (for a service like this, it often ends in /v1)" if self.method == "POST" else ""
+            raise self.error(f"{where} answered with something OIV cannot read. Make sure the address is right{hint}.", status,
                              maybe_billed=True)
         return data
 
@@ -676,7 +676,7 @@ def open_upstream(method: str, url: str, headers: dict[str, str], body: bytes | 
     """
     address = _address(url)
     if not (isinstance(method, str) and _NAME.fullmatch(method)):
-        raise WireError("The method of this request is not one HTTP knows, so nothing was sent. Send it as GET or POST.")
+        raise WireError("HTTP knows no such method, so OIV sent nothing. Use GET or POST.")
     call = _Call(method, address, _forwarded(_carried(headers)), body, timeout, _credentials(headers))
     with _Limit(timeout) as limit:
         response, _ = _exchange(call, limit, None)

@@ -112,7 +112,7 @@ def jobs(questions: QuestionSet, per_question: int | dict[str, int], seed: int =
             continue
         for name in ("temperature", "max_tokens"):
             if settings.get(name) is None:
-                raise ValueError(f"{question} has no {name}, so it cannot be asked. Give its test {test} one in the question file.")
+                raise ValueError(f"{question} has no {name}, so OIV cannot ask it. Give its test {test} one in the question file.")
         count = per_question if isinstance(per_question, int) else per_question.get(question, per_question.get(test, 0))
         job = Job(test, question, text, settings["temperature"], settings["max_tokens"])
         placed += [((number + draw.random()) / count, job) for number in range(count)]
@@ -366,8 +366,8 @@ def _dollars(amount: float) -> str:
 
 
 def _unwritable(path: Path, error: OSError) -> str:
-    return (f"The answers could not be written to {path} ({error.strerror or type(error).__name__}). Make room there or name another place, "
-            "then start the run again.")
+    return (f"OIV could not write the answers to {path} ({error.strerror or type(error).__name__}). Make room there or name another place. "
+            "Then start the run again.")
 
 
 # the run ----------------------------------------------------------------------------------
@@ -518,7 +518,7 @@ class _Run:
             if trouble is None:
                 self._done, self._answered, self._in_a_row = self._done + 1, True, 0
                 if self._purse.blind:
-                    self._end("budget", "The host does not say what an answer costs, so the budget cannot be held. Give the price of the model, or "
+                    self._end("budget", "The host does not say what an answer costs, so OIV cannot hold the budget. Give the price of the model, or "
                                         "run without a budget.")
             else:
                 self._failed, self._in_a_row, self._last = self._failed + 1, self._in_a_row + 1, trouble
@@ -538,7 +538,7 @@ class _Run:
     def summary(self, seconds: float) -> Summary:
         trouble, many = self._trouble, self._failed != 1
         if self._stopped == "asked":
-            trouble = f"The run was stopped with {self._done} of {self._total} answers. Start it again to ask the rest."
+            trouble = f"The run stopped with {self._done} of {self._total} answers. Start it again to ask the rest."
         elif self._stopped == "budget" and not trouble:
             trouble = (f"The next question could cost more than the budget of {_dollars(self._purse.budget)} has left, so the run stopped with "
                        f"{self._done} of {self._total} answers. Raise the budget to ask the rest.")

@@ -112,7 +112,7 @@ def test_a_name_that_is_not_an_owner_and_a_model_is_refused_before_anything_is_a
 
 @pytest.mark.parametrize("revision", ["", "main?x=1", "a b", "../main", "x" * 300, "main#1", 7])
 def test_a_version_that_could_not_be_one_is_refused_before_anything_is_asked(wire, revision):
-    with pytest.raises(hub.HubError, match="branch, a tag or a commit"):
+    with pytest.raises(hub.HubError, match="The hub can hold no version of vendor/model-x with that name. Name a branch, a tag or a commit."):
         hub.official("vendor/model-x", revision)
     assert wire.asked == []
 

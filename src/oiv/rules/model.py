@@ -76,19 +76,19 @@ def _number(value) -> bool:
 
 def _span(rule: str, key: str, raw) -> Span:
     if not isinstance(raw, dict) or set(raw) - {"min", "max"} or not all(_number(end) for end in raw.values()):
-        raise ValueError(f"rule {rule!r}: {key} takes min and max, as in {key} = {{ min = 1, max = 9 }}")
+        raise ValueError(f"In rule {rule!r}, {key} takes min and max, as in {key} = {{ min = 1, max = 9 }}")
     return Span(raw.get("min"), raw.get("max"))
 
 
 def _when(rule: str, raw: dict) -> When:
     for key in raw:
         if key not in WHEN_KEYS:
-            raise ValueError(f"rule {rule!r}: unknown condition {key!r}. Conditions are {', '.join(sorted(WHEN_KEYS))}")
+            raise ValueError(f"Rule {rule!r} has an unknown condition {key!r}. The conditions are {', '.join(sorted(WHEN_KEYS))}")
     tests, probabilities = raw.get("tests", []), raw.get("probabilities")
     if not isinstance(tests, list) or not all(isinstance(test, str) for test in tests):
-        raise ValueError(f'rule {rule!r}: tests must be a list of test names, as in tests = ["t1"], found {tests!r}')
+        raise ValueError(f'In rule {rule!r}, tests takes a list of test names, as in tests = ["t1"]. OIV found {tests!r}.')
     if probabilities is not None and not isinstance(probabilities, bool):
-        raise ValueError(f"rule {rule!r}: probabilities must be true or false, found {probabilities!r}")
+        raise ValueError(f"In rule {rule!r}, probabilities takes true or false. OIV found {probabilities!r}.")
     return When(
         tests=tuple(tests), probabilities=probabilities,
         **{key: _span(rule, key, raw[key]) for key in SPANS if key in raw},
@@ -102,7 +102,7 @@ def _window(rule: str, raw) -> int | None:
         return 1
     if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
         return raw
-    raise ValueError(f'rule {rule!r}: window must be "all", "this-prompt" or a number of answers, found {raw!r}')
+    raise ValueError(f'In rule {rule!r}, window takes "all", "this-prompt" or a number of answers. OIV found {raw!r}.')
 
 
 class RulesError(ConfigError):
@@ -118,31 +118,31 @@ def parse_rules(text: str, path: Path | None = None) -> RuleSet:
                          "written [result] and [[rule]]")
     result = data.get("result", {})
     if not isinstance(result, dict):
-        raise ValueError(f"result must be one table of settings, written [result], found {result!r}")
+        raise ValueError(f"The result takes one table of settings, written [result]. OIV found {result!r}.")
     if not isinstance(data.get("rule", []), list) or not all(isinstance(raw, dict) for raw in data.get("rule", [])):
-        raise ValueError("every rule must be a table of its own, written [[rule]] with two pairs of brackets")
+        raise ValueError("Write every rule as a table of its own, with [[rule]] and two pairs of brackets.")
     for key in result:
         if key not in RESULT_KEYS:
-            raise ValueError(f"[result]: unknown setting {key!r}")
+            raise ValueError(f"In [result], the setting {key!r} is unknown.")
         if not _number(result[key]) or result[key] <= 0:
-            raise ValueError(f"[result]: {key} must be a number above 0, found {result[key]!r}")
+            raise ValueError(f"In [result], {key} takes a number greater than 0. OIV found {result[key]!r}.")
     rules, names = [], set()
     for raw in data.get("rule", []):
         name = raw.get("name")
         if not name:
             raise ValueError("every rule needs a name")
         if name in names:
-            raise ValueError(f"the rule name {name!r} is used twice")
+            raise ValueError(f"The rule name {name!r} appears twice.")
         names.add(name)
         for key in raw:
             if key not in RULE_KEYS:
-                raise ValueError(f"rule {name!r}: unknown setting {key!r}. Settings are {', '.join(sorted(RULE_KEYS))}")
+                raise ValueError(f"Rule {name!r} has an unknown setting {key!r}. The settings are {', '.join(sorted(RULE_KEYS))}")
         mechanism = raw.get("mechanism")
         if mechanism not in MECHANISMS:
-            raise ValueError(f"rule {name!r}: unknown mechanism {mechanism!r}. Mechanisms are {', '.join(MECHANISMS)}")
+            raise ValueError(f"Rule {name!r} has an unknown mechanism {mechanism!r}. The mechanisms are {', '.join(MECHANISMS)}")
         every = raw.get("every", 1)
         if not isinstance(every, int) or isinstance(every, bool) or every < 1:
-            raise ValueError(f"rule {name!r}: every must be a whole number, 1 or more, found {every!r}")
+            raise ValueError(f"In rule {name!r}, every takes a whole number of 1 or more. OIV found {every!r}.")
         rules.append(Rule(name, mechanism, every, _window(name, raw.get("window")), _when(name, raw.get("when", {}))))
     return RuleSet(
         rules=tuple(rules), label_at=float(result.get("label_at", 3.0)), cap=float(result.get("cap", 20.0)),

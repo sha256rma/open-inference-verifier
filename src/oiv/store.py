@@ -60,11 +60,11 @@ class Store:
     def _refusal(self, error: Exception) -> CacheError:
         """What went wrong with the file, as the one line a person reads."""
         if _code(error) in BUSY:
-            return CacheBusy(f"Another copy of the program is using the cache at {self.path}. "
-                             "Close that copy, or wait until it is done, and start again.")
+            return CacheBusy(f"Another copy of OIV uses the cache at {self.path}. "
+                             "Close that copy, or wait until it finishes. Then start again.")
         words = error.strerror if isinstance(error, OSError) and error.strerror else " ".join(str(error).split())
-        return CacheError(f"The cache at {self.path} could not be used ({words}). Mend that and start again, or delete "
-                          "the file, since everything in it can be worked out again.")
+        return CacheError(f"OIV could not use the cache at {self.path} ({words}). Mend that and start again. Or delete "
+                          "the file, since OIV can work out everything in it again.")
 
     def _start_over(self) -> sqlite3.Connection:
         """An empty cache in place of a file that is not a database or is damaged."""

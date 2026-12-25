@@ -464,7 +464,7 @@ def test_credit_that_runs_out_in_the_middle_stops_the_run_and_keeps_what_was_pai
 def test_a_key_that_cannot_be_one_is_never_sent(tmp_path):
     with Host() as host:
         summary = ask.run(ask.Host(host.url, "vendor/model-x", key=KEY + " " + KEY), ONE * 5, tmp_path / "answers.jsonl")
-    assert host.requests == [] and summary.stopped == "key" and "not sent" in summary.trouble
+    assert host.requests == [] and summary.stopped == "key" and "did not send" in summary.trouble
 
 
 WRONG = {

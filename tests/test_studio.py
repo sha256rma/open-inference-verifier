@@ -417,7 +417,7 @@ def test_a_cache_in_use_by_another_copy_is_blamed_on_the_cache(small, monkeypatc
         said = words(page(start(small), "/"))
     finally:
         busy.close()
-    assert "The cache could not be used." in said and "Another copy of the program is using the cache" in said
+    assert "The cache could not be used." in said and "Another copy of OIV uses the cache" in said
     assert "config file" not in said and "rules file" not in said
 
 

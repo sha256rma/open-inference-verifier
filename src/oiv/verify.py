@@ -44,12 +44,12 @@ SAMPLES = 3
 REFERENCE_LACKS = {"token-count": "The reference holds no token counts.", "first-token": "The reference holds no token probabilities.",
                     SCALE: "The reference holds no answers this can compare."}
 _ANSWERS_LACK = {"token-count": "The host reported no token counts.", "first-token": "The host reported no token probabilities.",
-                 SCALE: "There are no answers to compare."}
+                 SCALE: "OIV has no answers to compare."}
 _NEEDS_MORE = {"token-count": "It needs one answer with a token count.",
                "first-token": "It needs two answers to the same question, both with token probabilities."}
 NO_QUESTION = "The reference holds none of these questions."
 RAN_OUT = "The answers ran out before the evidence was enough."
-NONE_READ = "None of these answers could be compared."
+NONE_READ = "OIV could compare none of these answers."
 
 
 @dataclass(frozen=True)
@@ -191,7 +191,7 @@ class Reader:
             elif done or self.over:
                 parts.append(self._note(method))
             else:
-                parts.append(Part(method, NOT_ENOUGH, why="It is told once the reading is over."))
+                parts.append(Part(method, NOT_ENOUGH, why="OIV tells it once the reading ends."))
         read = self.meter.read if self.meter is not None else len(self._seen)
         return Result(outcome_of(parts), tuple(parts), read, self.total, done or self.over)
 
