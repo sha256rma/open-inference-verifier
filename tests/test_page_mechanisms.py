@@ -6,6 +6,7 @@ import os
 import re
 
 import pytest
+from pathlib import Path
 
 from conftest import DECOY_SECRETS, build_audit_world, press
 from helpers import make_reference
@@ -58,7 +59,7 @@ def test_the_table_says_that_the_text_audit_decides_and_the_other_two_are_notes(
 
 def test_the_trusted_source_is_on_top_and_can_be_changed(own):
     text = page(own, "/mechanisms")
-    box = part(text, "Trusted source")
+    box = part(text, "Reference source")
     assert re.search(r'name="source" value="service" checked', box) and "Example Lab" in words(box) and "Yourself" in words(box)
     assert "1 reference" in words(box)
     assert send(own, "/mechanisms/trust", source="own") == "/mechanisms"
@@ -305,12 +306,8 @@ def lab(tmp_path):
 
 
 def test_another_source_can_be_added_and_is_trusted_from_then_on(own, lab):
-    text = page(own, "/mechanisms")
-    assert 'href="/mechanisms?add=source"' in text and 'name="address"' not in text
-    asks = part(page(own, "/mechanisms?add=source"), "Trusted source")
-    assert all(f'name="{field}"' in asks for field in ("name", "address", "token")) and 'type="password" name="token"' in asks
     assert send(own, "/mechanisms/sources", name="Second Lab", address=lab.url, token=TOKEN) == "/mechanisms"
-    box = part(page(own, "/mechanisms"), "Trusted source")
+    box = part(page(own, "/mechanisms"), "Reference source")
     source = library(own).trusted()
     assert (source.name, source.kind, source.address) == ("Second Lab", "other", lab.url) and re.search(rf'value="{source.id}" checked', box)
     assert "Second Lab 1 reference" in words(box) and TOKEN not in box
@@ -323,13 +320,13 @@ def test_another_source_can_be_added_and_is_trusted_from_then_on(own, lab):
 
 def test_a_source_that_gives_nothing_is_told_and_nothing_changes_hands(own, lab):
     send(own, "/mechanisms/sources", name="Second Lab", address=lab.url, token="a-wrong-token")
-    box = part(page(own, "/mechanisms"), "Trusted source")
+    box = part(page(own, "/mechanisms"), "Reference source")
     (source,) = [s for s in library(own).sources() if s.kind == "other"]
     assert library(own).trusted().id == "service" and "Nothing was fetched from Second Lab." in words(box) and "a-wrong-token" not in box
     assert "command" not in words(box), "a page speaks of no command"
     library(own).home.save_key(source.id, TOKEN)
     send(own, f"/mechanisms/sources/{source.id}/fetch")
-    assert "Second Lab 1 reference" in words(part(page(own, "/mechanisms"), "Trusted source")) and library(own).trusted().id == source.id
+    assert "Second Lab 1 reference" in words(part(page(own, "/mechanisms"), "Reference source")) and library(own).trusted().id == source.id
     send(own, f"/mechanisms/sources/{source.id}/remove")
     assert [s.kind for s in library(own).sources()] == ["service", "own"] and not library(own).home.has_key(source.id)
     assert library(own).trusted().id == "service" and not library(own).home.place("sources", source.id).exists()
@@ -342,7 +339,8 @@ def test_a_source_that_gives_nothing_is_told_and_nothing_changes_hands(own, lab)
     ({"address": "https://lab.example/refs", "token": "two words"}, "is one word without spaces")])
 def test_a_source_that_was_not_filled_in_is_asked_for_again(own, fields, said):
     answer = own.post("/mechanisms/sources", data={"name": "Lab", **fields}, follow_redirects=False)
-    assert answer.status_code == 400 and said in words(answer.text) and 'value="Lab"' in answer.text and "two words" not in answer.text
+    # the form that kept what was typed waits in a comment for the public call for sources
+    assert answer.status_code == 400 and said in words(answer.text) and "two words" not in answer.text
     assert [s.kind for s in library(own).sources()] == ["service", "own"] and not (library(own).home.path / "keys").exists()
 
 
@@ -350,3 +348,24 @@ def test_only_a_source_added_here_can_be_removed_or_fetched_from(own):
     for source in ("service", "own", "nothing"):
         for act in ("fetch", "remove"):
             assert own.post(f"/mechanisms/sources/{source}/{act}", follow_redirects=False).status_code == 404
+
+
+def test_each_row_has_a_button_that_attacks_its_mechanism(studio):
+    text = page(studio, "/mechanisms")
+    found = re.findall(r'(?s)<tr data-key="([^"]+)">(.*?)</tr>', text)
+    assert len(found) == 3
+    for mechanism, row in found:
+        assert re.search(rf'<a class="button[^"]*" href="/attack\?mechanism={mechanism}">ATTACK</a>', row), mechanism
+        menu = re.search(r'(?s)<details class="menu">.*?</details>', row)[0]
+        assert "Attack it" not in menu and "/attack" not in menu, mechanism
+
+
+def test_the_page_offers_no_other_source_until_the_public_call_for_sources(studio):
+    for path in ("/mechanisms", "/mechanisms?add=source", "/mechanisms?tab=references"):
+        text = page(studio, path)
+        assert "Another source" not in words(text) and "add=source" not in text and 'action="/mechanisms/sources"' not in text, path
+        assert 'name="token"' not in text and "Trusted source" not in words(text), path
+    assert "Reference source" in words(page(studio, "/mechanisms"))
+    template = (Path(__file__).parents[1] / "src/oiv/studio/templates/mechanisms.html").read_text(encoding="utf-8")
+    kept = " ".join(re.findall(r"(?s)\{#(.*?)#\}", template))
+    assert "Another source" in kept and 'action="/mechanisms/sources"' in kept and "public call for sources" in kept, "both wait in a comment"

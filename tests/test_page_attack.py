@@ -144,6 +144,16 @@ def test_verified_sessions_are_there_to_pick_from(plain):
     assert "Maker" in words(card) and "model-x" in words(card) and re.search(r"\d\d:\d\d", words(card)) and "data-outcome" in card
 
 
+def test_the_attack_button_of_a_mechanism_leads_to_its_reports_with_it_chosen(attacked):
+    client, report, _ = attacked
+    text = page(client, "/attack?mechanism=token-count")
+    assert re.search(rf'<a class="pick" href="/attack\?report={report}&amp;mechanism=token-count"', text)
+    chosen = page(client, f"/attack?report={report}&mechanism=token-count")
+    assert re.search(rf'value="{TOKENS}" checked', chosen) and not re.search(rf'value="{TEXT}" checked', chosen)
+    assert re.search(rf'value="{FIRST}" checked', page(client, f"/attack?report={report}&mechanism=first-token"))
+    assert '<a class="pick"' not in page(client, "/attack?mechanism=nobody")
+
+
 def test_a_report_that_is_gone_is_not_found(plain):
     assert "No report with that address" in words(page(plain[0], "/attack?report=20260101-000000-abcdef", status=404))
 
