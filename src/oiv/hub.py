@@ -74,22 +74,22 @@ def official(repo: str, revision: str | None = None) -> Official:
     from oiv import wire
 
     if not isinstance(repo, str) or not _REPO.fullmatch(repo):
-        raise HubError("A model on the hub is named by its owner and its own name, as in vendor/model-x. Write it that way.")
+        raise HubError("Name a model on the hub by its owner and its own name, as in vendor/model-x.")
     asked = "main" if revision is None else revision
     if not isinstance(asked, str) or not _REVISION.fullmatch(asked):
-        raise HubError(f"The version asked for of {repo} is not one the hub could have. Name a branch, a tag or a commit.")
+        raise HubError(f"The hub cannot have the version you asked for of {repo}. Name a branch, a tag or a commit.")
     try:
         document = wire.get_json(ADDRESS.format(repo=repo, revision=asked.replace("/", "%2F")))
     except wire.WireError as error:
         if error.status in (401, 403):      # the hub's answer for a name nobody has, too
-            raise HubError(f"The hub shows no model named {repo} to everyone. See that the name is spelled as on the model's page, "
+            raise HubError(f"The hub shows no model named {repo} to everyone. Spell the name as on the model's page, "
                            "or name a model that is public.") from None
         if error.status == 404:
             raise HubError(f"The hub has no version named {asked} of {repo}. Name a branch, a tag or a commit the model has.") from None
         raise
     commit, entries = (document.get("sha"), document.get("siblings")) if isinstance(document, dict) else (None, None)
     if not isinstance(commit, str) or not _COMMIT.fullmatch(commit) or not isinstance(entries, list):
-        raise HubError(f"The hub's answer for {repo} is not the list of files this program knows how to read. Try again later.")
+        raise HubError(f"The hub's answer for {repo} lacks the list of files OIV reads. Try again later.")
     return Official(repo, commit, sorted((file for file in map(_file, entries) if file), key=lambda file: file["path"]))
 
 

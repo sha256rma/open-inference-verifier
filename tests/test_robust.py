@@ -256,7 +256,7 @@ def test_a_cache_that_another_copy_is_writing_to_is_never_deleted(tmp_path, monk
     path = tmp_path / "oiv.sqlite"
     busy = held_cache(path, monkeypatch)
     before = os.stat(path).st_ino
-    with pytest.raises(RuntimeError, match="[Aa]nother copy of the program is using the cache") as refused:
+    with pytest.raises(RuntimeError, match="[Aa]nother copy of OIV uses the cache") as refused:
         Store(path)
     assert str(path) in str(refused.value) and "\n" not in str(refused.value)
     assert os.stat(path).st_ino == before
@@ -271,7 +271,7 @@ def test_a_command_says_in_one_line_that_another_copy_is_using_the_cache(tmp_pat
     busy = held_cache(tmp_path / "cache" / "oiv.sqlite", monkeypatch)
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 1
     error = capsys.readouterr().err
-    assert error.count("\n") == 1 and "nother copy of the program is using the cache" in error and "Traceback" not in error
+    assert error.count("\n") == 1 and "nother copy of OIV uses the cache" in error and "Traceback" not in error
     busy.rollback()
     busy.close()
     assert kept_values(tmp_path / "cache" / "oiv.sqlite") == 50
@@ -402,8 +402,8 @@ def test_a_command_starts_a_damaged_cache_over_and_carries_on(world, capsys):
 # a cache that cannot be used ------------------------------------------------------------
 def unusable(path, words) -> str:
     """The one line a command and the studio say of a cache that cannot be used."""
-    return (f"The cache at {path} could not be used ({words}). Mend that and start again, or delete the file, "
-            "since everything in it can be worked out again.")
+    return (f"OIV could not use the cache at {path} ({words}). Mend that and start again. Or delete the file, "
+            "since OIV can work out everything in it again.")
 
 
 def test_a_cache_that_cannot_be_opened_ends_a_command_in_one_line_that_names_it(world, capsys):
@@ -488,7 +488,7 @@ def test_a_cache_another_copy_takes_hold_of_in_the_middle_of_a_run_is_said_the_s
     busy.execute("BEGIN EXCLUSIVE")
     try:
         for work in (lambda: store.put("replay", "abc", "v2", {"n": 2}), lambda: store.get("replay", "abc", "v1")):
-            with pytest.raises(store_module.CacheBusy, match="[Aa]nother copy of the program is using the cache") as refused:
+            with pytest.raises(store_module.CacheBusy, match="[Aa]nother copy of OIV uses the cache") as refused:
                 work()
             assert str(path) in str(refused.value) and "\n" not in str(refused.value)
     finally:

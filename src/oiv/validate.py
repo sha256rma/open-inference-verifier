@@ -147,18 +147,18 @@ def render(report: Report, every_row: bool = False) -> str:
         return "No stored scores to compare with. Add a [[validation]] section to the config file.\n"
     lines = []
     for section in report.sections:
-        lines.append(f"{section.name}: {section.calls_agree} of {section.compared} calls agree, largest difference {section.largest:.4g}")
+        lines.append(f"{section.name}. {section.calls_agree} of {section.compared} calls agree, largest difference {section.largest:.4g}")
         shown = [r for r in section.rows if every_row or abs(r.difference) >= SHOWN or r.stored_call != r.found_call]
         for r in sorted(shown, key=lambda r: -abs(r.difference)):
-            call = "" if r.stored_call == r.found_call else f"  call was {'differs' if r.stored_call else 'match'}, now {'differs' if r.found_call else 'match'}"
+            call = "" if r.stored_call == r.found_call else f"  call changed from {'differs' if r.stored_call else 'match'} to {'differs' if r.found_call else 'match'}"
             lines.append(f"  {r.tag:10s} {r.route:44s} stored {r.stored:12.6f}  found {r.found:12.6f}  difference {r.difference:+.6f}{call}")
         hidden = section.compared - len(shown)
         if hidden:
             lines.append(f"  {hidden} more differ by less than {SHOWN}")
     if report.constants:
         worst = max(report.constants, key=lambda c: abs(c[2] - c[1]))
-        lines.append(f"Baseline numbers: {len(report.constants)} compared, largest difference {abs(worst[2] - worst[1]):.3g} ({worst[0]})")
+        lines.append(f"Baseline numbers. {len(report.constants)} compared, largest difference {abs(worst[2] - worst[1]):.3g} ({worst[0]})")
     for tag, route in report.missing:
-        lines.append(f"Stored session with no file: {tag}/{route}")
-    lines.append("Every call agrees with the stored scores." if report.agrees else "Some calls or files do not agree with the stored scores.")
+        lines.append(f"No file for stored session {tag}/{route}")
+    lines.append("Every call agrees with the stored scores." if report.agrees else "Some calls or files differ from the stored scores.")
     return "\n".join(lines) + "\n"

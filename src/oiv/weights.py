@@ -36,7 +36,7 @@ def repository(model: str, document) -> str:
         return named[asked]
     alike = {repo for name, repo in named.items() if "/" not in asked and name.split("/")[-1] == asked}
     if len(alike) > 1:
-        raise hub.HubError(f"The router lists more than one model named {model}, so its files cannot be told apart. Name its maker as well.")
+        raise hub.HubError(f"The router lists more than one model named {model}, so OIV cannot tell its files apart. Name its maker as well.")
     if not alike:
         raise hub.HubError(f"The router's public list names no public files for {model or 'this model'}.")
     return alike.pop()
