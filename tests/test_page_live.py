@@ -224,7 +224,7 @@ def test_a_plugin_folder_that_cannot_be_written_is_said_in_a_sentence(client, tm
     plugin(tmp_path).write_text("something of the person's own")
     send(client, "connect")
     said = words(page(client, LIVE))
-    assert "OIV could not write OpenCode's plugin folder (~/.config/opencode/plugins/oiv is there already" in said and "Connect OpenCode" in said
+    assert "OIV could not write OpenCode's plugin folder (~/.config/opencode/plugins/oiv already exists" in said and "Connect OpenCode" in said
     assert plugin(tmp_path).read_text() == "something of the person's own"
 
 

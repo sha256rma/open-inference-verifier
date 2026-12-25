@@ -116,7 +116,7 @@ def connect(address: str, home: Home) -> None:
     secret to know each other by. `home` is the studio's data folder. A second call changes nothing."""
     target = plugin()
     if target.exists() and not (target / KEPT).is_file():
-        raise OSError(errno.EEXIST, f"{target} is there already and was not made by this program")
+        raise OSError(errno.EEXIST, f"{target} already exists, and this program did not make it")
     parts = {name: (source() / name).read_text(encoding="utf-8") for name in PARTS}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.mkdir(mode=0o700, exist_ok=True)  # for its owner alone from the start, since the secret is kept in it
@@ -180,7 +180,7 @@ def at_the_end(address: str) -> str:
     """What to know when the studio stops while OpenCode still sends its calls there, or nothing."""
     if state(address).kind != "here":
         return ""
-    return ("OpenCode still sends its calls to OpenRouter through this studio. While the studio is off, OpenCode says so and sends nothing.\n"
+    return ("OpenCode still sends its calls to OpenRouter through this studio. When the studio stops, OpenCode tells you and sends nothing.\n"
             "Start it again with  oiv studio  or take it out with  oiv disconnect opencode")
 
 

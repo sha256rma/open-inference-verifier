@@ -157,22 +157,22 @@ def finding(part: dict) -> str:
         detail, differing = part["detail"], int(part["value"])
         compared = detail.get("compared", 0)
         if not differing:
-            return f"The count is right on {'all ' if compared > 1 else ''}{plural(compared, 'question')}."
-        text = f"The count is off on {number(differing)} of {plural(compared, 'question')}"
+            return f"The count matches on {'all ' if compared > 1 else ''}{plural(compared, 'question')}."
+        text = f"The count differs on {number(differing)} of {plural(compared, 'question')}"
         first = next(iter((detail.get("examples") or {}).values()), None)
-        text += f", for example {first[1]} tokens where the real model has {first[0]}." if first else "."
-        return text + (f" Up to {number(int(part['mark']))} are allowed." if part["mark"] else "")
-    return f"Distance {distance(part['value'])}. Honest answers stay under {distance(part['mark'])}."
+        text += f", for example {first[1]} where the real model counts {first[0]}." if first else "."
+        return text + (f" OIV allows up to {number(int(part['mark']))}." if part["mark"] else "")
+    return f"Distance {distance(part['value'])}. Answers of the real model stay under {distance(part['mark'])}."
 
 
 # What keeps a proof from counting for a model, by the words `proofs.lacks` has for it. Each says what was found and what is missing.
 PROOF_LACKS = {
-    "host": "The proof holds, but only against the fingerprints the host sent with it, since your config names none that you trust.",
-    "unused": "The proof holds, but its verifier did not say that it held it against the fingerprints you trust.",
-    "other": "The proof is about other fingerprints than the ones you trust, so this answer is not proved for the weights you trust.",
-    "consistent": "The answer is consistent with what the proof commits to, but one answer is too few to judge.",
-    "not-passed": "The proof is accepted, but the answer did not pass, which accuses nobody.",
-    "alarm": "The proof is accepted, but the answer lies far past the bar its verifier sets.",
+    "host": "The proof holds, but only for what the host sent with it. Your settings file names no model you trust.",
+    "unused": "The proof holds, but its verifier did not say that it compared it with the model you trust.",
+    "other": "The proof covers another model than the one you trust. It proves nothing about the model you trust.",
+    "consistent": "The answer fits what the proof commits to, but one answer is too few to judge.",
+    "not-passed": "The verifier accepts the proof, but the answer did not pass. That accuses nobody.",
+    "alarm": "The verifier accepts the proof, but the answer lies far past the bar it sets.",
 }
 PROOF_WEAK = {"toys allowed": "The proof holds with toys allowed, and a toy never counts for a model."}  # by what a verifier calls weak
 ONE_ANSWER = "A proof speaks for this one answer and says nothing about other answers of the same host."
@@ -182,15 +182,15 @@ def proved(part: dict, outcome: str) -> str:
     """What a proof says of one answer, and what it does not say. `part` is the proof's part of a report."""
     lacks, weak = part["detail"].get("lacks"), part["detail"].get("weak")
     if outcome == "differs":
-        said = ["The proof does not hold for this answer. This does not say why."]
+        said = ["The proof does not hold for this answer. OIV cannot say why."]
     elif not isinstance(lacks, list):  # a report from before a proof was held against what its owner trusts
-        said = ["The proof held, and this report does not say what it was held against." if outcome == "match" else
+        said = ["The proof held, but this report does not say what OIV compared it with." if outcome == "match" else
                 "This report does not say what kept the proof from counting."]
     elif outcome == "match":
-        said = ["The proof holds against the fingerprints you trust, so this answer fits what they commit to, within the limits its verifier names."]
+        said = ["The proof holds for the model you trust. This answer fits that model, within the limits its verifier names."]
     else:
         said = [PROOF_LACKS[one] for one in lacks if one in PROOF_LACKS]
-        said += [PROOF_WEAK.get(one) or f"The proof holds, but its verifier names a limit that keeps it from counting, which is {one.rstrip('. ')}."
+        said += [PROOF_WEAK.get(one) or f"The proof holds, but its verifier names a limit that keeps it from counting ({one.rstrip('. ')})."
                  for one in (weak if isinstance(weak, list) else []) if isinstance(one, str)]
     return " ".join([*said, ONE_ANSWER])
 
@@ -205,19 +205,19 @@ def conclusion(report: dict) -> str:
     seen = {part.get("reference") for part in decides if part["outcome"] == report["outcome"]}
     labels = dict.fromkeys(shown(held["label"]) for held in [r for r in report["reference"] if r["id"] in seen] or report["reference"])
     if report["outcome"] == "match":
-        return f"These answers look like {' and '.join(labels) or 'the real model'}."
+        return f"OIV found no difference from {' and '.join(labels) or 'what it compared with'}."
     if report["outcome"] == "differs":
         return (f"These answers do not look like {' or '.join(labels) or 'the real model'}. This does not say why. "
                 "The host may run another version, another setup or another model.")
     if not decides and report["mechanisms"]:
-        return "Nothing that was chosen reads the answers themselves. What a host reports about itself decides nothing."
+        return "Nothing you chose reads the answers themselves. What a host says about itself decides nothing."
     if any(part["outcome"] == "not-enough" for part in decides):
         return "The answers ran out before the evidence was enough."
-    return "Too little could be compared."
+    return "OIV had too little to compare."
 
 
 # Why a reading passed an answer over, by the words `oiv.evidence` has for it. Answers that came after the stop are no part of it.
-PASSED_OVER = {"failed": "that failed", "a question the reference does not hold": "to questions the reference does not hold",
+PASSED_OVER = {"failed": "that failed", "a question the reference does not hold": "to questions OIV has nothing to compare with",
                "asked with other settings": "asked with other settings", "enough of this question": "to questions that already had their share"}
 AFTER_THE_STOP = "after the stop"
 

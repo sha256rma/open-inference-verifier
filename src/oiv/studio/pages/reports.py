@@ -212,6 +212,6 @@ def add(app: FastAPI, studio: Studio) -> None:
         except HomeError:  # no file here could have such a name
             return studio.not_found(request, "report", BACK)
         except OSError as error:
-            return studio.notice(request, "This report could not be removed", ["Its file is still there."], detail=error.strerror or str(error), back=BACK,
+            return studio.notice(request, "OIV could not remove this report", ["Its file still exists."], detail=error.strerror or str(error), back=BACK,
                                  place="reports", status=503)
         return RedirectResponse(f"/reports?show={show}" if show in SHOWN else "/reports", status_code=303)

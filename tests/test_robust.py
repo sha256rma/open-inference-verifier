@@ -504,7 +504,7 @@ def test_the_studio_says_of_a_cache_that_cannot_be_opened_what_a_command_says(wo
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 1
     said = capsys.readouterr().err.strip()
     text = notice(start(config))
-    assert said == unusable(cache, "unable to open database file") and said in text and "The cache could not be used" in text
+    assert said == unusable(cache, "unable to open database file") and said in text and "OIV could not use its saved data" in text
     assert "config file could not" not in text and "rules file" not in text and "OperationalError" not in text
 
 
@@ -531,7 +531,7 @@ def test_the_studio_says_of_a_disk_that_is_full_when_a_page_needs_the_cache_what
     client = start(config)
     alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
     text = shown(client, f"/sessions/{alpha}", 503)
-    assert unusable(cache, "database or disk is full") in text and "The cache could not be used" in text and "OperationalError" not in text
+    assert unusable(cache, "database or disk is full") in text and "OIV could not use its saved data" in text and "OperationalError" not in text
     assert press(client, alpha).status_code == 503
 
 
@@ -1149,11 +1149,11 @@ def test_the_replay_command_says_which_files_it_could_not_read_and_why(world, ca
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 0
     printed = capsys.readouterr()
     assert "This file could not be read  1" in printed.out
-    assert printed.err == f"OIV skipped a session. audit1/{ALPHA}.jsonl, line 5: pt holds text where OIV expects a number\n"
+    assert printed.err == f"OIV skipped a session. audit1/{ALPHA}.jsonl, line 5: pt holds text where a number is meant\n"
     assert cli.main(["replay", "--config", str(config), "--workers", "0", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)["sessions"]
     assert sorted(str(row["error"]) for row in rows) == [
-        "None", "None", "None", f"audit1/{ALPHA}.jsonl, line 5: pt holds text where OIV expects a number"]
+        "None", "None", "None", f"audit1/{ALPHA}.jsonl, line 5: pt holds text where a number is meant"]
 
 
 # stopping from the keyboard -----------------------------------------------------------------
@@ -1487,8 +1487,8 @@ def odd(tmp_path_factory):
 
 
 UNREADABLE = {
-    "wl_node_bent": "audit2/wl_node_bent.jsonl, line 4: pt holds text where OIV expects a number (2 more lines with something unexpected)",
-    "wl_node_millis": ("audit2/wl_node_millis.jsonl, line 1: ts holds a number no date goes with where OIV expects seconds since 1970 "
+    "wl_node_bent": "audit2/wl_node_bent.jsonl, line 4: pt holds text where a number is meant (2 more lines with something unexpected)",
+    "wl_node_millis": ("audit2/wl_node_millis.jsonl, line 1: ts holds a number no date goes with where seconds since 1970 are meant "
                        "(9 more lines with something unexpected)"),
     "wl_node_folder": "audit2/wl_node_folder.jsonl: ",
 }

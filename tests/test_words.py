@@ -91,12 +91,12 @@ def test_a_distance_has_two_digits_or_more_when_it_is_close_to_nothing(value, sa
 
 
 def test_a_finding_says_what_was_measured_and_what_is_allowed():
-    assert words.finding(part("first-token", "same", 1.0, 2.772)) == "Distance 1.00. Honest answers stay under 2.77."
+    assert words.finding(part("first-token", "same", 1.0, 2.772)) == "Distance 1.00. Answers of the real model stay under 2.77."
     count = lambda differing, compared, mark=0, **more: words.finding(part("token-count", "other", differing, mark, compared=compared, **more))
-    assert count(0, 5) == "The count is right on all 5 questions." and count(0, 1) == "The count is right on 1 question."
+    assert count(0, 5) == "The count matches on all 5 questions." and count(0, 1) == "The count matches on 1 question."
     assert count(2, 5, examples={"t1-fruit": [12, 13]}) == (
-        "The count is off on 2 of 5 questions, for example 13 tokens where the real model has 12.")
-    assert count(1, 5, mark=2) == "The count is off on 1 of 5 questions. Up to 2 are allowed."
+        "The count differs on 2 of 5 questions, for example 13 where the real model counts 12.")
+    assert count(1, 5, mark=2) == "The count differs on 1 of 5 questions. OIV allows up to 2."
 
 
 def test_a_finding_of_the_scale_says_how_many_answers_it_took_and_where_the_pointer_stood():
@@ -119,7 +119,7 @@ def report(outcome, *parts, labels=("Maker\u2019s service",)):
 
 
 def test_a_conclusion_says_what_was_seen_and_accuses_nobody():
-    assert words.conclusion(report("match", ("text-audit", "match", "r0"))) == "These answers look like Maker\u2019s service."
+    assert words.conclusion(report("match", ("text-audit", "match", "r0"))) == "OIV found no difference from Maker\u2019s service."
     differs = words.conclusion(report("differs", ("text-audit", "differs", "r0")))
     assert differs.startswith("These answers do not look like Maker\u2019s service. This does not say why.")
     for word in ("cheat", "fraud", "fake", "lie", "verified", "weights"):
@@ -129,33 +129,33 @@ def test_a_conclusion_says_what_was_seen_and_accuses_nobody():
 def test_a_conclusion_names_the_reference_the_outcome_comes_from_and_never_one_a_note_was_held_against():
     two = ("Maker\u2019s service", "My own run")
     said = words.conclusion(report("match", ("text-audit", "differs", "r0"), ("token-count", "same", "r0"), ("text-audit", "match", "r1"), labels=two))
-    assert said == "These answers look like My own run."
+    assert said == "OIV found no difference from My own run."
 
 
 def test_a_conclusion_says_why_nothing_could_be_told():
     ran_out = report("unclear", ("text-audit", "not-enough", "r0"), ("token-count", "same", "r0"))
     assert words.conclusion(ran_out) == "The answers ran out before the evidence was enough."
     notes = report("unclear", ("token-count", "other", "r0"), ("first-token", "same", "r0"))
-    assert words.conclusion(notes) == "Nothing that was chosen reads the answers themselves. What a host reports about itself decides nothing."
-    assert words.conclusion(report("unclear", ("text-audit", "cannot", "r0"))) == "Too little could be compared."
+    assert words.conclusion(notes) == "Nothing you chose reads the answers themselves. What a host says about itself decides nothing."
+    assert words.conclusion(report("unclear", ("text-audit", "cannot", "r0"))) == "OIV had too little to compare."
 
 
 def test_a_report_that_names_no_mechanism_does_not_speak_of_what_was_chosen():
-    assert words.conclusion(report("unclear")) == "Too little could be compared."
-    assert words.conclusion(report("unclear", ("token-count", "same", "r0"))).startswith("Nothing that was chosen reads the answers themselves.")
+    assert words.conclusion(report("unclear")) == "OIV had too little to compare."
+    assert words.conclusion(report("unclear", ("token-count", "same", "r0"))).startswith("Nothing you chose reads the answers themselves.")
 
 
 def test_a_text_audit_from_before_the_scale_keeps_its_own_words():
     """An older report gives a distance where a newer one gives points, and the two are not to be mixed up."""
     older = {**part("text-audit", "differs", 11.304, 2.772), "unit": "z", "answers": 40}
-    assert words.finding(older) == "Distance 11.30. Honest answers stay under 2.77."
+    assert words.finding(older) == "Distance 11.30. Answers of the real model stay under 2.77."
     assert words.finding({**older, "unit": None}) == words.finding({key: value for key, value in older.items() if key != "unit"}) == words.finding(older)
 
 
 @pytest.mark.parametrize("passed, said", [
     ({}, ""), ({"after the stop": 380}, ""), ({"failed": 2}, "2 that failed"), ({"failed": 1, "asked with other settings": 1200, "after the stop": 3}, "1 that failed and 1,200 asked with other settings"),
     ({"a question the reference does not hold": 4, "enough of this question": 2, "something new": 5},
-     "4 to questions the reference does not hold, 2 to questions that already had their share and 5 for another reason"),
+     "4 to questions OIV has nothing to compare with, 2 to questions that already had their share and 5 for another reason"),
 ])
 def test_what_a_reading_passed_over_is_said_by_its_reason(passed, said):
     assert words.passed_over(passed) == said

@@ -132,14 +132,14 @@ def test_a_row_opens_to_one_line_for_each_mechanism(pressed):
     found = lines(row)
     assert len(found) == 3 and found[2].startswith("First-token probabilities ")
     assert re.fullmatch(r"Text audit Differs Enough after \d+ answers, at \u2212\d+\.\d points\.", found[0]), "what decides comes first"
-    assert re.search(r"Token count Not the same The count is off on (\d+) of \1 questions, for example 13 tokens where the real model has 12\.", found[1])
+    assert re.search(r"Token count Not the same The count differs on (\d+) of \1 questions, for example 13 where the real model counts 12\.", found[1])
     assert "<svg" not in re.sub(r'(?s)<svg class="icon.*?</svg>', "", row), "the way the pointer took is on the report's own page"
 
 
 def test_a_mechanism_that_could_not_run_has_a_reason(bare):
     made = keep(bare, mechanisms=[COUNT, SILENT])
     row = rows(page(bare, "/reports"))[made]
-    assert lines(row) == ["Token count Same The count is right on all 5 questions.", "First-token probabilities Can’t run The host reported no token probabilities."]
+    assert lines(row) == ["Token count Same The count matches on all 5 questions.", "First-token probabilities Can’t run The host reported no token probabilities."]
 
 
 def test_a_row_has_a_menu(bare):
@@ -184,11 +184,12 @@ def table(text: str) -> list[list[str]]:
 
 
 def test_the_table_says_what_every_mechanism_found_and_what_decides_comes_first(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     off = dict(COUNT, outcome="other", value=2, detail={"compared": 5, "examples": {"t1-fruit": [12, 13]}})
     text = page(bare, f"/reports/{keep(bare, outcome='differs', mechanisms=[off, SILENT, AUDIT])}")
     assert table(text) == [
         ["Text audit", "Enough after 9 answers, at \u221221.3 points.", "Differs"],
-        ["Token count", "The count is off on 2 of 5 questions, for example 13 tokens where the real model has 12.", "Not the same"],
+        ["Token count", "The count differs on 2 of 5 questions, for example 13 where the real model counts 12.", "Not the same"],
         ["First-token probabilities", "The host reported no token probabilities.", "Can’t run"]]
     assert re.findall(r'class="(outcome|noted)[^"]*" data-(?:outcome|found)="([^"]+)"', text[text.index('<table class="beside">'):text.index('<div class="behind">')]) == [
         ("outcome", "differs"), ("noted", "other"), ("noted", "cannot")], "a note wears no mark of an outcome"
@@ -196,16 +197,18 @@ def test_the_table_says_what_every_mechanism_found_and_what_decides_comes_first(
 
 
 def test_a_distance_is_never_shown_without_its_meaning(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     first = dict(COUNT, name="First-token probabilities", method="first-token", outcome="same", value=1.2, mark=2.5, unit="z", mechanism="first-token")
     text = page(bare, f"/reports/{keep(bare, mechanisms=[SCALE, first])}")
-    assert table(text)[1] == ["First-token probabilities", "Distance 1.20. Honest answers stay under 2.50.", "Same"]
-    assert "A distance says how far apart" in words(text) and "A distance says how far apart" not in words(page(bare, f"/reports/{keep(bare)}"))
+    assert table(text)[1] == ["First-token probabilities", "Distance 1.20. Answers of the real model stay under 2.50.", "Same"]
+    assert "A distance measures how far" in words(text) and "A distance measures how far" not in words(page(bare, f"/reports/{keep(bare)}"))
 
 
 def test_a_mark_that_somebody_moved_is_in_the_words(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     lenient = dict(COUNT, value=1, mark=3, detail={"compared": 5, "examples": {"t1-fruit": [12, 13]}})
     found = table(page(bare, f"/reports/{keep(bare, mechanisms=[lenient])}"))[0]
-    assert found[1] == "The count is off on 1 of 5 questions, for example 13 tokens where the real model has 12. Up to 3 are allowed."
+    assert found[1] == "The count differs on 1 of 5 questions, for example 13 where the real model counts 12. OIV allows up to 3."
 
 
 # the scale on a report ---------------------------------------------------------------------
@@ -214,16 +217,18 @@ def evidence(text: str) -> str:
 
 
 def test_a_report_shows_the_way_the_pointer_took(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     box = evidence(page(bare, f"/reports/{keep(bare)}"))
     drawn = re.search(r'<svg class="scale" [^>]*>', box)[0]
     assert re.search(r'data-trail="([^"]*)"', drawn)[1].split() == [str(step) for step in WAY]
-    assert html.unescape(re.search(r'aria-label="([^"]*)"', drawn)[1]) == "The pointer stands at +20.4 points after 9 answers. The lines are at +20 and \u221220 points."
+    assert html.unescape(re.search(r'aria-label="([^"]*)"', drawn)[1]) == "The pointer stands at +20.4 points after 9 answers. The lines stand at +20 and \u221220 points."
     said = plain(box)
     assert "Read 9 answers to 7 questions" in said and "Lines +20 and \u221220 points" in said and "Passed over 2 that failed" in said
     assert f"Seed {SEED}" in said and "after the stop" not in said
 
 
 def test_every_step_of_the_pointer_can_be_read_as_a_table(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     box = evidence(page(bare, f"/reports/{keep(bare)}"))
     folded = re.search(r'(?s)<details class="steps"[^>]*>.*?</details>', box)[0]
     assert " open" not in folded[:folded.index(">")] and words(folded).startswith("Every step Answer Step Pointer")
@@ -237,24 +242,27 @@ def test_a_reading_that_counted_all_it_saw_names_nothing_passed_over(bare):
 
 
 def test_a_report_that_read_no_answer_draws_no_scale(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     none = dict(SCALE, outcome="not-enough", value=None, answers=0, detail=reading([0.0], trail=[], read=0), why="No answer could be read.")
     text = page(bare, f"/reports/{keep(bare, outcome='unclear', answers=0, mechanisms=[none])}")
     assert '<section class="box evidence"' not in text and table(text) == [["Text audit", "No answer could be read.", "Too little yet"]]
 
 
 def test_each_reference_has_a_scale_of_its_own(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     mine = dict(REFERENCE, id="mine", label="Answers of a past session", by="Yourself", digest="a7" * 32, answers=60)
     text = page(bare, f"/reports/{keep(bare, reference=[REFERENCE, mine], mechanisms=[SCALE, dict(AUDIT, reference='mine', name='My model X, text audit')])}")
     assert text.count('<section class="box evidence"') == 2 and text.count('<svg class="scale"') == 2
     assert [words(head) for head in re.findall(r'(?s)<section class="box evidence".*?</h2>', text)] == [
-        "Text audit Held against Maker's service", "My model X, text audit Held against Answers of a past session"]
+        "Text audit Compared with Maker's service", "My model X, text audit Compared with Answers of a past session"]
 
 
 def test_a_report_of_the_format_before_reads_in_its_own_words(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     made = write(bare, OLDER)
     text = page(bare, f"/reports/{made}")
-    assert table(text) == [["Text audit", "Distance 11.30. Honest answers stay under 2.77.", "Differs"], ["Token count", "The count is right on all 5 questions.", "Matches"]]
-    assert "An earlier version made this report. Every mechanism decided then" in words(text) and '<svg class="scale"' not in text and "Enough after" not in words(text)
+    assert table(text) == [["Text audit", "Distance 11.30. Answers of the real model stay under 2.77.", "Differs"], ["Token count", "The count matches on all 5 questions.", "Matches"]]
+    assert "An earlier version of OIV made this report. Back then every part decided" in words(text) and '<svg class="scale"' not in text and "Enough after" not in words(text)
     assert "An earlier version" not in words(page(bare, f"/reports/{keep(bare)}"))
     assert re.fullmatch(r"Alpha model-x Differs 40 of 40 1[56] January 2027, \d\d:\d\d", line(rows(page(bare, "/reports"))[made]))
 
@@ -262,7 +270,7 @@ def test_a_report_of_the_format_before_reads_in_its_own_words(bare):
 def test_the_page_says_what_it_was_held_against(pressed, monkeypatch):
     monkeypatch.setattr(pressed.app.state.studio, "owner", True)  # the admin, who can open a reference
     report = reports(pressed).all()[0]
-    box = part(page(pressed, f"/reports/{report['id']}"), "What it was held against")
+    box = part(page(pressed, f"/reports/{report['id']}"), "What OIV compared with")
     said, digest = words(box), report["reference"][0]["digest"]
     assert "Maker's service" in said and "Reference source Example Lab" in said and re.search(r"Holds [\d,]+ answers", said)
     assert digest[:12] in said and f'data-copy="{digest}"' in box
@@ -270,7 +278,7 @@ def test_the_page_says_what_it_was_held_against(pressed, monkeypatch):
 
 
 def test_a_reference_that_is_gone_is_named_without_a_link(bare):
-    box = part(page(bare, f"/reports/{keep(bare)}"), "What it was held against")
+    box = part(page(bare, f"/reports/{keep(bare)}"), "What OIV compared with")
     assert "Maker's service" in words(box) and "1,200 answers" in words(box) and "<a " not in box
 
 
@@ -283,7 +291,7 @@ def test_the_page_says_which_session(pressed):
 
 def test_a_session_that_is_gone_is_named_without_a_link(bare):
     box = part(page(bare, f"/reports/{keep(bare)}"), "Which session")
-    assert "<a " not in box and "Alpha" in words(box) and "past" in words(box) and "not there any more" in words(box)
+    assert "<a " not in box and "Alpha" in words(box) and "past" in words(box) and "which is gone" in words(box)
 
 
 @pytest.mark.parametrize("asked, said", [
@@ -304,12 +312,13 @@ def test_an_asking_that_broke_off_is_told(bare):
 
 
 def test_a_report_on_a_proof_reads_in_a_proofs_own_words(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     proof = {"name": "Proof", "method": "proof", "outcome": "match", "value": None, "mark": None, "why": "The proof holds.", "mechanism": "proof"}
     made = keep(bare, session=dict(REPORT["session"], kind="proof"), reference=[], mechanisms=[proof])
     text = page(bare, f"/reports/{made}")
     assert table(text) == [["Proof", "The proof holds.", "Holds"]] and '<section class="box evidence"' not in text
-    assert "A proof needs the fingerprints of what you trust in place of a reference" in words(part(text, "What it was held against"))
-    assert "The proof held, and this report does not say what it was held against." in words(text), "an older report holds no more than that"
+    assert "A proof needs the code of a model you trust." in words(part(text, "What OIV compared with"))
+    assert "The proof held, but this report does not say what OIV compared it with." in words(text), "an older report holds no more than that"
     assert lines(rows(page(bare, "/reports"))[made]) == ["Proof Holds The proof holds."]
     assert "Alpha model-x Holds" in line(rows(page(bare, "/reports"))[made])
 
@@ -318,39 +327,42 @@ def test_a_report_on_a_proof_reads_in_a_proofs_own_words(bare):
     {"lacks": "host", "weak": 7, "lines": ["a"], "trusted": "x", "pins": []}, {"lacks": [TAG, 7, None], "weak": [TAG, {}], "lines": {TAG: TAG, "model": 7}, "trusted": {TAG: 7}, "pins": TAG},
     {"lacks": [], "weak": ["a limit nobody knows"], "lines": {"model": "47f8dd"}, "trusted": {"weights": "47f8dd"}, "pins": "buyer"}])
 def test_an_odd_detail_of_a_proof_breaks_no_page(bare, detail):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     proof = {"name": "Proof", "method": "proof", "outcome": "unclear", "value": None, "mark": None, "why": "The proof holds.", "mechanism": "proof", "detail": detail}
     made = keep(bare, outcome="unclear", session=dict(REPORT["session"], kind="proof"), reference=[], mechanisms=[proof])
     for path in ("/reports", f"/reports/{made}"):
         text = page(bare, path)
         assert "<script>alert" not in text and "Can\u2019t tell" in words(text), path
     if detail["lacks"] == []:
-        assert "The proof holds, but its verifier names a limit that keeps it from counting, which is a limit nobody knows." in words(page(bare, f"/reports/{made}"))
+        assert "The proof holds, but its verifier names a limit that keeps it from counting (a limit nobody knows)." in words(page(bare, f"/reports/{made}"))
 
 
 def test_a_report_on_live_calls(bare):
     made = keep(bare, kind="live", session=None)
     said = words(part(page(bare, f"/reports/{made}"), "Which session"))
-    assert "live gate" in said and "Alpha" not in said
+    assert "These calls went through Guardrails." in said and "Alpha" not in said
     assert "Alpha model-x Matches" in line(rows(page(bare, "/reports"))[made])
 
 
 def test_two_references_and_a_mechanism_of_ones_own(bare):
+    bare.app.state.studio.owner = True  # the admin sees every mechanism
     mine = dict(REFERENCE, id="mine", label="Answers of a past session", by="Yourself", digest="a7" * 32, answers=60)
     built = [dict(COUNT, name="My model X, token count", mechanism="own-1", by="Yourself", reference="mine"),
              dict(AUDIT, name="My model X, text audit", mechanism="own-1", by="Yourself", reference="mine")]
     text = page(bare, f"/reports/{keep(bare, outcome='differs', reference=[REFERENCE, mine], mechanisms=[COUNT, *built])}")
     assert "These answers do not look like Answers of a past session." in words(text), "nothing was read against the other reference"
     assert [row[0] for row in table(text)] == [
-        "My model X, text audit Held against Answers of a past session", "Token count Held against Maker's service",
-        "My model X, token count Held against Answers of a past session"]
-    said = words(part(text, "What it was held against"))
-    assert "Maker's service" in said and "60 answers" in said and "Trusted source" not in said and "Yourself" not in said, "only the admin sees the source"
+        "My model X, text audit Compared with Answers of a past session", "Token count Compared with Maker's service",
+        "My model X, token count Compared with Answers of a past session"]
     assert [row[0] for row in table(page(bare, f"/reports/{keep(bare)}"))] == ["Text audit", "Token count"], "with one reference there is nothing to tell apart"
+    bare.app.state.studio.owner = False
+    said = words(part(page(bare, f"/reports/{keep(bare, outcome='differs', reference=[REFERENCE, mine], mechanisms=[COUNT, *built])}"), "What OIV compared with"))
+    assert "Maker's service" in said and "60 answers" in said and "Trusted source" not in said and "Yourself" not in said, "only the admin sees the source"
 
 
 @pytest.mark.parametrize("outcome, found, sentence", [
     ("differs", ("differs", "cannot", "differs"), "These answers do not look like The first or The third. This does not say why."),
-    ("match", ("match", "match", "differs"), "These answers look like The first and The second.")])
+    ("match", ("match", "match", "differs"), "OIV found no difference from The first and The second.")])
 def test_the_sentence_names_the_references_the_outcome_comes_from(bare, outcome, found, sentence):
     held = [dict(REFERENCE, id=name, label=f"The {name}") for name in ("first", "second", "third")]
     parts = [dict(AUDIT if one == "differs" else SCALE, outcome=one, reference=reference["id"]) for one, reference in zip(found, held)]
@@ -362,7 +374,7 @@ def test_the_page_explains_the_three_results(bare):
     folded = re.search(r'(?s)<details class="box how"[^>]*>.*?</details>', text)[0]
     said = words(folded)
     assert " open" not in folded[:folded.index(">")] and said.startswith("How to read this")
-    for word in ("Matches", "Differs", "Can’t tell", "does not say why", "does not show that nothing was changed", "1 time in 100"):
+    for word in ("Matches", "Differs", "Can’t tell", "cannot say why", "does not prove that nothing changed", "1 time in 100"):
         assert word in said, word
     assert 4 <= len(re.findall(r"\.(?: |$)", said)) <= 6
 
@@ -442,8 +454,8 @@ def test_a_report_with_nothing_in_it_still_reads(bare):
     made = write(bare, {"format": FORMAT})
     assert line(rows(page(bare, "/reports"))[made]) == "Unknown host Not named Can’t tell Undated"
     said = words(page(bare, f"/reports/{made}"))
-    assert "Unknown host" in said and "Too little could be compared." in said and "This report names no mechanism." in said
-    assert "This report names no reference." in said and "This report names no session." in said
+    assert "Unknown host" in said and "OIV had too little to compare." in said and "This report lists nothing that OIV compared." in said
+    assert "This report names nothing to compare with." in said and "This report names no session." in said
 
 
 def test_an_outcome_nobody_knows_is_no_result(bare):
@@ -457,12 +469,12 @@ def test_an_outcome_nobody_knows_is_no_result(bare):
 def test_a_changed_file_is_told(bare):
     made = keep(bare, outcome="differs", mechanisms=[AUDIT])
     said = words(page(bare, f"/reports/{made}"))
-    assert "The seal on this report fits." in said and "was changed after" not in said
+    assert "The seal on this report fits." in said and "changed this report after" not in said
     assert "Changed" not in line(rows(page(bare, "/reports"))[made])
     path = reports(bare).path(made)
     path.write_text(path.read_text(encoding="utf-8").replace('"outcome": "differs"', '"outcome": "match"'), encoding="utf-8")
     text = page(bare, f"/reports/{made}")
-    assert "This report was changed after it was made" in words(text) and "seal on this report fits" not in words(text)
+    assert "Somebody changed this report after OIV made it" in words(text) and "seal on this report fits" not in words(text)
     assert re.search(r'class="sealed" data-changed', text)
     assert line(rows(page(bare, "/reports"))[made]).startswith("Alpha model-x Matches Changed"), "the list does not pass it off as a result either"
 
@@ -526,7 +538,7 @@ def test_a_file_that_cannot_be_removed_is_said_on_a_page(bare, monkeypatch):
 
     monkeypatch.setattr(Reports, "forget", refused)
     answer = bare.post(f"/reports/{made}/forget", follow_redirects=False)
-    assert answer.status_code == 503 and "This report could not be removed" in words(answer.text) and "Permission denied" in words(answer.text)
+    assert answer.status_code == 503 and "OIV could not remove this report" in words(answer.text) and "Permission denied" in words(answer.text)
 
 
 # how the pages are made -----------------------------------------------------------------------
@@ -539,3 +551,19 @@ def test_the_pages_keep_to_the_rules_of_the_studio(pressed, bare):
         assert "\u2014" not in text and "\u2013" not in text and "!" not in words(text), path
         assert not re.search(r"\b(demo|sample|cheat|fake|fraud)", words(text).lower()), path
         assert 'aria-current="page" title="Reports"' in text, path
+
+
+def test_somebody_who_is_no_admin_reads_the_result_the_scale_and_the_session_without_mechanism_names(pressed):
+    report = next(r for r in reports(pressed).all() if (r.get("session") or {}).get("id"))
+    text = page(pressed, f"/reports/{report['id']}")
+    said = words(text)
+    for word in ("Text audit", "Token count", "First-token probabilities", "Distance", "Seed", "Fingerprint", "Every step", "Mechanism"):
+        assert word not in said, word
+    assert re.search(r'<section class="verdict" data-outcome="\w+"', text) and words_of_outcome(report) in said
+    assert 'class="scale' in text and "Read " in said and "Compared with Maker's service" in said
+    assert "Which session" in said and f'href="/sessions/{report["session"]["id"]}"' in text
+
+
+def words_of_outcome(report) -> str:
+    from oiv.studio import words as studio_words
+    return studio_words.OUTCOMES[report["outcome"]]

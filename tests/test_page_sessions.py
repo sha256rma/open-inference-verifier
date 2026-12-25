@@ -418,9 +418,9 @@ def test_a_press_ends_in_one_plain_result(pressed):
     said = words(text)
     assert said.count("These answers do not look like Maker's service.") == 1 and "This does not say why." in said
     assert re.search(r'class="result" data-outcome="differs"', text)
-    assert re.search(r"off on (\d+) of \1 questions", said) and "Open the report" in said and "Attack this result" in said
+    assert re.search(r"differs on (\d+) of \1 questions", said) and "Open the report" in said and "Attack this result" in said
     said = words(part(page(client, led["wl_node_same1"]), "Verification"))
-    assert "These answers look like Maker's service." in said and re.search(r"The count is right on all \d+ questions\.", said)
+    assert "OIV found no difference from Maker's service." in said and re.search(r"The count matches on all \d+ questions\.", said)
 
 
 def test_a_result_says_how_few_answers_it_took(pressed):
@@ -439,7 +439,7 @@ def test_the_scale_shows_the_way_the_pointer_took(pressed):
     report = client.app.state.studio.reports.last_for(session_id(client, "audit1", "fp8_other2"))
     assert len(trail.split()) == report["answers"] and float(trail.split()[-1]) <= -20
     said = re.search(r'<svg class="scale" [^>]*aria-label="([^"]*)"', text)[1]
-    assert re.fullmatch(r"The pointer stands at \u2212\d+\.\d points after \d+ answers\. The lines are at \+20 and \u221220 points\.", html.unescape(said))
+    assert re.fullmatch(r"The pointer stands at \u2212\d+\.\d points after \d+ answers\. The lines stand at \+20 and \u221220 points\.", html.unescape(said))
     assert "Matches +20" in words(text) and "Differs \u221220" in words(text)
     same = part(page(client, led["wl_node_same1"]), "Verification")
     assert float(re.search(r'data-trail="([^"]*)"', same)[1].split()[-1]) >= 20 and 'data-side="up"' in same and 'data-side="down"' in text
@@ -473,7 +473,7 @@ def test_a_session_with_few_answers_is_told_that_they_ran_out(own, tmp_path):
     said = words(text)
     assert re.search(r'class="result" data-outcome="unclear"', text) and "Can\u2019t tell" in said
     assert said.count("The answers ran out before the evidence was enough.") == 2 and "Read all 5 answers." in said
-    assert re.search(r"The pointer stood at [+\u2212]?\d+\.\d points after 5 answers\.", said) and "The count is right on all 5 questions." in said
+    assert re.search(r"The pointer stood at [+\u2212]?\d+\.\d points after 5 answers\.", said) and "The count matches on all 5 questions." in said
 
 
 def test_only_the_picked_mechanisms_run(own):
@@ -604,7 +604,7 @@ def test_a_second_press_joins_the_first_and_another_session_is_verified_beside_i
     until(lambda: began == [some, other])
     let.set()
     until(lambda: not client.app.state.studio.jobs.busy())
-    assert "do not look like" in verification(client, led) and "These answers look like" in verification(client, beside)
+    assert "do not look like" in verification(client, led) and "OIV found no difference from" in verification(client, beside)
     assert {r["session"]["id"] for r in client.app.state.studio.reports.all()} == {some, other} and len(client.app.state.studio.reports.all()) == 2
 
 

@@ -301,7 +301,7 @@ def test_a_studio_that_is_stopped_from_the_keyboard_says_it_too(person, monkeypa
     opencode_config.connect(f"http://127.0.0.1:{port}/v1", Home(person.parent / "data"))
     assert cli.main(["studio", "--no-browser", "--port", str(port), "--config", str(person)]) == 130
     printed = capsys.readouterr()
-    assert "While the studio is off, OpenCode says so and sends nothing." in printed.out and "oiv disconnect opencode" in printed.out
+    assert "When the studio stops, OpenCode tells you and sends nothing." in printed.out and "oiv disconnect opencode" in printed.out
     assert printed.err == "Stopped.\n"
 
 

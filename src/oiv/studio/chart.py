@@ -48,7 +48,7 @@ def scale(part: dict | None, width: int = WIDTH, height: int = HEIGHT) -> dict |
         "step": round(step, 2), "line": line, "reach": round(reach, 2), "names": {"upper": f"Matches {plus}", "lower": f"Differs {minus}"},
         "trail": [round(position, 2) for position in way], "path": "", "area": "", "dot": None, "label": None,
         "count": {"x": across(len(way)) if way else LEFT, "y": height - 8, "text": plural(len(way), "answer"), "anchor": "start"},
-        "said": f"No answer was read yet. The lines are at {plus} and {minus} points.",
+        "said": f"OIV has read no answer yet. The lines stand at {plus} and {minus} points.",
     }
     if not way:
         return view
@@ -59,6 +59,6 @@ def scale(part: dict | None, width: int = WIDTH, height: int = HEIGHT) -> dict |
         path=path, area=f"{path} L{_short(x)},{_short(zero)} Z",
         dot={"x": x, "y": y, "side": "up" if way[-1] > 0 else "down" if way[-1] < 0 else "none"},
         label={"x": x + 9, "y": min(bottom, max(TOP + 9.0, y + 4.0)), "text": points(way[-1])},
-        said=f"The pointer stands at {points(way[-1])} points after {plural(len(way), 'answer')}. The lines are at {plus} and {minus} points.")
+        said=f"The pointer stands at {points(way[-1])} points after {plural(len(way), 'answer')}. The lines stand at {plus} and {minus} points.")
     view["count"]["anchor"] = "end" if x > (LEFT + right) / 2 else "start"
     return view

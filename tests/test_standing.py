@@ -92,7 +92,7 @@ def test_a_verification_that_exists_and_cannot_run_holds_the_calls(studio, monke
 def test_a_verified_host_is_told_with_its_model_and_the_words_of_its_report(studio, monkeypatch):
     said = told(studio, monkeypatch, **matched(studio))
     assert (said["state"], said["kind"]) == ("verified", "success")
-    assert said["said"] == "OIV verified model-x through Alpha. These answers look like My model X."
+    assert said["said"] == "OIV verified model-x through Alpha. OIV found no difference from My model X."
 
 
 def test_a_result_older_than_a_day_counts_no_more(studio, monkeypatch):

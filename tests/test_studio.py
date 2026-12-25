@@ -369,9 +369,9 @@ def cut_routes(small):
 
 
 BROKEN = {  # how a file breaks, what a page says happened, and what it says is wrong
-    "config": (cut_config, "The config file could not be read.", ["the file is not valid TOML"]),
-    "rules": (refused_rules, "The rules file could not be read.", ["unknown mechanism 'nope'", "/rules.toml was refused"]),
-    "source": (cut_routes, "A file that a source in the config names could not be read.", ["source 'past': the routes file", "/routes.json is unreadable"]),
+    "config": (cut_config, "OIV could not read the settings file.", ["the file is not valid TOML"]),
+    "rules": (refused_rules, "OIV could not read the rules file.", ["unknown mechanism 'nope'", "/rules.toml was refused"]),
+    "source": (cut_routes, "OIV could not read a file that the settings file names.", ["source 'past': the routes file", "/routes.json is unreadable"]),
 }
 
 
@@ -395,17 +395,17 @@ def test_a_running_studio_keeps_its_last_good_read_and_says_what_could_not_be_re
     broken, happened, details = BROKEN[what]
     client = start(small)
     alpha = session_id(client, "audit1", "wl_node-a_alpha")
-    assert "could not be read again" not in page(client, "/")
+    assert "could not read them again" not in page(client, "/")
     mend = broken(small)
     for path in ("/", f"/sessions/{alpha}", f"/sessions/{alpha}/turns/0", "/mechanisms"):
         (banner,) = re.findall(r'<p class="banner" role="status">([^<]+)</p>', page(client, path))
         before, _, after = html.unescape(banner).partition(f"{happened} ")
-        assert "could not be read again, so this page shows what was read before." in before, path
+        assert "OIV could not read them again. This page shows what it read before." in before, path
         assert all(detail.lower() in after.lower() for detail in details), path
         assert after[0].isupper() and re.search(r"[^.][.]$", after), "whole sentences, each with a capital and one period"
     assert listed(client) == 2
     mend()
-    assert listed(client) == 2 and "could not be read again" not in page(client, "/")
+    assert listed(client) == 2 and "could not read them again" not in page(client, "/")
 
 
 def test_a_cache_in_use_by_another_copy_is_blamed_on_the_cache(small, monkeypatch):
@@ -417,7 +417,7 @@ def test_a_cache_in_use_by_another_copy_is_blamed_on_the_cache(small, monkeypatc
         said = words(page(start(small), "/"))
     finally:
         busy.close()
-    assert "The cache could not be used." in said and "Another copy of OIV uses the cache" in said
+    assert "OIV could not use its saved data." in said and "Another copy of OIV uses the cache" in said
     assert "config file" not in said and "rules file" not in said
 
 
@@ -455,7 +455,7 @@ def test_a_cache_that_fails_while_a_page_is_made_gives_a_page_that_says_so(studi
         patched.setattr("oiv.store.Store._work", full)
         for path in paths:
             said = words(page(studio, path, 503))
-            assert "The cache could not be used" in said and "database or disk is full" in said and "CacheError" not in said, path
+            assert "OIV could not use its saved data" in said and "database or disk is full" in said and "CacheError" not in said, path
         page(studio, "/")  # the list needs nothing from the cache
     for path in paths:
         page(studio, path)
@@ -471,5 +471,5 @@ def test_a_data_folder_that_cannot_be_written_is_said_in_words_and_changes_nothi
     finally:
         (small / "made").chmod(0o700)
     said = words(answer.text)
-    assert answer.status_code == 503 and "This could not be saved" in said and str(small / "made") in said
+    assert answer.status_code == 503 and "OIV could not save this" in said and str(small / "made") in said
     assert "make that a folder you can write to" in said and client.app.state.studio.home.settings() == {}

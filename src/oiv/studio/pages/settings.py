@@ -9,7 +9,7 @@ from oiv.studio import words
 from oiv.studio.core import Studio, form
 
 # Every key the studio can use, by the name it is kept under: what it is called and what it is for.
-KEYS = {"openrouter": ("OpenRouter", "Needed to ask hosts questions and to build references through the router.")}
+KEYS = {"openrouter": ("OpenRouter", "OIV uses it to ask hosts questions and to build verifications.")}
 
 
 def add(app: FastAPI, studio: Studio) -> None:
@@ -54,5 +54,5 @@ def add(app: FastAPI, studio: Studio) -> None:
         try:
             studio.home.forget_key(name)
         except OSError as error:
-            return show(request, failed=name, trouble=f"The key could not be removed ({error.strerror or error}).")
+            return show(request, failed=name, trouble=f"OIV could not remove the key ({error.strerror or error}).")
         return RedirectResponse("/settings", status_code=303)

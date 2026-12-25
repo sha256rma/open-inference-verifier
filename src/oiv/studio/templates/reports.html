@@ -15,7 +15,7 @@
 
   {% if reports %}
   <div class="report-list">
-    <div class="report-line report-head"><span></span><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means the answers look like the real model's. Differs means they do not. Can’t tell means the answers ran out before the evidence was enough.") }}</span><span>Answers read {{ ui.info("A verification stops as soon as the evidence is enough, so it seldom reads every answer.") }}</span><span>When</span></div>
+    <div class="report-line report-head"><span></span><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means OIV found no difference from what it compared with. Differs means it found one and cannot say why. Can’t tell means the answers ran out before the evidence was enough.") }}</span><span>Answers read {{ ui.info("OIV stops once it knows enough, so it seldom reads every answer.") }}</span><span>When</span></div>
     <ul>
     {% for r in reports %}
       <li class="report" data-key="{{ r.id }}">
@@ -25,14 +25,14 @@
           {% for part in r.parts %}
             <li class="found report-line"><span class="found-name">{{ part.name }}</span>{% if part.note %}{{ ui.noted(part.outcome) }}{% else %}{{ ui.outcome(part.outcome, proof=part.proof) }}{% endif %}<p>{{ part.said }}</p></li>
           {% else %}
-            <li class="soft">This report names no mechanism.</li>
+            <li class="soft">This report lists nothing that OIV compared.</li>
           {% endfor %}
           </ul>
         </details>
         <details class="menu"><summary aria-label="More for the report on {{ r.host }}">{{ ui.icon("dots") }}</summary><div class="menu-items">
           <a href="/reports/{{ r.id }}">{{ ui.icon("report", 17) }}Open</a>
           <a href="/reports/{{ r.id }}.json" download>{{ ui.icon("download", 17) }}Download</a>
-          <form method="post" action="/reports/{{ r.id }}/forget" data-sure="Forget this report? Its file is deleted.">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}<button class="danger" type="submit">{{ ui.icon("trash", 17) }}Forget</button></form>
+          <form method="post" action="/reports/{{ r.id }}/forget" data-sure="Forget this report? OIV deletes its file.">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}<button class="danger" type="submit">{{ ui.icon("trash", 17) }}Forget</button></form>
         </div></details>
       </li>
     {% endfor %}
@@ -42,7 +42,7 @@
   <div class="box empty"><h2>No report says {{ words.OUTCOMES[show] }}.</h2><a class="button" href="/reports">Show all reports</a></div>
   {% endif %}
   {% else %}
-  <div class="box empty"><h2>No reports yet</h2><p>Open a session and press Verify inference. What it finds is kept here.</p><a class="button main" href="/">{{ ui.icon("sessions", 18) }}Go to Sessions</a></div>
+  <div class="box empty"><h2>No reports yet</h2><p>Open a session and press Verify inference. OIV keeps what it finds here.</p><a class="button main" href="/">{{ ui.icon("sessions", 18) }}Go to Sessions</a></div>
   {% endif %}
 </div>
 {% endblock %}
