@@ -299,6 +299,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         whys = [c.why for c in choices]  # one mechanism can have a reason of its own, and what stands in the way of most is told
         shown["why"] = "No mechanism is there for this session." if not whys else whys[0] if choices[0].reference is None else max(whys, key=whys.count)
         shown["build"] = not choices or any(c.reference is None or c.why == NO_QUESTION for c in choices)
+        # Somebody who is no admin reads one plain sentence, unless a reference that is there could not be loaded.
+        shown["broken"] = any(c.why.lower().startswith("reference '") for c in choices)
         return shown
 
     def panel(now: Now, session: Session, turns: list, run: str) -> dict:
@@ -324,7 +326,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             # The mechanisms that decide come first, since the scale is what the pane is about.
             "cards": sorted((choice_view(c, c.mechanism.id in chosen if job else c.mechanism.on, found.get(c.mechanism.id)) for c in choices),
                             key=lambda card: not card["decides"]),
-            "why": "", "build": False, "said": "", "answers": view.get("answers", 0), "total": view.get("total", 0), "result": None, "trouble": "",
+            "why": "", "build": False, "broken": False, "said": "", "answers": view.get("answers", 0), "total": view.get("total", 0), "result": None, "trouble": "",
             "detail": "", "asked": view.get("asked", ""), "last": {"id": last["id"], "at": words.when(last.get("at"))} if last and not job else None,
             "ask": {"host": words.shown(plans[0].listing.host), "requests": sum(len(plan.jobs) for plan in plans),
                     "dollars": f"${sum(plan.most for plan in plans):,.2f}"} if plans else None,

@@ -155,7 +155,7 @@
       {% if panel.state == "key" %}
       <div class="nothing"><p>{{ panel.ask.host }} has to be asked a few short questions, and that needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
       {% elif panel.state == "none" %}
-      <div class="nothing"><p>{{ panel.why if frame.admin or not panel.build else "There is no verification for this model yet." }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}</div>
+      <div class="nothing"><p>{{ panel.why if frame.admin or panel.broken or not panel.build else "There is no verification for this model yet." }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}</div>
       {% elif frame.admin %}
       <h3 class="group-name">Verification mechanisms</h3>
       <ul class="mechanisms">{% for card in panel.cards %}{% if panel.state in ("ready", "failed") or card.parts %}{{ mechanism(card) }}{% endif %}{% endfor %}</ul>
