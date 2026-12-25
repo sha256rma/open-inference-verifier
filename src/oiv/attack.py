@@ -198,7 +198,7 @@ def _usable(judge: Judge, method: str, other: list[Answer], profile: dict[str, i
     shared = {answer.question for answer in other if sees(answer)}
     usable = {question: count for question, count in wanted.items() if question in shared}
     if not usable:
-        raise ValueError("These answers are to other questions than the reference's.")
+        raise ValueError("These answers cover other questions than the reference's.")
     return usable
 
 
@@ -249,7 +249,7 @@ def run(judge: Judge, method: str, other: Iterable[Answer] | None, share: float 
             if stopped():
                 return found
     if not found.attacked:
-        raise ValueError("There are too few answers to measure anything.")
+        raise ValueError("OIV has too few answers to measure anything.")
     return found
 
 
