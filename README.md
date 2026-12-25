@@ -33,7 +33,7 @@ open.
 | Attest | Verification mechanisms | You build a reference for a model from a host you trust. Its card shows a fingerprint of the answers and one hash over the weight files the model's maker published. |
 | Audit | Sessions | You open a past session, pick the mechanisms and press Verify inference. The answers are read against the reference one at a time while you watch, until the evidence is enough. |
 | Prove | Sessions | When a host sent a proof with its answer, the proof is verified on your machine. In place of a reference it needs the fingerprints of what you trust, from the model's maker or from somebody else you trust. |
-| Pay | Live calls | OpenCode's calls to a host are refused once that host does not pass. A call that is held back is never sent, so nothing is paid for it, and the calls before it were paid. |
+| Pay | Guardrails | OpenCode's calls go to the cheapest host that passed a verification. A call that is held back is never sent, so nothing is paid for it, and the calls before it were paid. |
 | Attack | Attack | You swap some answers for another model's and see if a mechanism is too strict or too loose. |
 | Report | Reports | Every verification leaves a report you can open, download and print. |
 
@@ -116,43 +116,43 @@ Press Add a mechanism to build one of your own in four steps.
    and the answers become the reference. Where token probabilities are compared as well, a
    few more answers show how much the numbers of the same model vary.
 
-The new mechanism then works on past sessions and on live calls like the others.
+The new mechanism then works on past sessions and in Guardrails like the others.
 
 <p align="center">
   <img src="docs/figures/studio-mechanisms.png" width="100%" alt="The page of verification mechanisms. The trusted source is on top, and a table lists each mechanism with what a host has to send for it, the models it is for, its source and a switch.">
 </p>
 
-## Live calls
+## Guardrails
 
-Live calls stands between a program on your machine and OpenRouter.
+Guardrails stand between a program on your machine and OpenRouter.
 
-1. Choose the model, the one host that may answer, the mechanisms, how many calls may pass
-   until the host is verified again, and what verifying may cost in an hour. One of the
-   mechanisms has to read the answers themselves, since a note decides nothing.
-2. Press Connect OpenCode, or run `uv run oiv connect opencode`. Either one puts a small
+1. Press Connect OpenCode, or run `uv run oiv connect opencode`. Either one puts a small
    plugin into a folder of its own in OpenCode's config folder. Your own config stays as it
    is, and OpenCode needs no restart.
-3. Use OpenCode as before, and the first call waits while the host is asked and judged. When
-   the host passes, the call goes out and the host is paid. When it does not, OpenCode shows
-   why and the call is never sent. The terminal interface of OpenCode also shows a notice
-   while the host is asked and another one with the result.
+2. Turn Guardrails on. Choose how often a host gets verified again and what verifying may cost
+   in an hour.
+3. Use OpenCode as before. The model comes from each call. When a verification exists for it,
+   the cheapest host gets verified first, and the call waits for the result. A host that
+   Matches gets the calls. One that does not moves the next verification one host up, from
+   the cheapest to the dearest. When no host passed, OpenCode shows why and the call is never
+   sent. A model without a verification goes on as it is, and the page offers to build one.
 
 A hold stops the next call and nothing more. A call that is refused is never sent, so nothing
 is paid for it. The calls that went out before a verification failed were paid. Unless you
 choose another number, that is at most 10 calls between two verifications. Calls that are on
 their way at the same moment or go out while the host is asked again come on top.
 
-The questions of a verification cost money too, and that money goes to the host that is being
+The questions of a verification cost money too, and that money goes to the host that gets
 verified. You pay the router and the router pays the host, so the dollars on a receipt and in
 a report are what the router reported.
 
-A host that could not be verified is asked again after 1 minute, and after 2, 4 and 8 minutes
-when that happens again in a row. No verification starts once those of the last hour cost
-what you allow, which is $1 unless you choose another amount. A call whose bill never came
+A host that could not be verified gets asked again after 1 minute, and after 2, 4 and 8
+minutes when that happens again in a row. No verification starts once those of the last hour
+cost what you allow, which is $1 unless you choose another amount. A call whose bill never came
 counts as the most it can have cost, so the count is never less than what was paid.
 
 Every call leaves a receipt with its host, its tokens, the cost the router reported and the
-report that allowed it. Calls for other models pass through as they are.
+report that allowed it.
 
 While OpenCode is connected it reaches OpenRouter through the studio only. While the studio is
 off, a call ends at once with a sentence that says so, and nothing is sent. The plugin lets a
@@ -166,7 +166,7 @@ uv run oiv disconnect opencode
 [spec/live.md](spec/live.md) says what is sent, held back and kept.
 
 <p align="center">
-  <img src="docs/figures/studio-live.png" width="100%" alt="The page of live calls. One card names the guarded host with its result and what happens to its calls, and a second one says that OpenCode is connected. Four figures count what was paid and held back, and a table holds a receipt for each call.">
+  <img src="docs/figures/studio-live.png" width="100%" alt="The Guardrails page as it looked before. One card names the guarded host with its result and what happens to its calls, and a second one says that OpenCode is connected. Four figures count what was paid and held back, and a table holds a receipt for each call.">
 </p>
 
 ## What a result means
@@ -306,9 +306,9 @@ in these cases and no others.
 
 | When | Where it goes | What is in it |
 |---|---|---|
-| You verify a session whose host has to be asked, build a mechanism from a host, or guard a host | the router, or the server you named | test questions and your key |
-| OpenCode is connected | OpenRouter | the calls as OpenCode made them, with the host you chose and your key |
-| You press Show the hosts, Find the host or Read them again | OpenRouter's public list | the model's name |
+| You verify a session whose host has to be asked, build a mechanism from a host, or Guardrails verify a host | the router, or the server you named | test questions and your key |
+| OpenCode is connected | OpenRouter | the calls as OpenCode made them, with the host that passed and your key |
+| You press Show the hosts or Find the host, or Guardrails start a verification with a list older than an hour | OpenRouter's public list | the model's name |
 | You press Look them up | OpenRouter's public list and Hugging Face | the model's name |
 | You run `oiv fetch` or add a trusted source | the address you gave | that service's token |
 
@@ -392,7 +392,7 @@ twice.
   adapter reads answers that lie in a folder. The program for FlashProve 2 judges one answer
   where that system judges a group, and it does not yet tie the proved token numbers to a
   text you sent ([spec/proofs.md](spec/proofs.md)).
-- Live calls to more than one guarded host at a time.
+- More rules for Guardrails than the one that picks the cheapest host that passed.
 - Reports signed by whoever made them. A report carries a hash that shows when its file was
   changed, and that is no signature.
 - A desktop wrapper around the studio.

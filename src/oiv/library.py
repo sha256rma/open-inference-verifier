@@ -16,7 +16,7 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from oiv.config import Config, ConfigError, ReferenceConfig, Source
@@ -98,6 +98,11 @@ class Choice:
     reference: ReferenceInfo | None
     how: str  # "saved" when the session's own answers are enough, "ask" when its host has to be asked, "proof" when one came along, else "cannot"
     why: str = ""
+    broken: bool = False  # a reference for the model is there and could not be loaded
+
+
+class _Broken(str):
+    """Why there is no reference, where one for the model is there and its load failed."""
 
 
 _judges: OrderedDict[str, Judge] = OrderedDict()
@@ -187,7 +192,7 @@ class Library:
             try:
                 info = _info(held.entry, self.store)
             except ConfigError as error:
-                why = _sentence(str(error))
+                why = _Broken(_sentence(str(error)))
                 continue
             if info.reasoning == reasoning:
                 return info, ""
@@ -207,16 +212,27 @@ class Library:
 
     def questions_of(self, reference: ReferenceInfo) -> dict[str, tuple[str, str, dict]]:
         """The test, the text and the settings of each question a reference holds, where it knows them."""
+        try:
+            return self.questions_read(reference)
+        except ValueError:
+            return {}
+
+    def questions_read(self, reference: ReferenceInfo) -> dict[str, tuple[str, str, dict]]:
+        """The same, and ValueError for a question file that is there and cannot be read. A reference without one holds none."""
         held = next((h for h in self.references() if h.id == reference.id), None)
         if held is None:
             return {}
-        path = held.entry.questions if held.entry.adapter == "probe-runs" else held.entry.path / "questions.json"
+        path = Path(held.entry.questions if held.entry.adapter == "probe-runs" else held.entry.path / "questions.json")
+        if not path.is_file():  # a run of probes names its question file, while a folder may hold none
+            if held.entry.adapter == "probe-runs":
+                raise ValueError(f"The questions of {reference.label} cannot be read.")
+            return {}
         try:
-            tests = json.loads(Path(path).read_text(encoding="utf-8"))["tests"]
+            tests = json.loads(path.read_text(encoding="utf-8"))["tests"]
             return {q["id"]: (test, q["text"], {k: v for k, v in spec.items() if k != "questions"})
                     for test, spec in tests.items() for q in spec.get("questions", []) if q["id"] in set(reference.questions)}
-        except (OSError, TypeError, ValueError, KeyError, AttributeError):
-            return {}
+        except (OSError, TypeError, ValueError, KeyError, AttributeError) as error:
+            raise ValueError(f"The questions of {reference.label} cannot be read.") from error
 
     def judge(self, reference: ReferenceInfo, methods=METHODS) -> Judge:
         """The reference with its methods made ready. The last few stay in memory, since a large one takes seconds."""
@@ -248,7 +264,7 @@ class Library:
             methods = tuple(m for m in METHODS if m in made["methods"])
             found.append(Mechanism(
                 made["id"], redact(made["name"]), " ".join(STANDARD[m][1] for m in methods), _needs(methods), methods, own,
-                made["id"] not in off, marks.get(made["id"], {}), made["reference"], models.get(made["reference"]), made.get("made")))
+                made["id"] not in off, marks.get(made["id"], {}), made["reference"], models.get(made["reference"]) or made.get("model"), made.get("made")))
         return found
 
     def _proof_sources(self) -> list[Source]:
@@ -294,7 +310,8 @@ class Library:
             raise ValueError("choose at least one thing to compare")
         if reference_id not in {held.id for held in self.references()}:
             raise ValueError(f"there is no reference {reference_id!r}")
-        made = {"id": f"own-{secrets.token_hex(3)}", "name": name.strip(), "methods": list(methods), "reference": reference_id, "made": time.time()}
+        model = next(held.model for held in self.references() if held.id == reference_id)  # kept, so the mechanism keeps its model once the reference is gone
+        made = {"id": f"own-{secrets.token_hex(3)}", "name": name.strip(), "methods": list(methods), "reference": reference_id, "made": time.time(), "model": model}
         self.home.set("mechanisms", [*self._chosen()["mechanisms"], made])
         return next(m for m in self.mechanisms() if m.id == made["id"])
 
@@ -328,7 +345,8 @@ class Library:
                     reference, trouble = self.info(mechanism.reference), ""
                 except ConfigError as error:
                     reference, trouble = None, _sentence(str(error))
-            found.append(self._choice(mechanism, reference, trouble, session, questions, can_ask))
+            choice = self._choice(mechanism, reference, trouble, session, questions, can_ask)
+            found.append(replace(choice, broken=True) if reference is None and isinstance(trouble, _Broken) else choice)
         return found
 
     def _choice(self, mechanism: Mechanism, reference: ReferenceInfo | None, why: str, session: Session, questions: set[str], can_ask: bool) -> Choice:

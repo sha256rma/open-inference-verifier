@@ -1,27 +1,29 @@
-"""Stands between a program such as OpenCode and the router, and refuses a call to a host that did not pass.
+"""Stands between a program such as OpenCode and the router. With Guardrails on, a call goes to a host that passed.
 
-The program sends its calls here with its own key. A call for the guarded model goes to one
-host. Before the first call, and again after every few calls, that host is asked questions
-of a reference and its answers are judged. While they do not pass, the next call is refused
-here. It never reaches the host, so nothing is paid for it.
+The program sends its calls here with its own key. The model comes from the call. When a
+verification exists for that model, its hosts form a ladder, cheapest first. The cheapest
+host that is left gets verified, and a call goes to it once it Matches. A host that does not
+pass moves the next verification one step up the ladder. The host in use gets verified again
+after a few calls (`every`) and once its result is a day old. A call that finds no host that
+passed gets refused here. It never reaches a host, so nothing is paid for it.
 
-That is all a hold is. The calls that went through before a verification failed were paid.
-Between two verifications that is at most as many calls as the rule's `every`. Calls that
-are on their way at the same moment or go out while the host is asked again come on top.
-The questions of a verification are paid as well, to the host that is being verified. No
-money goes from here to a host. The buyer pays the router, and the router pays the host.
+That is all a hold is. Calls that went through before a verification failed were paid.
+Between two verifications that is at most `every` calls. Calls that are on their way at the
+same moment or go out while the host is asked again come on top. The questions of a
+verification are paid as well, to the host that gets verified. No money goes from here to a
+host. The buyer pays the router, and the router pays the host.
 
-Verifying costs money, so it has two limits. A host that could not be verified is asked
+Verifying costs money, so it has two limits. A host that could not be verified gets asked
 again only after a wait, which grows each time that happens in a row (`WAITS`). And no
-verification starts once those of the last hour cost what the rule allows (`Rule.cap`).
-Every run of questions counts toward that, however it ended. It counts as what the router
-reported plus the most that calls can have cost whose bill never came, and a run that left
-no figure counts as the most it was planned to cost.
+verification starts once those of the last hour cost what the person allows (`cap`). Every
+run of questions counts toward that, however it ended. It counts as what the router reported
+plus the most that calls can have cost whose bill never came. A run that left no figure
+counts as the most it was planned to cost.
 
 Only a mechanism that reads the answers themselves can let a host through. Token counts and
-first-token probabilities are notes beside it, so a rule made of notes alone is not taken.
+first-token probabilities run beside it, and alone they verify nothing.
 
-Calls for other models and every other request are passed on as they came. What the program
+Other requests, and every call while Guardrails are off, go on as they came. What the program
 sends goes to the router and nowhere else. A receipt says for each call what the router
 reported as its cost and which report allowed it. It holds no prompt and no answer.
 """
@@ -38,7 +40,6 @@ from typing import Callable
 
 from oiv import asking, hosts
 from oiv.library import Choice, Library
-from oiv.pipeline import _model
 from oiv.prices import ROUTER, Listing
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Session
@@ -48,16 +49,23 @@ from oiv.wire import WireError, open_upstream
 
 KIND, SESSION = "live", "live"  # the kind of its jobs, and what its reports name in place of a session
 REFUSED = 422  # a program that gets this shows the words and does not try again
-EVERY = (5, 10, 25, 50)
-WAITS = (60, 120, 240, 480)  # seconds until a host that could not be verified is asked again, the first to the fourth time in a row and from then on
-HOUR = 3600  # seconds over which the cost of verifying a host is added up
-CAPS = (0.25, 1.0, 5.0, 25.0)  # dollars that verifying a host may cost in an hour, to choose from
+EVERY = (5, 10, 25, 50)  # calls between two verifications, to choose from
+PACE = 10
+CAPS = (0.25, 1.0, 5.0, 25.0)  # dollars that verifying may cost in an hour, to choose from
 CAP = 1.0
-SPENT = "live-paid"  # the setting that keeps what the verifications of the last hour cost
-NOTES = "Choose a mechanism that reads the answers themselves, since what a host reports about itself decides nothing."
+WAITS = (60, 120, 240, 480)  # seconds until a host that could not be verified is asked again, the first to the fourth time in a row and from then on
+HOUR = 3600  # seconds over which the cost of verifying is added up, and the age at which the router's list is read again
+DAY = 86400  # seconds for which a result counts
+TRIES = 3  # hosts that one waiting call has verified at most
+SETTINGS, KEPT, SPENT = "guardrails", "guarded", "live-paid"  # the settings that keep the switch, what was verified, and what verifying cost
 CALLS = "/chat/completions"
 LONGEST = 5_000_000  # bytes of an answer that is no stream, up to which its usage is read
-PAID, HELD, PASSED, FAILED, STOPPED = "paid", "held", "passed", "failed", "stopped"
+PAID, HELD, PASSED, FAILED, STOPPED, ALLOWED = "paid", "held", "passed", "failed", "stopped", "allowed"
+NONE = "No verification for this model yet"
+RAISE = "You can raise the limit in Guardrails."
+AWAY = ("models", "route", "preset")  # fields of a call with which the router could send it to another model or host
+NAMELESS = "This call names no model, so Guardrails cannot verify it."
+TAIL = "This call was not sent, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."
 
 
 class Refused(Exception):
@@ -65,39 +73,41 @@ class Refused(Exception):
 
 
 @dataclass(frozen=True)
-class Rule:
-    """What is guarded, and how."""
-    model: str
-    tag: str  # the one host that may answer
-    mechanisms: tuple[str, ...]
-    every: int = 10  # calls between two verifications
-    hold: bool = True  # False only tells, and lets every call through
-    cap: float = CAP  # dollars. No verification starts once those of the last hour cost this much
+class Standing:
+    """What one host of a model showed."""
+    outcome: str = ""  # "match", "differs" or "unclear"
+    report: str = ""
+    at: float | None = None
+    since: int = 0  # calls that went to it after that
+    trouble: str = ""  # why it could not be verified
+    troubles: int = 0  # verifications in a row that ended without Matches or Differs
+    fault: bool = False  # the last one stopped on a fault of this program
 
 
 @dataclass(frozen=True)
-class Standing:
-    """What is known about the guarded host."""
-    outcome: str = ""  # nothing before the first verification, then "match", "differs" or "unclear"
-    report: str = ""
-    at: float | None = None
-    since: int = 0  # calls that went through after it
-    allowed: bool = False  # somebody let the host through all the same
-    trouble: str = ""  # why it could not be verified
-    troubles: int = 0  # verifications in a row that ended that way
+class Guarded:
+    """What is known about one model."""
+    model: str
+    tag: str = ""  # the host in use
+    hosts: dict[str, Standing] = field(default_factory=dict)
+    held: str = ""  # why the last walk up the ladder found no host
+    allowed: bool = False  # somebody let its calls through until a host passes
+    mechanisms: tuple[str, ...] = ()  # what verified it. Others start over
 
 
 @dataclass
 class Call:
     """One call on its way through."""
     path: str
-    guarded: bool
     model: str
     session: str
     tag: str = ""
     host: str = ""
     body: bytes | None = None
     report: str = ""
+    why: str = ""
+    tools: bool = False
+    let: bool = False  # it passes as it came, since somebody let the model's calls through
     at: float = field(default_factory=time.time)
 
 
@@ -109,6 +119,45 @@ def _number(value):
 def _minute(at: float) -> str:
     """The first whole minute that is not before a moment, as a clock shows it."""
     return time.strftime("%H:%M", time.localtime(math.ceil(at / 60) * 60))
+
+
+def _short(model: str) -> str:
+    return model.split("/")[-1]
+
+
+def keyed(model: str) -> str:
+    """What the gate keeps a model's state and its jobs under. Two makers can give a model the same short name."""
+    return model.strip().lower()
+
+
+def blended(listing: Listing) -> float:
+    """One price for a host. A call sends about three times as many tokens as it gets back."""
+    return (3 * listing.prompt + listing.completion) / 4
+
+
+def ladder(listed: list[Listing], tools: bool = False) -> list[Listing]:
+    """The hosts that can serve a call, cheapest first. Hosts that are down, and for a call with tools those without them, stay off."""
+    return sorted((one for one in listed if one.up and (one.tools or not tools)), key=lambda one: (blended(one), one.tag))
+
+
+def _standing(kept) -> Standing | None:
+    """What a host showed as it was kept, or None for a line that cannot be read."""
+    try:
+        one = Standing(**kept) if isinstance(kept, dict) else None
+    except TypeError:
+        return None
+    good = one is not None and isinstance(one.outcome, str) and isinstance(one.report, str) and isinstance(one.trouble, str) and \
+        (one.at is None or _number(one.at) is not None) and type(one.since) is int and one.since >= 0 and type(one.troubles) is int and type(one.fault) is bool
+    return one if good else None
+
+
+def _guarded(model: str, kept) -> Guarded:
+    kept = kept if isinstance(kept, dict) else {}
+    seen = kept.get("hosts") if isinstance(kept.get("hosts"), dict) else {}
+    text = lambda name: kept[name] if isinstance(kept.get(name), str) else ""
+    made = kept.get("mechanisms") if isinstance(kept.get("mechanisms"), list) else []
+    return Guarded(model, text("tag"), {tag: one for tag, one in ((tag, _standing(one)) for tag, one in seen.items()) if one}, text("held"),
+                   kept.get("allowed") is True, tuple(m for m in made if isinstance(m, str)))
 
 
 def refusal(words: str, status: int = REFUSED, again: bool = False) -> tuple[int, dict, bytes]:
@@ -171,67 +220,170 @@ class Gate:
     def home(self):
         return self._library().home
 
-    # what is guarded --------------------------------------------------------------------
-    @property
-    def rule(self) -> Rule | None:
-        kept = self.home.settings().get("live")
-        try:
-            rule = Rule(**{**kept, "mechanisms": tuple(kept["mechanisms"])}) if kept else None
-        except (TypeError, KeyError):
-            return None
-        return rule if rule is None or _number(rule.cap) is not None else replace(rule, cap=CAP)
+    # the switch and the two settings -----------------------------------------------------
+    def _settings(self) -> dict:
+        kept = self.home.settings().get(SETTINGS)
+        return kept if isinstance(kept, dict) else {}
 
-    @property
-    def standing(self) -> Standing:
-        kept = self.home.settings().get("standing")
-        try:
-            return Standing(**kept) if kept else Standing()
-        except TypeError:
-            return Standing()
-
-    def _stand(self, standing: Standing | None) -> None:
-        self.home.set("standing", asdict(standing) if standing else None)
-
-    def turn_on(self, rule: Rule) -> None:
-        """Guards a host from now on. Another host, model or set of mechanisms starts without a verdict.
-
-        A rule whose mechanisms are all notes could never let its host through, so it is not taken.
-        """
-        chosen = self.choices(rule.model, rule.mechanisms)
-        if chosen and not any(SCALE in choice.mechanism.methods for choice in chosen):
-            raise ValueError(NOTES)
+    def _set(self, **changes) -> None:
         with self._lock:
-            before = self.rule
-            if before is None or (before.model, before.tag, before.mechanisms) != (rule.model, rule.tag, rule.mechanisms):
-                self._stand(None)
-            self.home.set("live", asdict(rule))
+            self.home.set(SETTINGS, {**self._settings(), **changes})
+
+    @property
+    def on(self) -> bool:
+        return self._settings().get("on") is True
+
+    @property
+    def every(self) -> int:
+        every = self._settings().get("every")
+        return every if type(every) is int and every > 0 else PACE
+
+    @property
+    def cap(self) -> float:
+        cap = _number(self._settings().get("cap"))
+        return cap if cap else CAP
+
+    @property
+    def last(self) -> str:
+        """The model whose call came last."""
+        last = self._settings().get("last")
+        return last if isinstance(last, str) else ""
+
+    def turn_on(self) -> None:
+        self._set(on=True)
 
     def turn_off(self) -> None:
+        self._set(on=False)
+
+    def choose(self, every: int | None = None, cap: float | None = None) -> None:
+        """Changes a setting. What was verified stays."""
+        if type(every) is int and every > 0:
+            self._set(every=every)
+        if _number(cap):
+            self._set(cap=cap)
+
+    # what is known about a model ---------------------------------------------------------
+    def of(self, model: str) -> Guarded:
+        kept = self.home.settings().get(KEPT)
+        found = kept.get(keyed(model)) if isinstance(kept, dict) else None
+        return _guarded(model, found if isinstance(found, dict) and keyed(str(found.get("model"))) == keyed(model) else None)
+
+    def _save(self, state: Guarded) -> Guarded:
         with self._lock:
-            self.home.set("live", None)
-            self._stand(None)
+            kept = self.home.settings().get(KEPT)
+            self.home.set(KEPT, {**(kept if isinstance(kept, dict) else {}), keyed(state.model): asdict(state)})
+        return state
 
-    def allow(self) -> None:
-        """Lets the guarded host through until the next verification, whatever the last one found."""
+    def _fresh(self, model: str, chosen: list[Choice]) -> Guarded:
+        """What is known about a model. Another set of mechanisms starts over."""
+        made = tuple(sorted(choice.mechanism.id for choice in chosen))
         with self._lock:
-            self._stand(replace(self.standing, allowed=True, since=0))
+            state = self.of(model)
+            return state if state.mechanisms == made else self._save(Guarded(model, mechanisms=made))
 
-    def listing(self, rule: Rule | None = None) -> Listing | None:
-        rule = rule or self.rule
-        prices = hosts.kept(self.home, rule.model) if rule else None
-        return prices.host(rule.tag) if prices else None
+    def allow(self, model: str) -> None:
+        """Lets the calls of a model through as they came, until a host passes."""
+        with self._lock:
+            self._save(replace(self.of(model), allowed=True, held=""))
 
-    def choices(self, model: str, mechanisms: tuple[str, ...] | None = None) -> list[Choice]:
-        """What a host of a model can be verified with when it is asked now."""
+    def choices(self, model: str) -> list[Choice]:
+        """What a host of a model can be verified with when it is asked now. Notes alone verify nothing, so they give none."""
         nobody = Session(id=SESSION, source="", path=self.home.path, tag=None, route="", route_info=None, claimed_model=model, via=None,
                          questions=None, settings={}, kind="live")
-        return [c for c in self._library().choices(nobody, set(), can_ask=True) if mechanisms is None or c.mechanism.id in mechanisms]
+        found = [c for c in self._library().choices(nobody, set(), can_ask=True) if c.how == "ask" and c.mechanism.on]
+        return found if any(SCALE in choice.mechanism.methods for choice in found) else []
 
-    # verifying the host -----------------------------------------------------------------
-    @property
-    def verifying(self):
-        """The verification that goes on now, or None."""
-        job = self.jobs.latest(KIND, SESSION)
+    def blocker(self, model: str) -> str:
+        """Why a verification that exists for a model cannot run now, or nothing."""
+        nobody = Session(id=SESSION, source="", path=self.home.path, tag=None, route="", route_info=None, claimed_model=model, via=None,
+                         questions=None, settings={}, kind="live")
+        library, found = self._library(), []
+        for choice in library.choices(nobody, set(), can_ask=True):
+            if not (choice.mechanism.on and SCALE in choice.mechanism.methods):
+                continue
+            if (choice.mechanism.reference is not None and choice.mechanism.model is not None) or choice.broken:  # one built for this model targets it, and so does a reference for it that failed to load
+                found.append(choice.why)
+            elif choice.reference is not None:  # one of the trusted source does when its reference holds questions to ask
+                try:
+                    if library.questions_read(choice.reference):
+                        found.append(choice.why)
+                except ValueError as error:
+                    found.append(str(error))
+        if not found or self.choices(model):
+            return ""
+        return next((why for why in found if why), "None of its mechanisms can ask a host now.")
+
+    def ladder(self, model: str, tools: bool = False) -> list[Listing]:
+        """The hosts of a model as the kept list has them, cheapest first. Nothing is read for it."""
+        kept = hosts.kept(self.home, model)
+        return ladder(kept.listings, tools) if kept else []
+
+    def _listed(self, model: str) -> tuple[list[Listing] | None, str]:
+        """The router's list for a verification that starts now. A list older than an hour is read again, and kept when that fails."""
+        kept = hosts.kept(self.home, model)
+        if kept is None or self.clock() - kept.read_at > HOUR:
+            try:
+                kept = hosts.read(self.home, model, self.clock())
+            except (hosts.NoHosts, WireError) as error:
+                if kept is None:
+                    return None, str(error)
+        return kept.listings, ""
+
+    # which host gets a call -------------------------------------------------------------
+    def _until(self, standing: Standing) -> float | None:
+        """When a host that could not be verified may be asked again."""
+        if not standing.troubles or _number(standing.at) is None:
+            return None
+        return standing.at + WAITS[min(standing.troubles, len(WAITS)) - 1]
+
+    def _open(self, standing: Standing | None, by_hand: bool = False) -> bool:
+        """True for a host that a walk up the ladder verifies. One that read Differs waits a day, and one that could not be verified its wait."""
+        if standing is None:
+            return True
+        now = self.clock()
+        if standing.outcome == DIFFERS and _number(standing.at) is not None and now - standing.at < DAY:
+            return False
+        until = self._until(standing)
+        return by_hand or until is None or now >= until
+
+    def _in_use(self, model: str, state: Guarded, tools: bool, counted: bool = True) -> Listing | None:
+        """The host a call goes to without a verification, or None."""
+        standing = state.hosts.get(state.tag)
+        listing = next((one for one in self.ladder(model, tools) if one.tag == state.tag), None) if state.tag else None
+        if listing is None or standing is None or standing.outcome != MATCH or _number(standing.at) is None or self.clock() - standing.at >= DAY:
+            return None
+        return listing if not counted or standing.since < self.every else None
+
+    def in_use(self, model: str) -> Listing | None:
+        """The host that gets the calls of a model now, while its Matches is younger than a day."""
+        return self._in_use(model, self.of(model), False, counted=False)
+
+    def _none_passed(self, model: str, state: Guarded, steps: list[Listing]) -> str:
+        """Why no host gets the call: the last trouble, and when the next host may be asked."""
+        troubled = sorted((state.hosts[one.tag] for one in steps if one.tag in state.hosts and state.hosts[one.tag].troubles),
+                          key=lambda standing: standing.at or 0)
+        untils = [until for until in map(self._until, troubled) if until is not None and until > self.clock()]
+        wait = f"The next verification starts after {_minute(min(untils))}." if untils else ""
+        return " ".join(part for part in (f"No host of {_short(model)} passed.", troubled[-1].trouble if troubled else "", wait) if part)
+
+    def _blocked(self, model: str, state: Guarded, tools: bool) -> str:
+        """Why no verification can start now, or nothing when one can."""
+        limit = self.limit()
+        if limit:
+            return f"No host of {_short(model)} is verified. {limit} {RAISE}"
+        kept = hosts.kept(self.home, model)
+        if kept is None or self.clock() - kept.read_at > HOUR:  # a walk reads the list again, and it may name another host
+            return ""
+        steps = ladder(kept.listings, tools)
+        broke = any(state.hosts[one.tag].fault and self._open(state.hosts[one.tag]) is False for one in steps if one.tag in state.hosts)
+        if broke or not any(self._open(state.hosts.get(one.tag)) for one in steps):
+            return self._none_passed(model, state, steps)
+        return ""
+
+    # verifying --------------------------------------------------------------------------
+    def verifying(self, model: str):
+        """The verification of a model that goes on now, or None."""
+        job = self.jobs.latest(KIND, keyed(model))
         return job if job is not None and job.busy else None
 
     def _spent(self) -> list[dict]:
@@ -240,117 +392,172 @@ class Gate:
         return sorted((one for one in kept if isinstance(one, dict) and _number(one.get("dollars")) is not None and now - HOUR < (_number(one.get("at")) or 0) <= now),
                       key=lambda one: one["at"]) if isinstance(kept, list) else []
 
-    def paid(self, rule: Rule, dollars) -> None:
-        """Counts what one run of questions to a guarded host can have cost. `asking.asker` says how that is known."""
+    def paid(self, model: str, tag: str, dollars) -> None:
+        """Counts what one run of questions can have cost. `asking.asker` says how that is known."""
         cost = _number(dollars) or 0.0
         with self._lock:
             if cost > 0:  # a run that no host was paid for leaves no line
-                self.home.set(SPENT, [*self._spent(), {"at": self.clock(), "model": rule.model, "tag": rule.tag, "dollars": cost}])
+                self.home.set(SPENT, [*self._spent(), {"at": self.clock(), "model": model, "tag": tag, "dollars": cost}])
 
-    def not_before(self, rule: Rule, standing: Standing, by_hand: bool = False) -> str:
-        """One sentence that says from when the guarded host can be asked again, and nothing when it can be asked now.
+    def limit(self) -> str:
+        """One sentence once verifying in the last hour cost the limit, and nothing before.
 
-        No verification starts once those of the last hour cost what the rule allows. The one that reaches that amount is
-        asked in full, so an hour can cost more than the rule says by what one verification costs. What a run cost is
-        counted with care. A call whose bill never came counts as the most it can have cost, so the sentence says "up to".
-        After a verification that ended in trouble the next one waits, which somebody who starts one by hand does not have to.
+        The verification that reaches the limit is asked in full, so an hour can cost more by what one verification costs.
+        A call whose bill never came counts as the most it can have cost, so the sentence says "up to".
         """
-        now, mine = self.clock(), [one for one in self._spent() if (one.get("model"), one.get("tag")) == (rule.model, rule.tag)]
+        spent, cap = self._spent(), self.cap
         cost = lambda some: sum(one["dollars"] for one in some)
-        if mine and cost(mine) >= rule.cap:
-            last = next((place for place in range(len(mine)) if cost(mine[place + 1:]) < rule.cap), len(mine) - 1)  # the oldest ones leave the hour first
-            return (f"Verifying this host cost up to ${cost(mine):,.2f} in the last hour, which reaches the ${rule.cap:,.2f} you allow, "
-                    f"so it is not asked again before {_minute(mine[last]['at'] + HOUR)}.")
-        if standing.trouble and not by_hand and _number(standing.at) is not None:
-            tries = standing.troubles if type(standing.troubles) is int else 1
-            until = standing.at + WAITS[min(max(tries, 1), len(WAITS)) - 1]
-            if standing.at <= now < until:
-                return f"The host is asked again with the first call after {_minute(until)}."
-        return ""
+        if not spent or cost(spent) < cap:
+            return ""
+        last = next((place for place in range(len(spent)) if cost(spent[place + 1:]) < cap), len(spent) - 1)  # the oldest ones leave the hour first
+        return (f"Verifying cost up to ${cost(spent):,.2f} in the past hour, which reaches your limit of ${cap:,.2f}. "
+                f"The next verification starts after {_minute(spent[last]['at'] + HOUR)}.")
 
-    def verify(self, key: str):
-        """Starts asking the guarded host. The job it returns ends with a new standing, whatever happens.
+    def verify(self, model: str, key: str, by_hand: bool = False):
+        """Walks up the ladder of a model now. Somebody who starts it by hand skips the waits."""
+        return self._walk(model, key, False, by_hand)
 
-        The key is the saved one for a verification that somebody starts by hand, and else the key of the call that started
-        this verification or made it due. It is held for as long as the questions go out and is used for nothing else.
-        """
-        rule = self.rule
+    def _ask(self, job, model: str, listing: Listing, chosen: list[Choice], key: str, before: Standing | None) -> tuple[Standing, Exception | None]:
+        """Verifies one host. The key is held for as long as the questions go out and is used for nothing else."""
+        report, outcome, trouble, fault = "", UNCLEAR, "", None
+        try:
+            library = self._library()
+            subject = Subject(SESSION, listing.host, model, "live", "live", time.time())
+            # each run counts, however it ends, and a report keeps the last one alone
+            ask = asking.asker(library, key, listing, model, {"live": True}, job, asking.surprising, paid=lambda dollars: self.paid(model, listing.tag, dollars))
+            report = verify(library, Reports(library.home), subject, chosen, [], job, ask=ask)
+            outcome = Reports(library.home).load(report)["outcome"]
+        except (asking.Stopped, WireError, ValueError) as error:
+            trouble = str(error)
+        except Exception as error:  # a fault of this program must not have hosts asked again with every call
+            trouble, fault = f"The verification stopped on a fault of this program ({type(error).__name__}).", error
+        failed = outcome not in (MATCH, DIFFERS)
+        return Standing(outcome, report, self.clock(), 0, trouble, (before.troubles if before else 0) + 1 if failed else 0, fault is not None), fault
 
-        def work(job) -> str:
-            report, outcome, trouble, fault = "", UNCLEAR, "", None
-            try:
-                listing = self.listing(rule)
-                if listing is None:
-                    raise asking.Stopped("The router's list does not name this host any more. Choose another one.")
-                library, chosen = self._library(), self.choices(rule.model, rule.mechanisms)
-                decides = [choice for choice in chosen if SCALE in choice.mechanism.methods]
-                if chosen and not decides:
-                    raise asking.Stopped(NOTES)  # nobody is asked and nothing is paid for answers that could let no host through
-                if not any(choice.how == "ask" for choice in decides):
-                    raise asking.Stopped(next((c.why for c in decides if c.why), "None of the chosen mechanisms is there any more."))
-                subject = Subject(SESSION, listing.host, rule.model, "live", "live", time.time())
-                # each run counts, however it ends, and a report keeps the last one alone
-                ask = asking.asker(library, key, listing, rule.model, {"live": True}, job, asking.surprising, paid=lambda dollars: self.paid(rule, dollars))
-                report = verify(library, Reports(library.home), subject, chosen, [], job, ask=ask)
-                outcome = Reports(library.home).load(report)["outcome"]
-            except (asking.Stopped, WireError, ValueError) as error:
-                trouble = str(error)
-            except Exception as error:  # a fault of this program must not have the host asked again with every call
-                trouble, fault = f"The verification stopped on a fault of this program ({type(error).__name__}).", error
+    def _walk(self, model: str, key: str, tools: bool, by_hand: bool = False):
+        """Verifies the hosts of a model from the cheapest up, until one passes. The job it returns ends with what was found."""
+        def work(job) -> None:
+            chosen = self.choices(model)
+            if not chosen:
+                return
+            state = self._fresh(model, chosen)
+            if not by_hand and self._in_use(model, state, tools):  # another walk found a host a moment ago
+                return
+            listed, why = self._listed(model)
+            if listed is None:
+                self._save(replace(state, held=f"The hosts of {_short(model)} could not be listed. {why}"))
+                return
+            steps, tried, held, fault = ladder(listed, tools), 0, "", None
+            current = self._in_use(model, state, tools, counted=False)
+            if current is not None and not by_hand:  # a refresh keeps a try for the host in use
+                place = next(i for i, one in enumerate(steps) if one.tag == current.tag)
+                cheaper = [one for one in steps[:place] if self._open(state.hosts.get(one.tag))][:TRIES - 1]
+                steps = [*cheaper, *steps[place:]]
+            if by_hand and not any(self._open(state.hosts.get(one.tag), True) for one in steps):
+                self._save(replace(state, hosts={}))  # every host read Differs today, and somebody wants them asked again
+            for listing in steps:
+                before = self.of(model).hosts.get(listing.tag)
+                if not self._open(before, by_hand):
+                    continue
+                if tried == TRIES:
+                    held = f"{TRIES} hosts of {_short(model)} were tried and none passed. The next call goes on with the next host."
+                    break
+                if self.limit():
+                    held = f"No host of {_short(model)} is verified. {self.limit()} {RAISE}"
+                    break
+                tried += 1
+                job.tell(f"Verifying {listing.host}", host=listing.host, tag=listing.tag)
+                standing, fault = self._ask(job, model, listing, chosen, key, before)
+                with self._lock:
+                    state = self.of(model)
+                    if state.mechanisms != tuple(sorted(c.mechanism.id for c in chosen)):
+                        return  # the mechanisms changed while it asked
+                    passed = standing.outcome == MATCH
+                    self._save(replace(state, hosts={**state.hosts, listing.tag: standing}, **({"tag": listing.tag, "held": "", "allowed": False} if passed else {})))
+                if passed:
+                    return
+                if fault is not None:
+                    break
             with self._lock:
-                if self.rule is not None and (self.rule.model, self.rule.tag) == (rule.model, rule.tag):
-                    self._stand(Standing(outcome, report, self.clock(), 0, False, trouble, self.standing.troubles + 1 if trouble else 0))
+                state = self.of(model)
+                self._save(replace(state, held=held or self._none_passed(model, state, steps)))
             if fault is not None:
                 raise fault
-            return report
 
-        return self.jobs.start(KIND, SESSION, work)
+        return self.jobs.start(KIND, keyed(model), work)
+
+    def _settle(self, model: str, tools: bool, key: str) -> str:
+        """Waits for a walk up the ladder, and starts one where none goes on. Returns why no walk could start, or nothing."""
+        for _ in range(2):  # a walk that somebody else started may have looked for another kind of call
+            job, mine = self.verifying(model), False
+            if job is None:
+                state = self.of(model)
+                blocked = self._blocked(model, state, tools)
+                if blocked:
+                    return blocked
+                job, mine = self._walk(model, key, tools), True
+            while job.busy:
+                time.sleep(0.05)
+            if mine or self._in_use(model, self.of(model), tools):
+                break
+        return ""
 
     # one call ---------------------------------------------------------------------------
     def admit(self, path: str, body: bytes, headers: dict[str, str]) -> Call:
         """Looks at a call before it goes out. Raises Refused for one that is held back."""
         session = next((value for name, value in headers.items() if name.lower() == "x-opencode-session-id"), "")[:120]
-        rule, says = self.rule, None
+        says = None
         if path == CALLS:
             try:
                 says = json.loads(body)
             except (ValueError, RecursionError):
                 says = None
-        model = str(says.get("model") or "") if isinstance(says, dict) else ""
-        if rule is None or _model(model) != _model(rule.model):
-            return Call(path, False, model[:200], session, body=body or None)
-        listing = self.listing(rule)
-        call = Call(path, True, rule.model, session, rule.tag, listing.host if listing else rule.tag)
-        self._passed(rule, call, headers)
+        model = says.get("model")[:200] if isinstance(says, dict) and isinstance(says.get("model"), str) else ""
+        if not self.on or not isinstance(says, dict):
+            return Call(path, model, session, body=body or None)
+        if not model.strip():
+            self.keep(Call(path, model, session), HELD, dollars=0.0, why=NAMELESS)
+            raise Refused(NAMELESS)
+        with self._lock:
+            if self.last != model:
+                self._set(last=model)
+        chosen = self.choices(model)
+        if not chosen:
+            blocker = self.blocker(model)
+            if not blocker:
+                return Call(path, model, session, body=body or None, why=NONE)
+            if self.of(model).allowed:
+                return Call(path, model, session, body=body, let=True)
+            why = f"The verification of {_short(model)} cannot run. {blocker}"
+            self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
+            raise Refused(f"{why} {TAIL}")
+        with self._lock:
+            state = self._fresh(model, chosen)
+        tools, key = bool(says.get("tools")), key_of(headers)
+        if state.allowed:
+            if self.verifying(model) is None and not self._blocked(model, state, tools):
+                self._walk(model, key, tools)  # the call goes on in the meantime
+            return Call(path, model, session, body=body, tools=tools, let=True)
+        listing, why = self._in_use(model, state, tools), ""
+        if listing is None:
+            due = self._in_use(model, state, tools, counted=False)
+            if due is not None and self.limit():  # trust never stretches by itself
+                why = f"{due.host} serves {_short(model)}, and its next verification is due. {self.limit()} {RAISE}"
+            else:
+                why = self._settle(model, tools, key)
+                if not self.on:  # Guardrails went off while it waited
+                    return Call(path, model, session, body=body)
+                state = self.of(model)
+                listing = self._in_use(model, state, tools)
+        if listing is None:
+            why = why or state.held or self._none_passed(model, state, self.ladder(model, tools))
+            self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
+            raise Refused(f"{why} {TAIL}")
+        call = Call(path, model, session, listing.tag, listing.host, report=state.hosts[listing.tag].report, tools=tools)
         already = says.get("provider") if isinstance(says.get("provider"), dict) else {}
-        call.body = json.dumps({**says, "provider": {**already, "only": [rule.tag], "allow_fallbacks": False}, "usage": {"include": True}},
+        call.body = json.dumps({**{name: value for name, value in says.items() if name not in AWAY}, "provider": {**already, "only": [listing.tag], "allow_fallbacks": False}, "usage": {"include": True}},
                                ensure_ascii=False).encode("utf-8", "surrogatepass")
         return call
-
-    def _passed(self, rule: Rule, call: Call, headers: dict[str, str]) -> None:
-        """Comes back when the host may be paid, and raises Refused when it may not."""
-        job, wait = self.verifying, ""  # read before the standing, which a verification writes before it ends
-        standing = self.standing
-        passes = standing.allowed or standing.outcome == MATCH
-        first = not passes and (not standing.outcome or bool(standing.trouble))  # nobody is paid before it was verified, and one that could not be asked is asked again
-        overdue = passes and standing.since >= rule.every  # the verification that its calls made due did not start
-        if first or overdue:
-            if job is None:
-                wait = self.not_before(rule, standing)
-                job = None if wait else self.verify(key_of(headers))
-            while first and rule.hold and job is not None and job.busy:
-                time.sleep(0.05)
-            standing = self.standing
-        call.report = standing.report
-        if not rule.hold or ((standing.allowed or standing.outcome == MATCH) and not (overdue and wait)):
-            return
-        if self.rule is None:  # it was turned off while this call waited
-            return
-        why = f"{call.host} did not pass" if standing.outcome == DIFFERS else f"{call.host} could not be verified{' again' if overdue else ''}"
-        more = "".join(f" {words}" for words in (standing.trouble, wait) if words)
-        self.keep(call, HELD, dollars=0.0)
-        raise Refused(f"{why}: this call was not sent and nothing was paid for it.{more} Open the Live calls page of Open Inference Verifier "
-                      "to see why, to choose another host or to let it through. Then write continue here.")
 
     def open(self, call: Call, method: str, query: str, headers: dict[str, str]):
         """Sends a call to the router and gives back the answer as it comes. A router that cannot be reached is told as one."""
@@ -368,19 +575,20 @@ class Gate:
         if call.path != CALLS:
             return
         found, trouble = reading.receipt(), trouble or reading.trouble
-        state = FAILED if status >= 400 or trouble else PASSED if not call.guarded else PAID if whole or reading.done else STOPPED
-        self.keep(call, state, **found, **({"why": trouble or f"The router answered with status {status}."} if state == FAILED else {}))
+        state = FAILED if status >= 400 or trouble else ALLOWED if call.let else PASSED if not call.tag else PAID if whole or reading.done else STOPPED
+        why = trouble or f"The router answered with status {status}." if state == FAILED else call.why
+        self.keep(call, state, **found, why=why)
         if state not in (PAID, STOPPED):
             return
         with self._lock:
-            rule, standing = self.rule, self.standing
-            if rule is None or (rule.model, rule.tag) != (call.model, call.tag):
+            guarded = self.of(call.model)
+            standing = guarded.hosts.get(call.tag)
+            if standing is None:
                 return
-            standing = replace(standing, since=standing.since + 1)
-            self._stand(standing)
-            due = standing.since >= rule.every and self.verifying is None
-        if due and key and not self.not_before(rule, standing):
-            self.verify(key)
+            guarded = self._save(replace(guarded, hosts={**guarded.hosts, call.tag: replace(standing, since=standing.since + 1)}))
+            due = guarded.tag == call.tag and standing.since + 1 >= self.every and self.verifying(call.model) is None
+        if due and key and self.on and not self._blocked(call.model, guarded, call.tools):
+            self._walk(call.model, key, call.tools)
 
     # receipts ---------------------------------------------------------------------------
     def keep(self, call: Call, state: str, **found) -> None:
@@ -414,4 +622,3 @@ def key_of(headers: dict[str, str]) -> str:
     """The key a call came with. It is used for the questions that this call starts or makes due, to the same router, and is never kept."""
     given = next((value for name, value in headers.items() if name.lower() == "authorization"), "")
     return given.partition(" ")[2].strip() if given.lower().startswith("bearer ") else ""
-

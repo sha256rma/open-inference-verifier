@@ -35,7 +35,7 @@ FORM = 200_000  # characters of a form, which is more than any page here sends
 # The pages in the sidebar, by the name a page gives itself: its address, its label, its icon and the step it shows.
 PLACES = {
     "sessions": ("/", "Sessions", "sessions", "Audit and prove"),
-    "live": ("/live", "Live calls", "bolt", "Pay"),
+    "live": ("/live", "Guardrails", "lock", "Pay"),
     "reports": ("/reports", "Reports", "report", "Report"),
 }
 # The pages for the owner alone, which the config turns on with admin, in the same shape.

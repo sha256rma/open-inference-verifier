@@ -61,8 +61,8 @@ def kept(home: Home, model: str) -> PriceList | None:
         return None
 
 
-def read(home: Home, model: str) -> PriceList:
-    """Reads the list from the router and keeps it. The request names the model and nothing else."""
+def read(home: Home, model: str, now: float | None = None) -> PriceList:
+    """Reads the list from the router and keeps it. The request names the model and nothing else. `now` is the time it keeps."""
     try:
         document = get_json(address(model))
     except WireError as error:
@@ -72,7 +72,7 @@ def read(home: Home, model: str) -> PriceList:
     found = listings(document)
     if not found:
         raise NoHosts(f"The router lists no host for {model}.")
-    now = time.time()
+    now = time.time() if now is None else now
     home.write(path(home, model), json.dumps({"model": model, "read_at": now, "document": document}, ensure_ascii=False))
     return PriceList(model, now, found)
 

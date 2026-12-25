@@ -1,8 +1,8 @@
 # Open Inference Verifier for OpenCode
 
 A plugin that has OpenCode send its calls to OpenRouter through the studio of Open Inference
-Verifier on your machine. The studio passes a call on once the host you guard passed. A call
-that is held back is never sent, so nothing is paid for it.
+Verifier on your machine. With Guardrails on, the studio passes a call on to a host that passed
+a verification. A call that is held back is never sent, so nothing is paid for it.
 
 ## Putting it in and taking it out
 
@@ -11,7 +11,7 @@ oiv connect opencode
 oiv disconnect opencode
 ```
 
-The Connect OpenCode button on the Live calls page of the studio does what the first command
+The Connect OpenCode button on the Guardrails page of the studio does what the first command
 does. Connecting copies the two parts to `plugins/oiv` in OpenCode's config folder and writes
 `oiv.json` beside them, with the studio's address and a secret. OpenCode loads the plugin
 within a few seconds and needs no restart. Your own config is not touched. Disconnecting
@@ -23,15 +23,15 @@ makes.
 ## What you see in OpenCode
 
 - A call that is held back ends with a sentence that says why and gives the address of the
-  Live calls page. There you can open the report, choose another host or let the host through.
+  Guardrails page. There you can open the reports, verify again or let the calls through.
 - While the studio is off, a call ends at once with a sentence that says so, and nothing is
   sent.
 
 ## What its terminal interface adds
 
-- While the first call waits, a notice says that the host is being asked. The next one says
-  how it went.
-- `/oiv` shows how the guarded host stands now.
+- While a call waits for a verification, a notice names the host that gets verified. The next
+  one says how it went.
+- `/oiv` shows how Guardrails stand now.
 
 ## The two parts
 

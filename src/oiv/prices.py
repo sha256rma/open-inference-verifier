@@ -75,6 +75,7 @@ class Listing:
     up: bool = True
     cache_write: float | None = None
     specials: tuple[Special, ...] = ()
+    tools: bool = False  # it takes calls that offer tools
 
     def at(self, ts: float, prompt_tokens: int = 0) -> Listing:
         """The same entry with the prices it has at one moment, for a prompt of this length."""
@@ -160,7 +161,7 @@ def _listing(entry) -> Listing | None:
     specials = [_special(override) for override in overrides] if isinstance(overrides, list) else []
     return Listing(tag=tag, host=said("provider_name", str) or tag, **prices, quantization=said("quantization", str) or "",
                    probabilities="logprobs" in offers and "top_logprobs" in offers, context=said("context_length", int),
-                   up=entry.get("status") in (0, None), specials=tuple(special for special in specials if special))
+                   up=entry.get("status") in (0, None), specials=tuple(special for special in specials if special), tools="tools" in offers)
 
 
 def listings(document) -> list[Listing]:
