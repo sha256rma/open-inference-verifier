@@ -79,16 +79,19 @@ form.inline .link { font-size: 14px; }
 .session-facts dt .info { margin-left: 3px; }
 
 /* what was said to a model and what it did */
-.message { display: grid; gap: 12px; padding: 6px 16px 18px; }
-.call { display: grid; gap: 8px; padding: 11px 13px; border-radius: var(--round); background: var(--sunk); }
-.call-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Each grid has one column that can shrink to nothing, so no line inside can make the message wider than its pane. */
+.message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 6px 16px 18px; overflow-wrap: anywhere; }
+.call { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 11px 13px; border-radius: var(--round); background: var(--sunk); }
+.call-text { white-space: pre-wrap; }
 .call-line { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .aside > summary { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13.5px; list-style: none; cursor: pointer; }
 .aside > summary::-webkit-details-marker { display: none; }
-.aside > summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.aside > summary strong { font-weight: 600; color: var(--ink); }
+.aside > summary span, .aside > summary strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aside > summary strong { max-width: 50%; font-weight: 600; color: var(--ink); }
 .aside[data-failed] > summary strong { color: var(--trouble); }
-.aside > p, .aside > pre { margin-top: 8px; padding: 9px 11px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.aside > p, .aside > pre { margin-top: 8px; padding: 9px 11px; max-width: 100%; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); font-size: 13px; }
+.aside > p { white-space: pre-wrap; }
+.aside > pre { white-space: pre; }
 
 /* The verification. The result comes first, then the scale it rests on, then what was noted beside it. */
 .check .pane-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 18px 24px; }
