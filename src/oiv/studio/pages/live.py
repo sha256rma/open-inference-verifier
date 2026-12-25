@@ -20,6 +20,7 @@ from oiv.reports import Reports
 from oiv.sessions import opencode
 from oiv.studio import words
 from oiv.studio.core import Now, Studio, form
+from oiv.studio.pages.sessions import name_of
 from oiv.studio.passage import AT, Passage
 from oiv.verify import DIFFERS, MATCH, METHODS, UNCLEAR
 from oiv.verifying import rounds
@@ -29,6 +30,7 @@ SHOWN = 60  # receipts in the table
 COUNTED = 5000  # receipts behind the numbers over it
 PACE = 1500  # milliseconds between two looks at the calls
 MOST = 3  # panels on the page
+LISTED = 5  # sessions a panel names
 CHANGED = 30 * 60  # seconds since a session changed, for its model to be in play
 NOW = 30  # seconds since a session changed, for it to be live now
 STATES = {PAID: ("Paid", "good"), HELD: ("Held back", "bad"), PASSED: ("Not verified", ""), ALLOWED: ("Let through", ""), FAILED: ("Failed", ""),
@@ -59,11 +61,13 @@ def in_play(sessions, receipts: list[dict], now: float) -> list[str]:
     return [name for _, name in sorted(seen.values(), reverse=True)]
 
 
-def sessions_of(sessions, model: str, now: float) -> list[dict]:
-    """The sessions of a model that changed in the past 30 minutes, newest first. One that changed in the past 30 seconds is live now."""
-    mine = sorted((s for s in sessions if _model(s.claimed_model) == _model(model) and isinstance(changed(s), (int, float)) and now - CHANGED <= changed(s)),
-                  key=changed, reverse=True)
-    return [{"id": s.id, "title": words.shown(s.title or s.id), "live": now - changed(s) < NOW} for s in mine]
+def sessions_of(sessions, model: str, now: float, name=lambda session: words.shown(session.title or "Untitled session")) -> list[dict]:
+    """The sessions of a model that changed in the past 30 minutes, newest first. One that changed in the past 30 seconds is live now.
+
+    A clock can run half a minute ahead of this one. A session dated further ahead than that did not change just now."""
+    mine = sorted((s for s in sessions if _model(s.claimed_model) == _model(model) and isinstance(changed(s), (int, float))
+                   and now - CHANGED <= changed(s) <= now + NOW), key=changed, reverse=True)
+    return [{"id": s.id, "title": name(s), "live": now - changed(s) < NOW} for s in mine]
 
 
 def cost_of(gate: Gate, library, model: str) -> float | None:
@@ -80,8 +84,8 @@ def cost_of(gate: Gate, library, model: str) -> float | None:
 def panel(gate: Gate, now: Now, model: str, at: float) -> dict:
     """What the page shows about one model in play."""
     name, library = words.short_model(model), now.library
-    sessions = sessions_of(now.workspace.sessions, model, at)
-    found = {"id": keyed(model), "name": model, "model": name, "sessions": sessions, "build": "", "allow": False, "verify": False,
+    sessions = sessions_of(now.workspace.sessions, model, at, lambda session: name_of(now.workspace, session)[0])  # by the name on its card
+    found = {"id": keyed(model), "name": model, "model": name, "sessions": sessions[:LISTED], "more": max(0, len(sessions) - LISTED), "build": "", "allow": False, "verify": False,
              "host": "", "said": "", "quiet": "", "hosts": [], "report": ""}
     blocker = "" if gate.choices(model) else gate.blocker(model)
     if blocker:

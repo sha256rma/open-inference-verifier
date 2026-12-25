@@ -154,6 +154,52 @@ def test_a_session_counts_from_when_its_program_last_changed_it():
     assert live.sessions_of([session], MODEL, now) == [{"id": "long", "title": "Long", "live": True}]
 
 
+def test_a_session_dated_ahead_of_the_clock_is_not_listed():
+    now = 1_800_000_000.0
+    made = lambda name, ahead: SimpleNamespace(id=name, title=name.title(), claimed_model=MODEL, ended=now + ahead, updated=None)
+    listed = live.sessions_of([made("near", 29), made("far", 31)], MODEL, now)
+    assert [(s["id"], s["live"]) for s in listed] == [("near", True)], "a clock can run half a minute ahead, and no session comes from next month"
+
+
+def test_a_session_without_a_title_is_listed_by_a_name_and_never_by_its_id():
+    now = 1_800_000_000.0
+    session = SimpleNamespace(id="6d637d182e64", title=None, claimed_model=MODEL, ended=now - 5, updated=None)
+    assert live.sessions_of([session], MODEL, now) == [{"id": "6d637d182e64", "title": "Untitled session", "live": True}]
+    assert live.sessions_of([session], MODEL, now, name=lambda s: "Gamma")[0]["title"] == "Gamma", "whoever asks can name it as its card does"
+
+
+def test_a_panel_lists_its_newest_sessions_by_the_names_on_their_cards_and_counts_the_rest(client, monkeypatch):
+    mine = sorted((s for s in client.app.state.studio.workspace.sessions if s.claimed_model and s.claimed_model.endswith("model-x")), key=lambda s: s.ended)
+    newest = mine[-1]
+    monkeypatch.setattr(client.app.state.gate, "clock", lambda: newest.ended + 10)
+    monkeypatch.setattr(live, "CHANGED", 30 * 24 * HOUR)  # the made-up sessions lie hours apart, so the test looks back far enough to see several
+    monkeypatch.setattr(live, "LISTED", 2)
+    text = page(client, LIVE)
+    listed = re.findall(r'<li data-key="(\w+)"><a href="/sessions/\w+">([^<]+)</a>', text)
+    assert [key for key, _ in listed] == [mine[-1].id, mine[-2].id], "the two that changed last, newest first"
+    assert all(name and name != key for key, name in listed), "each by a name"
+    assert re.search(r"and \d+ more", words(part(text, "model-x"))), "and a count for the others of the past 30 minutes"
+    assert listed[0][1] in words(page(client, f"/sessions/{newest.id}")), "the name its card and its page have"
+
+
+def test_no_lock_shows_while_guardrails_are_off(client, setting):  # noqa: F811
+    guard, behind = setting
+    behind()
+    assert call(client).status_code == 200 and "model-x through Alpha" in words(page(client, LIVE))
+    guard.turn_off()
+    text = page(client, LIVE)
+    said = words(text)
+    assert "Off" in said and 'class="box lock"' not in text and "model-x through Alpha" not in said, "while they are off the router picks the host, so no host is said to be in use"
+    assert "No model in play" not in said and "Verify again every" in said and "Receipts" in said, "the settings and what the calls came to stay"
+
+
+def test_a_receipt_keeps_the_name_of_its_model_on_one_line(client, setting):  # noqa: F811
+    _, behind = setting
+    behind()
+    assert call(client).status_code == 200
+    assert re.search(r'<td class="unbroken">model-x</td>', part(page(client, LIVE), "Receipts"))
+
+
 def test_no_page_view_reads_the_list_or_asks_a_host(client, setting):  # noqa: F811
     guard, behind = setting
     router = behind()

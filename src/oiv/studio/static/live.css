@@ -19,7 +19,7 @@
 .settings { display: grid; gap: 12px; }
 .settings > h2 { margin: 6px 0 0; font-size: 16px; }
 .paces { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)) !important; }
-.program { display: grid; gap: 12px; justify-items: start; align-content: start; }
+.program { display: grid; gap: 12px; justify-items: start; align-content: start; align-self: start; }
 .program > h2 { margin: 0; }
 .program > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .connected { display: flex; align-items: center; gap: 8px; }

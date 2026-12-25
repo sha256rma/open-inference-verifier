@@ -13,12 +13,13 @@
   {% endif %}
   <div class="live">
     <div class="live-main">
+    {% if on %}{# while Guardrails are off the router picks the host, so no panel says which host is in use #}
     {% for p in panels %}
       <section class="box lock" aria-label="{{ p.model }}" data-key="{{ p.id }}">
         <div class="lock-top">{% if p.kind %}<span class="lock-state" data-outcome="{{ p.kind }}">{% else %}<span class="lock-state">{% endif %}{{ ui.icon("lock" if p.state == "Verified" else "lock-open", 20) }}<strong>{{ p.state }}</strong></span><h2>{{ p.model }}{% if p.host %} through {{ p.host }}{% endif %}</h2></div>
         {% if p.said %}<p role="status">{{ p.said }}</p>{% endif %}
         {% if p.quiet %}<p class="small soft">{{ p.quiet }}</p>{% endif %}
-        {% if p.sessions %}<ul class="lock-sessions">{% for s in p.sessions %}<li data-key="{{ s.id }}"><a href="/sessions/{{ s.id }}">{{ s.title }}</a>{% if s.live %} <span class="tag">Live now</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+        {% if p.sessions %}<ul class="lock-sessions">{% for s in p.sessions %}<li data-key="{{ s.id }}"><a href="/sessions/{{ s.id }}">{{ s.title }}</a>{% if s.live %} <span class="tag">Live now</span>{% endif %}</li>{% endfor %}{% if p.more %}<li class="small soft">and {{ p.more }} more</li>{% endif %}</ul>{% endif %}
         {% if p.hosts %}
         <details class="lock-hosts"><summary>Hosts, cheapest first {{ ui.info("Cheapest means the lowest price for a call that sends three tokens for each token it gets back.") }}</summary>
           <table class="hosts"><thead><tr><th>Host</th><th class="number">Dollars for a million tokens sent and received</th><th>State</th></tr></thead><tbody>
@@ -36,6 +37,7 @@
     {% else %}
       <div class="box empty"><h2>No model in play</h2><p>Send a message in OpenCode. Its model shows up here.</p></div>
     {% endfor %}
+    {% endif %}
       <form class="box settings" method="post" action="/live/settings">
         <h2 id="every">Verify again every</h2>
         <div class="choices across paces" role="radiogroup" aria-labelledby="every">{% for e in every %}{{ pick("every", e.count, e.count ~ " calls", e.on) }}{% endfor %}</div>
@@ -70,7 +72,7 @@
       <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th><th class="number">Tokens in</th><th class="number">Tokens out</th><th class="number">Router reported</th><th>Result</th></tr></thead>
       <tbody>
       {% for r in rows %}
-        <tr data-key="{{ r.id }}"><td>{{ r.at }}</td><td class="cell-main">{{ r.host }}</td><td>{{ r.model }}</td><td>{% if r.session %}<a href="/sessions/{{ r.session }}">{{ r.title }}</a>{% endif %}</td><td class="number">{{ r.in }}</td><td class="number">{{ r.out }}</td><td class="number">{{ r.paid }}</td><td>{% if r.report %}<a class="pill{% if r.kind %} {{ r.kind }}{% endif %}" href="/reports/{{ r.report }}" title="Open the report behind it">{{ r.state }}</a>{% else %}<span class="pill{% if r.kind %} {{ r.kind }}{% endif %}">{{ r.state }}</span>{% endif %}{% if r.why %} <span class="small soft">{{ r.why }}</span>{% endif %}</td></tr>
+        <tr data-key="{{ r.id }}"><td>{{ r.at }}</td><td class="cell-main">{{ r.host }}</td><td class="unbroken">{{ r.model }}</td><td>{% if r.session %}<a href="/sessions/{{ r.session }}">{{ r.title }}</a>{% endif %}</td><td class="number">{{ r.in }}</td><td class="number">{{ r.out }}</td><td class="number">{{ r.paid }}</td><td>{% if r.report %}<a class="pill{% if r.kind %} {{ r.kind }}{% endif %}" href="/reports/{{ r.report }}" title="Open the report behind it">{{ r.state }}</a>{% else %}<span class="pill{% if r.kind %} {{ r.kind }}{% endif %}">{{ r.state }}</span>{% endif %}{% if r.why %} <span class="small soft">{{ r.why }}</span>{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table></div>

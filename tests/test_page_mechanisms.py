@@ -356,8 +356,19 @@ def test_each_row_has_a_button_that_attacks_its_mechanism(studio):
     assert len(found) == 3
     for mechanism, row in found:
         assert re.search(rf'<a class="button[^"]*" href="/attack\?mechanism={mechanism}">ATTACK</a>', row), mechanism
-        menu = re.search(r'(?s)<details class="menu">.*?</details>', row)[0]
-        assert "Attack it" not in menu and "/attack" not in menu, mechanism
+        assert "Attack it" not in row and row.count("/attack") == 1, mechanism
+
+
+def test_the_three_dots_show_only_for_a_row_that_has_more_to_do(own):
+    kept = library(own)
+    mine = make_reference(seed=12)
+    mine.id, mine.label = "mine", "answers of a past session"
+    folder.save(mine, kept.home.place("references", "mine"))
+    made = kept.add("My model X", ["token-count", "text-audit"], "mine")
+    kept.set_mark("text-audit", "text-audit", 30)
+    menus = {key: re.search(r'(?s)<details class="menu">.*?</details>', row) for key, row in re.findall(r'(?s)<tr data-key="([^"]+)">(.*?)</tr>', page(own, "/mechanisms"))}
+    assert menus["token-count"] is None and menus["first-token"] is None, "a menu with nothing in it opens an empty box"
+    assert "Back to the usual line" in menus["text-audit"][0] and "Remove" in menus[made.id][0] and "Open its reference" in menus[made.id][0]
 
 
 def test_the_page_offers_no_other_source_until_the_public_call_for_sources(studio):

@@ -80,3 +80,9 @@ def test_the_typeface_is_bundled_and_the_one_for_numbers_that_identify_is_its_ow
                      ("Atkinson Hyperlegible Mono", "400"), ("Atkinson Hyperlegible Mono", "700")]
     weights = {weight for sheet in SHEETS for weight in re.findall(r"font-weight:\s*(\d+)", sheet.read_text(encoding="utf-8"))}
     assert weights <= {"400", "600", "700"}, "a weight that is not bundled is drawn by the browser, and badly"
+
+
+def test_the_card_beside_the_panels_of_guardrails_keeps_its_own_height():
+    """The panels can grow long. A card that stretched with them would be a tall empty box."""
+    sets = {selects.strip(): sets for selects, sets in rules((STATIC / "live.css").read_text(encoding="utf-8"))}
+    assert re.search(r"align-self:\s*start", sets[".program"])
