@@ -1,13 +1,13 @@
 # Probe-run files
 
 A probe-run file holds one session. Each line is a JSON object for one prompt and what came
-back for it, and the lines are in the order the answers arrived. The program reads these
-files where they are and never copies them.
+back for it. The lines follow the order in which the answers arrived. OIV reads these files
+where they are and never copies them.
 
 ## Where files live
 
-A source in the config names a folder of run files. A file sits either one folder down,
-where the folder's name becomes the session's tag, or directly in the folder with no tag.
+A source in the config names a folder of run files. A file can sit one folder down, and then
+the folder's name becomes the session's tag. A file directly in the folder has no tag.
 
 ```text
 <runs>/<tag>/<route>.jsonl
@@ -15,15 +15,15 @@ where the folder's name becomes the session's tag, or directly in the folder wit
 ```
 
 The file's name without `.jsonl` is the session's route, a name for the way its requests
-reached a host. When the source has a routes file, the name is a route key with `:`
-written as `_` and `/` written as `-`, so the key `fp8:example/fp8` belongs to the file
+reached a host. With a routes file, the name is a route key with each `:` written as `_`
+and each `/` written as `-`. So the key `fp8:example/fp8` belongs to the file
 `fp8_example-fp8.jsonl`.
 
 ## A source in the config
 
 | Setting | What it is | When left out |
 |---|---|---|
-| `name` | The source's name. A session's id is made from this name and the file's place in the folder, so it stays the same from run to run. | required |
+| `name` | The source's name. A session's id comes from this name and the file's place in the folder. So it stays the same from run to run. | required |
 | `adapter` | What keeps the sessions. `probe-runs` is a folder of run files, as described here. `opencode` is the database in which OpenCode saves its conversations on this machine, which is read and never changed. `proofs` is a folder of answers that came with a proof ([proofs.md](proofs.md)). | `probe-runs` |
 | `runs` | The folder of run files, or of answers with a proof. | required for `probe-runs` and `proofs` |
 | `verifier` | The program that verifies a proof, for `proofs` ([proofs.md](proofs.md)). | required for `proofs` |
@@ -38,13 +38,13 @@ written as `_` and `/` written as `-`, so the key `fp8:example/fp8` belongs to t
 | `settings` | Request settings per test, for a source whose settings differ from the question file. | the question file's settings |
 
 An `opencode` source needs its name and nothing else. The settings `questions`, `routes`,
-`proxy_db`, `model` and `settings` are about run files and change nothing there.
+`proxy_db`, `model` and `settings` concern run files and change nothing for it.
 
 ## A line
 
-A line with a `status` of 200 is an answer. A line with any other status is a failed
-prompt, which stays in the session and is never scored. A line that is not a JSON object
-is passed over.
+A line with a `status` of 200 is an answer. A line with any other status is a failed prompt.
+It stays in the session, and OIV never scores it. OIV passes over a line that is not a JSON
+object.
 
 | Field | Type | What it holds |
 |---|---|---|
@@ -68,27 +68,33 @@ is passed over.
 | `lp` | list | Token probabilities, when the host returned them. |
 | `err` | string | The error text of a failed prompt. |
 
-Of a failed line, `ts`, `t`, `q`, `status`, `s` and `err` are read. Every field of a line
-is shown on its interaction in the studio, including fields this table does not know.
+Of a failed line, OIV reads `ts`, `t`, `q`, `status`, `s` and `err`. The studio shows every
+field of a line on its interaction, also fields this table does not know.
 
-A field that holds another type of value than this table gives is not guessed at. That
-goes for a `status` that is not a whole number, a `ts` that is not a count of seconds
-since 1970 a calendar can show (a time in milliseconds is not), a `t` or `q` that is not
-text, and an answer whose `a`, `model`, `prov`, `pt`, `ct`, `rt`, `msat`, `cost` or `lp`
-holds the wrong type. The session is shown with every line and is not scored until the file is
-mended. The program names the first such line and what was found there, for example
-`pt holds text where a number is meant`, and says how many more lines there are. In
-`oiv replay` the session's result then reads "This file could not be read". A
-reference with such a line is refused, since every session is held against it.
+OIV never guesses at a field that holds another type of value than this table gives. Each of
+these counts as the wrong type.
 
-Inside `lp`, an entry in another shape and a log probability that is not a finite number
-are passed over, as a token the host did not list. Half of a two-part character in a
-question or an answer is replaced by the replacement character, since such text can be
-neither saved nor measured.
+- a `status` that is not a whole number
+- a `ts` that is not a count of seconds since 1970 a calendar can show (a time in
+  milliseconds is not)
+- a `t` or `q` that is not text
+- in an answer, an `a`, `model`, `prov`, `pt`, `ct`, `rt`, `msat`, `cost` or `lp` of another
+  type
 
-`lp` has one entry per answer token. An entry is the token the host chose, its log
-probability in nats, and the list of tokens with log probabilities the host returned for
-that place in the answer. The first entry's list is what the `first-token` mechanism reads.
+OIV shows the session with every line and does not score it until the file is mended. It names
+the first such line and what it found there, for example
+`pt holds text where a number is meant`. It also says how many more such lines there are. In
+`oiv replay` the session's result then reads "This file could not be read". OIV refuses a
+reference with such a line, since it holds every session against that reference.
+
+Inside `lp`, an entry of another shape is passed over, as a token the host did not list. So
+is a log probability that is not a finite number. Half of a two-part character in a
+question or an answer becomes the replacement character. OIV can neither save nor measure
+such text.
+
+`lp` has one entry per answer token. An entry holds the token the host chose and its log
+probability in nats. It also holds the tokens with log probabilities that the host returned
+for that place in the answer. The `first-token` mechanism reads the list of the first entry.
 
 ### `runs/day1/wl_node_example.jsonl`
 
@@ -101,20 +107,20 @@ that place in the answer. The first entry's list is what the `first-token` mecha
 ## What is worked out from a file
 
 - The session takes the name of the provider most of its answers reported. A `prov` of
-  `router:Name` reads "Name via Router", `generic:host` reads as that host, and a bare
-  name reads as itself, with the source's `via` router added. The `[display]` tables in
-  the config give routers, hosts and providers the names a person reads.
+  `router:Name` reads `Name via Router`, and `generic:host` reads as that host. A bare name
+  reads as itself, with the source's `via` router added. The `[display]` tables in the
+  config give routers, hosts and providers the names a person reads.
 - The session's model is the source's `model`, or the model most answers reported.
 - The session counts as a reasoning session when more than half of its answers report
-  reasoning tokens. A session is paired with a reference for the same model and the same
+  reasoning tokens. OIV pairs a session with a reference for the same model and the same
   reasoning mode.
 - Cost is the sum of `msat` where lines hold it, and of `cost` in dollars where they do not.
 
 ## The question file
 
 The question file is a JSON file with one entry per test. Each test holds its request
-settings and its questions, and a question holds its id and its text. A test can also list the statistics
-the text audit uses for it, which [reference.md](reference.md) names.
+settings and its questions, and a question holds its id and its text. A test can also list
+the statistics the text audit uses for it, which [reference.md](reference.md) names.
 
 ### `questions.json`
 
@@ -142,8 +148,8 @@ the text audit uses for it, which [reference.md](reference.md) names.
 
 ## The routes file
 
-The routes file is a JSON object with one entry per route key. The details under a key
-are free in form and are shown on the session's page.
+The routes file is a JSON object with one entry per route key. The details under a key can
+take any shape, and the session's page shows them.
 
 ### `routes.json`
 
@@ -168,8 +174,8 @@ are free in form and are shown on the session's page.
 
 ## The proxy database
 
-A source can name the SQLite database of a local proxy that sat between the client and
-the hosts. The database is opened read-only, and four of its tables are read.
+A source can name the SQLite database of a local proxy that sat between the client and the
+hosts. OIV opens the database read-only and reads four of its tables.
 
 | Table | Columns read |
 |---|---|
@@ -178,8 +184,9 @@ the hosts. The database is opened read-only, and four of its tables are read.
 | `request_events` | `event_id`, `request_id`, `attempt_id`, `sequence`, `timestamp`, `type`, `base_url`, `data` |
 | `usage_tracking` | `id`, `timestamp`, `model_id`, `base_url`, `request_id`, `cost`, `sats_cost`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `provider`, `upstream_response_id`, `base_msats`, `input_msats`, `output_msats`, `total_msats`, `total_usd`, `remaining_balance_msats`, `attestation` |
 
-No other table and no other column is ever read, and a column the database lacks is left
-out. A line's `id` is matched with `upstream_response_id` in `requests` and in `usage_tracking`.
-The request's attempts and events follow by `request_id`, attempts in the order of
-`ordinal` and events in the order of `sequence`. An interaction then shows the request,
-its attempts with any retries, its events and its usage next to the fields of its line.
+OIV never reads another table or another column, and it leaves out a column the database
+lacks. It matches a line's `id` with `upstream_response_id` in `requests` and in
+`usage_tracking`. The request's attempts and events follow by `request_id`, attempts in the
+order of `ordinal` and events in the order of `sequence`. An interaction then shows the
+request, its attempts with any retries, its events and its usage. They stand next to the
+fields of its line.

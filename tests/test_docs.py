@@ -1011,15 +1011,15 @@ def test_the_docs_list_the_result_of_a_file_that_could_not_be_read():
 
 def test_the_probe_run_spec_says_what_follows_when_a_field_holds_another_type():
     line = " ".join(part(doc("spec/probe-runs.md"), "A line").split())
-    for said in (UNREADABLE, "is shown with every line and is not scored until the file is mended", "the first such line",
-                 "a time in milliseconds is not", "A reference with such a line is refused",
+    for said in (UNREADABLE, "OIV shows the session with every line and does not score it until the file is mended", "the first such line",
+                 "a time in milliseconds is not", "OIV refuses a reference with such a line",
                  "passed over, as a token the host did not list"):
         assert said in line, said
     # the example of what a page says is what the code says about such a line
     assert f"`{probe_runs._problem({'status': 200, 'pt': '12'})}`" in line
     # every field the code holds to its type is named in that paragraph
     held = set(re.findall(r'"([a-z]+)"', inspect.getsource(probe_runs._problem))) - {"status", "ts"}
-    paragraph = line[line.index("A field that holds another type"):]
+    paragraph = line[line.index("OIV never guesses at a field that holds another type"):]
     assert held and all(f"`{name}`" in paragraph for name in held | {"status", "ts"}), held
 
 
