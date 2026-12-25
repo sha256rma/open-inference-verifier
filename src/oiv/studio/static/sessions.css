@@ -18,6 +18,8 @@
 /* the cards */
 .finds { display: grid; gap: 6px; margin-bottom: 14px; }
 .finds input, .finds select { min-height: 34px; padding-block: 4px; font-size: 14px; }
+.shows { display: flex; flex-wrap: wrap; gap: 6px; }  /* the two choices stand side by side where the list has the room */
+.shows select { flex: 1 1 110px; min-width: 0; }
 .cards section + section { margin-top: 18px; }
 .cards h3 { margin: 0 0 6px 2px; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
 .cards ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }  /* a long name is cut and never widens the list */

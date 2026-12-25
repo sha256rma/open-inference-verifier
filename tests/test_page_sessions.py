@@ -172,6 +172,26 @@ def test_a_platform_that_is_unknown_or_has_no_session_hides_no_session(studio, v
     assert len(cards(text)) == len(studio.app.state.studio.workspace.sessions) and options(text, "from")[1] == []
 
 
+def test_the_list_offers_three_orders_and_the_last_change_is_the_usual_one(studio):
+    assert options(page(studio, "/"), "sort") == ([("updated", "Last updated"), ("created", "Created"), ("name", "Name")], ["updated"])
+    assert options(page(studio, "/?sort=name"), "sort")[1] == ["name"] and options(page(studio, "/?sort=created&from=routstr"), "sort")[1] == ["created"]
+
+
+def test_the_link_of_a_card_carries_no_choice(studio):
+    for path in ("/", "/?from=routstr&sort=name", f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}?sort=created"):
+        links = re.findall(r'<a class="card" href="([^"]*)"', page(studio, path))
+        assert links and all(re.fullmatch(r"/sessions/[0-9a-f]+", link) for link in links), path
+
+
+def test_the_two_choices_are_sent_to_the_page_that_is_open(studio):
+    """An open session stays open, with the verification it shows."""
+    some = session_id(studio, "audit1", "fp8_other2")
+    for path, address, run in (("/", "/", None), (f"/sessions/{some}", f"/sessions/{some}", None), (f"/sessions/{some}?run=j1&sort=name", f"/sessions/{some}", "j1")):
+        form = re.search(r'(?s)<form class="shows" method="get" action="([^"]*)">(.*?)</form>', page(studio, path))
+        assert form[1] == address and re.findall(r'<input type="hidden" name="run" value="([^"]*)">', form[2]) == ([run] if run else []), path
+        assert re.findall(r'<select name="(\w+)"[^>]* data-sends>', form[2]) == ["from", "sort"] and "<noscript><button" in form[2], path
+
+
 def test_the_search_finds_a_card_by_the_name_of_its_platform(studio):
     found = dict(re.findall(r'<li data-key="([0-9a-f]+)" data-words="([^"]*)"', page(studio, "/")))
     assert "routstr" in found[session_id(studio, "audit1", "fp8_other2")].split()

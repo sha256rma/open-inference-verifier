@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import re
+from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -12,7 +13,9 @@ from oiv.studio.app import create_app
 
 def start(root: Path, **options) -> TestClient:
     """A studio over the config in a folder. It reads and works before it answers, so nothing has to be waited for."""
-    return TestClient(create_app(root / "config.toml", allowed_hosts=["testserver"], **{"background": False, **options}))
+    client = TestClient(create_app(root / "config.toml", allowed_hosts=["testserver"], **{"background": False, **options}))
+    client.cookies.jar.set_policy(DefaultCookiePolicy(allowed_domains=[]))  # it keeps no cookie, so a page changes no page a test asks for later
+    return client
 
 
 def page(client, path: str, status: int = 200) -> str:

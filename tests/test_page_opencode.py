@@ -4,6 +4,7 @@ import json
 import os
 import random
 import re
+import time
 from collections import Counter
 from types import SimpleNamespace
 
@@ -17,7 +18,7 @@ from oiv.sessions import opencode
 from studio_kit import page, part, session_id, start, words
 from test_asking import NAMED, wide_folder
 from test_hosts import entry
-from test_opencode import ANSWER, PROMPT, Database, text, thought, tool
+from test_opencode import ANSWER, PROMPT, START, Database, text, thought, tool
 
 MODEL = "vendor/model-x"
 OWN = "my-model-x"  # a reference built here, over the wider made-up world
@@ -162,6 +163,88 @@ def test_the_search_finds_its_card_by_the_platform_the_project_and_how_it_begins
     database.db.commit()
     found = html.unescape(re.search(rf'<li data-key="{chosen}" data-words="([^"]*)"', page(client, "/"))[1])
     assert all(word in found for word in ("fruit for a pie", "kitchen", "opencode", "model-x", "which fruit goes in a pie?"))
+
+
+# the order of the list ----------------------------------------------------------------------
+DAY = 24 * 60 * 60
+
+
+@pytest.fixture
+def three(world):
+    """Three more sessions. Each was made on a day of its own and last changed on another."""
+    client, _, database = world
+    for id, title, made, changed in (("ses_a", "Banana bread", 1, 7), ("ses_b", "apple tart", 2, 5), ("ses_c", "cherry cake", 3, 6)):
+        database.session(id, title, at=made * DAY)
+        database.step(id, made * DAY + 60)
+        database.touch(id, changed * DAY)
+    return client
+
+
+def day(days):
+    at = time.localtime(START + days * DAY)
+    return f"{at.tm_mday} {time.strftime('%B %Y', at)}"
+
+
+def days_of(text):
+    """The list of a page as it stands: each heading, or None where there is none, with the names of the cards under it."""
+    found = []
+    for group in re.findall(r"(?s)<section data-group.*?</section>", part(text, "Sessions")):
+        heading = re.search(r"<h3>([^<]*)</h3>", group)
+        found.append((heading[1] if heading else None, re.findall(r'<span class="card-name">([^<]*)</span>', group)))
+    return found
+
+
+def test_the_session_that_changed_last_comes_first_under_the_day_of_that_change(three):
+    expected = [(day(7), ["Banana bread"]), (day(6), ["cherry cake"]), (day(5), ["apple tart"]), (day(0), ["Fruit for a pie"])]
+    assert days_of(page(three, "/?from=opencode")) == days_of(page(three, "/?from=opencode&sort=updated")) == expected
+
+
+def test_sorted_by_when_they_were_made_the_sessions_stand_under_that_day(three):
+    text = page(three, "/?from=opencode&sort=created")
+    assert days_of(text) == [(day(3), ["cherry cake"]), (day(2), ["apple tart"]), (day(1), ["Banana bread"]), (day(0), ["Fruit for a pie"])]
+    made = time.strftime("%H:%M", time.localtime(START + 3 * DAY))
+    assert dict(spans(re.search(r'(?s)<a class="card"[^>]*>(.*?)</a>', part(text, "Sessions"))[1]))["line"] == f"model-x, {made}"
+
+
+def test_sorted_by_name_the_sessions_make_one_list_from_a_to_z_whatever_the_case(three):
+    text = page(three, "/?from=opencode&sort=name")
+    assert days_of(text) == [(None, ["apple tart", "Banana bread", "cherry cake", "Fruit for a pie"])]
+    changed = time.localtime(START + 5 * DAY)
+    line = dict(spans(re.search(r'(?s)<a class="card"[^>]*>(.*?)</a>', part(text, "Sessions"))[1]))["line"]
+    assert line == f"model-x, {changed.tm_mday} {time.strftime('%b, %H:%M', changed)}", "without a heading the card gives the day too"
+
+
+def test_an_order_nobody_knows_is_the_usual_one(three):
+    assert days_of(page(three, "/?from=opencode&sort=size")) == days_of(page(three, "/?from=opencode"))
+
+
+def cookie_of(answer):
+    return answer.headers.get("set-cookie", "").split("; ")
+
+
+def test_a_choice_in_the_address_is_kept_in_a_cookie(three):
+    kept = cookie_of(three.get("/?from=opencode&sort=name"))
+    assert kept[0] == "oiv-list=opencode.name" and {"Max-Age=31536000", "Path=/", "SameSite=strict"} <= set(kept)
+    assert cookie_of(three.get("/?sort=created"))[0] == "oiv-list=.created" and cookie_of(three.get("/?from=opencode"))[0] == "oiv-list=opencode.updated"
+    assert cookie_of(three.get("/")) == [""], "a page that was asked for nothing sets none"
+    assert cookie_of(three.get("/?from=%3Cb%3E&sort=%22%3E"))[0] == "oiv-list=.updated", "what nobody knows is never repeated"
+
+
+def test_the_cookie_is_read_when_the_address_is_silent_and_the_address_comes_first(three):
+    asked = lambda path: three.get(path, headers={"cookie": "oiv-list=opencode.name"})
+    by_name = [(None, ["apple tart", "Banana bread", "cherry cake", "Fruit for a pie"])]
+    assert days_of(asked("/").text) == by_name and cookie_of(asked("/")) == [""]
+    assert days_of(asked(f"/sessions/{session_id(three, 'audit1', 'fp8_other2')}").text) == by_name, "an open session changes nothing of it"
+    assert cookie_of(asked("/?sort=created"))[0] == "oiv-list=opencode.created"
+    every = asked("/?from=")
+    assert cookie_of(every)[0] == "oiv-list=.name" and len(days_of(every.text)[0][1]) == len(three.app.state.studio.workspace.sessions)
+
+
+@pytest.mark.parametrize("cookie", ["oiv-list=", "oiv-list=.", "oiv-list=<b>.\"><i>", "oiv-list=" + "." * 3000, "oiv-list=name", "oiv-list=name.opencode"])
+def test_nonsense_in_the_cookie_of_the_list_changes_nothing_and_is_never_repeated(three, cookie):
+    answer = three.get("/", headers={"cookie": cookie})
+    usual = three.get("/")
+    assert answer.status_code == 200 and days_of(answer.text) == days_of(usual.text) and "<b>" not in answer.text and "<i>" not in answer.text
 
 
 # which host answered ----------------------------------------------------------------------

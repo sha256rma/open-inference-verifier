@@ -38,6 +38,8 @@ LINE, WHOLE = 150, 70  # letters of a question on its line, and how many are sur
 KEPT = 6  # sessions whose lines stay in memory
 TOLD = 4000  # letters of what a tool was given or gave back that are shown
 RECENT = 30 * 60  # seconds after its last change in which a card says that its session was active
+SORTS = (("updated", "Last updated"), ("created", "Created"), ("name", "Name"))  # the orders of the list, with the usual one first
+CHOICE = "oiv-list"  # the cookie that keeps the platform and the order somebody chose, as two words with a dot between them
 # What a test's questions are called, by the way its answers are compared.
 KINDS = (("one-word", "One-word questions"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
 STOPPED = {
@@ -376,8 +378,11 @@ def add(app: FastAPI, studio: Studio) -> None:
     def draw(request: Request, now: Now, session: Session | None = None, run: str = "", status: int = 200) -> HTMLResponse:
         homes = platforms_of(now.workspace)
         listed = [one for one in PLATFORMS if one in homes.values()]  # the platforms that have a session, in the program's order
-        platform = next((one.id for one in listed if one.id == request.query_params.get("from")), "")
-        context = {"days": cards(now.workspace, homes, platform, now=time.time()), "platforms": listed, "platform": platform,
+        # The address says what to show. Where it is silent, the cookie of an earlier choice does.
+        query, kept = request.query_params, request.cookies.get(CHOICE, "").partition(".")
+        platform = next((one.id for one in listed if one.id == query.get("from", kept[0])), "")
+        sort = next((id for id, _ in SORTS if id == query.get("sort", kept[2])), SORTS[0][0])
+        context = {"days": cards(now.workspace, homes, platform, sort, time.time()), "platforms": listed, "platform": platform, "sorts": SORTS, "sort": sort, "run": run,
                    "total": len(now.workspace.sessions), "config": words.shown(str(now.workspace.config_path)), "session": None, "panel": None, "opened": "",
                    "from_opencode": any(source.adapter == opencode.KIND for source in now.workspace.config.sources), "asked": None, "trouble": ""}
         title = "Sessions"
@@ -405,7 +410,10 @@ def add(app: FastAPI, studio: Studio) -> None:
                     context["session"]["proven"] = proof_view(proofs.load(session))
                 except (OSError, ValueError) as error:  # a file went away since the list was read
                     context["session"]["error"] = words.shown(str(error))
-        return studio.page(request, "sessions.html", place="sessions", title=title, status=status, **context)
+        answer = studio.page(request, "sessions.html", place="sessions", title=title, status=status, **context)
+        if "from" in query or "sort" in query:  # only what the program knows goes into the cookie, never the words of an address
+            answer.set_cookie(CHOICE, f"{platform}.{sort}", max_age=365 * 24 * 60 * 60, path="/", samesite="strict", httponly=True)
+        return answer
 
     @app.get("/")
     def every(request: Request):

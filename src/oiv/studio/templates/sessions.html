@@ -55,9 +55,14 @@
       {% if total %}
       <div class="finds">
         <input type="search" placeholder="Search" aria-label="Search the sessions" data-finds="cards">
-        {% if platforms %}
-        <form method="get" action="/"><select name="from" aria-label="Show the sessions of" data-sends><option value="">All platforms</option>{% for one in platforms %}<option value="{{ one.id }}"{% if one.id == platform %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></form>
-        {% endif %}
+        <form class="shows" method="get" action="{{ frame.address }}">
+          {% if run %}<input type="hidden" name="run" value="{{ run }}">{% endif %}
+          {% if platforms %}
+          <select name="from" aria-label="Show the sessions of" data-sends><option value="">All platforms</option>{% for one in platforms %}<option value="{{ one.id }}"{% if one.id == platform %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select>
+          {% endif %}
+          <select name="sort" aria-label="Sort the sessions by" data-sends>{% for id, name in sorts %}<option value="{{ id }}"{% if id == sort %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+          <noscript><button class="button" type="submit">Show</button></noscript>
+        </form>
       </div>
       {% endif %}
       <div class="cards">
@@ -66,7 +71,7 @@
           {% if group.day %}<h3>{{ group.day }}</h3>{% endif %}
           <ul>
           {% for card in group.cards %}
-            <li data-key="{{ card.id }}" data-words="{{ card.words }}"><a class="card" href="/sessions/{{ card.id }}{% if platform %}?from={{ platform }}{% endif %}"{% if card.id == opened %} aria-current="page"{% endif %}>
+            <li data-key="{{ card.id }}" data-words="{{ card.words }}"><a class="card" href="/sessions/{{ card.id }}"{% if card.id == opened %} aria-current="page"{% endif %}>
               <span class="card-name">{{ card.name }}</span>
               {% if card.project %}<span class="card-project">{{ card.project }}</span>{% endif %}
               {% if card.preview %}<span class="card-preview">{{ card.preview }}</span>{% endif %}
