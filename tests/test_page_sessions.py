@@ -192,6 +192,44 @@ def test_the_two_choices_are_sent_to_the_page_that_is_open(studio):
         assert re.findall(r'<select name="(\w+)"[^>]* data-sends>', form[2]) == ["from", "sort"] and "<noscript><button" in form[2], path
 
 
+# the width of the list ----------------------------------------------------------------------
+STATIC = os.path.join(os.path.dirname(__file__), "..", "src", "oiv", "studio", "static")
+
+
+def static(name):
+    with open(os.path.join(STATIC, name), encoding="utf-8") as file:
+        return file.read()
+
+
+def test_the_list_ends_in_a_handle_that_a_pointer_and_the_keys_can_move(studio):
+    """The script fills in how wide the list is and how wide it can get. Until then the handle is not shown."""
+    for path in ("/", f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}"):
+        (handle,) = re.findall(r'<div class="list-edge"([^>]*)></div>', part(page(studio, path), "Sessions"))
+        assert dict(re.findall(r' ([a-z-]+)="([^"]*)"', handle)) == {"role": "separator", "aria-orientation": "vertical", "aria-label": "Width of the list",
+                                                                   "aria-valuemin": "200", "tabindex": "0"}, path
+        assert handle.endswith(" data-widens"), path
+    script = static("studio.js")
+    assert all(f'setAttribute("{name}"' in script for name in ("aria-valuenow", "aria-valuemax"))
+    assert ".list-edge:not([aria-valuenow])" in static("sessions.css")
+
+
+def test_the_width_of_the_list_comes_from_a_variable_that_the_script_sets(studio):
+    wide, narrow = static("sessions.css").split("@media", 1)
+    columns = dict(re.findall(r"(?m)^([^{}\n]+) \{ (?:display: grid; )?grid-template-columns: ([^;]+);", wide))
+    assert columns[".panes"] == "var(--list-width) minmax(0, 1fr) 384px" and columns[".panes:not(:has(.check))"] == "var(--list-width) minmax(0, 1fr)"
+    assert columns[".check-folded"] == "var(--list-width) minmax(0, 1fr) 44px" and columns[".list-folded"].startswith("44px "), "a folded list keeps its own width"
+    assert ":root { --list-width: minmax(200px, 15%); }" in wide, "the usual width, until somebody drags"
+    assert "--list-width" not in narrow and ".list-edge { display: none; }" in narrow, "a narrow window keeps the fixed width"
+    script = static("studio.js")
+    assert 'style.setProperty("--list-width"' in script and 'style.removeProperty("--list-width")' in script and "localStorage" in script
+    assert "style=" not in page(studio, "/") and "--list-width" not in page(studio, "/"), "the page itself sets no style"
+
+
+def test_the_handle_keeps_what_the_script_wrote_on_it_when_a_page_changes():
+    kept = re.search(r"(?s)function kept\(node, name\) \{(.*?)\n  \}", static("studio.js"))[1]
+    assert '"aria-valuenow"' in kept and '"aria-valuemax"' in kept
+
+
 def test_the_search_finds_a_card_by_the_name_of_its_platform(studio):
     found = dict(re.findall(r'<li data-key="([0-9a-f]+)" data-words="([^"]*)"', page(studio, "/")))
     assert "routstr" in found[session_id(studio, "audit1", "fp8_other2")].split()

@@ -1,6 +1,7 @@
 /* Sessions. Three panes side by side: the sessions, the open one, and its verification. */
-.panes { display: grid; grid-template-columns: minmax(200px, 15%) minmax(0, 1fr) 384px; height: 100%; }
-.panes:not(:has(.check)) { grid-template-columns: minmax(200px, 15%) minmax(0, 1fr); }
+:root { --list-width: minmax(200px, 15%); }  /* the script puts a width in pixels here once somebody drags the list */
+.panes { display: grid; grid-template-columns: var(--list-width) minmax(0, 1fr) 384px; height: 100%; }
+.panes:not(:has(.check)) { grid-template-columns: var(--list-width) minmax(0, 1fr); }
 .pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); overflow: hidden; }
 .pane:last-child { border-right: 0; }
 .pane.open, .pane.check { background: var(--surface); }
@@ -9,11 +10,18 @@
 .pane-body { min-height: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
 .list-folded { grid-template-columns: 44px minmax(0, 1fr) 384px; }
 .list-folded:not(:has(.check)) { grid-template-columns: 44px minmax(0, 1fr); }
-.check-folded { grid-template-columns: minmax(200px, 15%) minmax(0, 1fr) 44px; }
+.check-folded { grid-template-columns: var(--list-width) minmax(0, 1fr) 44px; }
 .list-folded.check-folded { grid-template-columns: 44px minmax(0, 1fr) 44px; }
 .list-folded .list .pane-body, .check-folded .check .pane-body, .list-folded .list h2, .check-folded .check h2 { display: none; }
 .list-folded .list .pane-head, .check-folded .check .pane-head { justify-content: center; padding: 0; }
 .list-folded .list .icon, .check-folded .check .pane-head .icon { transform: rotate(180deg); }
+
+/* the handle that drags the list wider or narrower */
+.pane.list { position: relative; }
+.list-edge { position: absolute; top: 0; right: 0; bottom: 0; width: 5px; cursor: col-resize; touch-action: none; }
+.list-edge:hover, .list-edge:focus-visible, .widening .list-edge { background: var(--line-strong); }
+.list-edge:not([aria-valuenow]), .list-folded .list-edge { display: none; }  /* it needs the script, and a folded list has no width to give */
+.widening { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 
 /* the cards */
 .finds { display: grid; gap: 6px; margin-bottom: 14px; }
@@ -145,6 +153,7 @@ form.inline .link { font-size: 14px; }
   .pane.check { grid-column: 1 / -1; grid-row: 1; border-right: 0; border-bottom: 1px solid var(--line); }
   .pane.list { position: sticky; top: 0; align-self: start; height: calc(100dvh - 52px); }  /* the page scrolls here, and the list goes along */
   .pane-head [data-fold] { display: none; }
+  .list-edge { display: none; }
 }
 @media (max-width: 720px) {
   .panes, .panes:not(:has(.check)) { grid-template-columns: minmax(0, 1fr); }

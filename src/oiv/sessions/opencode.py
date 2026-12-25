@@ -292,8 +292,8 @@ def _exchanges(db: sqlite3.Connection, family: list[sqlite3.Row], parts: bool) -
 
 
 def _project(row: sqlite3.Row) -> str | None:
-    """The name of a session's project: the one somebody gave it, else the last part of its folder. None for a scratch
-    folder, and for the root and the person's own folder, whose last part would name an account."""
+    """The name of a session's project. Somebody gave it one, or the last part of its folder stands for it. A scratch
+    folder has none. Neither has the root or the person's own folder, whose last part would name an account."""
     if _text(row["project_id"]).startswith("scratch-"):
         return None
     folder = PureWindowsPath(_text(row["worktree"]))  # this kind reads both ways of writing a path, and a root has no name in either

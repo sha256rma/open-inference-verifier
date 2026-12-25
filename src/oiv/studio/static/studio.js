@@ -29,6 +29,7 @@
       old.checked = fresh.hasAttribute("checked");
       if (old.type !== "checkbox" && old.type !== "radio") { old.value = fresh.getAttribute("value") || ""; }
     }
+    if (old.nodeName === "OPTION") { old.selected = fresh.hasAttribute("selected"); }
     if (old.dataset.loaded) { return; }  // it was filled in after the page came, and the new page does not know of it
     var mine = Array.from(old.childNodes), theirs = Array.from(fresh.childNodes), keyed = {};
     each(mine, function (node) { if (node.dataset && node.dataset.key) { keyed[node.dataset.key] = node; } });
@@ -43,7 +44,9 @@
   }
 
   // What a reader did to a piece of the page and the server does not know of.
-  function kept(node, name) { return (node.nodeName === "DETAILS" && name === "open") || name === "data-loaded" || name === "aria-busy"; }
+  function kept(node, name) {
+    return (node.nodeName === "DETAILS" && name === "open") || name === "data-loaded" || name === "aria-busy" || name === "aria-valuenow" || name === "aria-valuemax";
+  }
 
   function version(page) { return page.querySelector('script[src^="/static/studio.js"]').getAttribute("src"); }
 
@@ -156,6 +159,7 @@
     each(document.querySelectorAll('[data-fold="' + name + '"]'), function (one) { one.setAttribute("aria-expanded", String(!is)); });
     var now = (/(?:^|; )oiv-folded=([^;]*)/.exec(document.cookie) || [0, ""])[1].split(".").filter(function (one) { return one && one !== name; });
     cookie("oiv-folded", (is ? now.concat(name) : now).join("."));
+    widen();  // the room for the list is another now
   }
 
   function light() {
@@ -165,6 +169,49 @@
     go(window.location.href, "again");
     document.documentElement.dataset.theme = next;
   }
+
+  // The list of sessions is as wide as somebody dragged it. This browser keeps the width, and a variable on the page holds it.
+  var root = document.documentElement, chosen = 0;  // the width in pixels, or 0 for the usual one
+  try { chosen = Number(window.localStorage.getItem("oiv-list-width")) || 0; } catch (error) { /* this browser keeps nothing */ }
+
+  // Gives the list a width, or the usual one for null. Called with nothing, it fits the chosen width to the window as it is now.
+  function widen(to) {
+    var edge = document.querySelector("[data-widens]");
+    if (!edge) { return; }
+    var panes = edge.closest("[data-panes]"), third = panes.querySelector(".check");
+    // At most half of the window, and the open session keeps 360 pixels.
+    var most = Math.round(Math.max(200, Math.min(window.innerWidth / 2, panes.clientWidth - (third ? third.offsetWidth : 0) - 360)));
+    if (to !== undefined) {
+      chosen = to === null ? 0 : Math.round(Math.max(200, Math.min(most, to)));
+      try { window.localStorage.setItem("oiv-list-width", chosen); } catch (error) { /* the width then lasts as long as this page */ }
+    }
+    if (chosen) { root.style.setProperty("--list-width", Math.max(200, Math.min(most, chosen)) + "px"); } else { root.style.removeProperty("--list-width"); }
+    edge.setAttribute("aria-valuemax", most);
+    edge.setAttribute("aria-valuenow", edge.parentNode.offsetWidth);
+  }
+
+  function handle(event) { return event.target.matches && event.target.matches("[data-widens]") ? event.target : null; }
+
+  document.addEventListener("pointerdown", function (event) {
+    var edge = handle(event);
+    if (!edge || event.button) { return; }
+    event.preventDefault();  // so that no text is selected on the way
+    edge.setPointerCapture(event.pointerId);
+    root.classList.add("widening");
+  });
+  document.addEventListener("pointermove", function (event) {
+    var edge = handle(event);
+    if (edge && edge.hasPointerCapture(event.pointerId)) { widen(event.clientX - edge.parentNode.getBoundingClientRect().left); }
+  });
+  document.addEventListener("lostpointercapture", function () { root.classList.remove("widening"); });
+  document.addEventListener("dblclick", function (event) { if (handle(event)) { widen(null); } });
+  document.addEventListener("keydown", function (event) {
+    var edge = handle(event), step = { ArrowLeft: -16, ArrowRight: 16, Home: -1e5, End: 1e5 }[event.key];  // the two last ones reach the ends
+    if (!edge || !step) { return; }
+    event.preventDefault();
+    widen(edge.parentNode.offsetWidth + step);
+  });
+  window.addEventListener("resize", function () { widen(); });
 
   // The scale says where its pointer stood after the answer under the cursor.
   function read(event) {
@@ -229,6 +276,7 @@
   function settle() {
     each(document.querySelectorAll("[data-finds]"), function (field) { if (field.value) { find(field); } });
     each(document.querySelectorAll("details[data-src][open]"), fill);
+    widen();
     document.dispatchEvent(new CustomEvent("oiv:shown"));
   }
 
