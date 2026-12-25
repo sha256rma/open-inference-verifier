@@ -879,14 +879,14 @@ def test_the_readme_speaks_of_no_part_of_the_studio_that_is_gone():
 
 
 def test_the_readme_words_results_as_the_studio_does():
-    shown = part(doc("README.md"), "What a result means")
+    shown = part(doc("README.md"), "How a verification works")
     for outcome in ("match", "differs", "unclear"):
         assert f"| {studio_words.OUTCOMES[outcome].replace(chr(0x2019), chr(39))} |" in shown, outcome
 
 
 def test_the_readme_states_the_outcome_rule_as_the_scale_has_it():
     readme = doc("README.md")
-    section = flat(part(readme, "What a result means"))
+    section = flat(part(readme, "How a verification works"))
     assert 10 ** (evidence.LINE / 10) == 100 and "odds of 100 to 1" in section
     assert f"a chance of at most {10 ** (-evidence.LINE / 10):.0%}" in section and "in at most 1 reading in 100 at the usual line" in section
     assert f"an unusual answer {evidence.SHARE * 10:g} times in 10" in section
@@ -946,7 +946,7 @@ def test_the_figures_are_the_ones_their_script_draws_and_each_doc_says_what_its_
         for page in pages:
             up = "" if page == "README.md" else "../"
             assert doc(page).count(f'src="{up}docs/figures/{name}" width="100%" alt="{label}"') == 1, (name, page)
-    assert "docs/figures/scale.svg" in part(doc("README.md"), "What a result means")
+    assert "docs/figures/scale.svg" in part(doc("README.md"), "How a verification works")
     assert "docs/figures/scale.svg" in doc("spec/evidence.md").split("\n\n")[2], "it comes after the first paragraph"
 
 
