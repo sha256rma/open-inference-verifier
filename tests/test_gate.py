@@ -827,6 +827,19 @@ def test_a_refresh_tries_two_cheaper_hosts_at_most_and_then_the_host_in_use(sett
     assert len(router.asked("alpha/us")) > asked["alpha/us"] and len(router.asked("beta")) > asked["beta"] and len(router.asked("gamma")) == asked["gamma"]
 
 
+def test_a_refresh_goes_on_when_its_list_lacks_the_host_in_use(setting, monkeypatch):
+    """A refresh reads the list twice, and another reader can keep a newer one in between. The walk then verifies the hosts it was given."""
+    guard, behind = setting
+    router = behind()
+    guard.choose(every=1)
+    through(guard, key="")  # Alpha passes, and no key is there at the end, so the next call starts the refresh
+    assert guard.of(MODEL).tag == "alpha/us"
+    beta = [one for one in hosts.kept(guard.home, MODEL).listings if one.tag == "beta"]
+    monkeypatch.setattr(guard, "_listed", lambda model: (beta, ""))  # the walk gets a list without Alpha, and the kept list still names Alpha
+    through(guard, key="")
+    assert guard.of(MODEL).tag == "beta" and pins(router) == ["alpha/us", "beta"]
+
+
 def test_a_pinned_call_leaves_without_the_fields_that_could_send_it_elsewhere(setting):
     guard, behind = setting
     router = behind()

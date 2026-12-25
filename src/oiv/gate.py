@@ -449,8 +449,9 @@ class Gate:
                 return
             steps, tried, held, fault = ladder(listed, tools), 0, "", None
             current = self._in_use(model, state, tools, counted=False)
-            if current is not None and not by_hand:  # a refresh keeps a try for the host in use
-                place = next(i for i, one in enumerate(steps) if one.tag == current.tag)
+            # The list of this walk can lack the host in use, since another reader may keep a newer list between the two reads.
+            place = next((i for i, one in enumerate(steps) if current is not None and one.tag == current.tag), None)
+            if place is not None and not by_hand:  # a refresh keeps a try for the host in use
                 cheaper = [one for one in steps[:place] if self._open(state.hosts.get(one.tag))][:TRIES - 1]
                 steps = [*cheaper, *steps[place:]]
             if by_hand and not any(self._open(state.hosts.get(one.tag), True) for one in steps):
