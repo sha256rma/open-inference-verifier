@@ -4,9 +4,9 @@ A verification reads a set of answers against one reference and gives one of thr
 It needs the answers and the reference and nothing else, so other sessions change nothing.
 The studio works this way for past sessions, for a host it asks now and for live calls.
 
-`oiv replay` and `oiv validate` still measure the way the program did before this scale. They
-use z-scores and marks. `oiv replay` also weighs what it finds in decibans with the modules
-under `src/oiv/score`. [reading.md](reading.md) describes that older reading. The rest of
+`oiv replay` and `oiv validate` still measure the way the program did before this scale, with
+z-scores and marks. `oiv replay` also weighs what it finds in decibans with the modules under
+`src/oiv/score`. [reading.md](reading.md) describes that older reading. The rest of
 this page covers the scale of [evidence.md](evidence.md), which the studio reads with.
 
 ## The three results
@@ -18,9 +18,9 @@ this page covers the scale of [evidence.md](evidence.md), which the studio reads
 | Can't tell | anything else, such as answers that ran out between the lines, nothing to compare, or notes alone |
 
 The scale is the mechanism named Text audit, `text-audit` in a report. It reads the answers
-one at a time and moves a pointer, measured in points. It stops at the first of two lines
-([evidence.md](evidence.md)). Only the scale says that answers match or differ. For an answer
-that came with a proof, OIV reads that proof and nothing else. The proof counts like a
+one at a time and moves a pointer measured in points. It stops at the first of two lines
+([evidence.md](evidence.md)). Only the scale says that answers match or differ. OIV holds an
+answer that came with a proof against that proof and nothing else. The proof counts like a
 reading of the scale ([proofs.md](proofs.md)).
 
 A report words its result in one or two sentences. They say what OIV saw and accuse nobody.
@@ -53,16 +53,15 @@ token probabilities the host did not report.
 | `token-count` | the number of questions where the host counted another number of tokens than the reference | 0, so one question is enough |
 | `first-token` | the mean distance in nats between the probabilities for the first token | 3 times the largest distance an honest sample shows |
 
-You can set a line between 10 and 40 points. A farther line takes more answers. An honest host
-reaches the lower line less often with it ([evidence.md](evidence.md)). OIV ignores a number
-that fits no line of this scale, such as a mark of the measure before it. It uses the usual
-line. A note finds Same while its value stays at or under its mark. Over the mark it finds Not
-the same.
+You can set a line between 10 and 40 points. A farther line takes more answers, and an honest
+host reaches the lower one less often ([evidence.md](evidence.md)). A number that fits no line of
+this scale, such as a mark of the measure before it, gives way to the usual line.
+A note finds Same while its value stays at or under its mark, and Not the same over it.
 
 OIV keeps a line or a mark that you moved on the Attack page for that mechanism. It uses the
 new value from then on, for past sessions and live calls. Mechanisms that share a reference
-share one reading. The reading goes up to the farthest of their lines. Each mechanism then
-finds what its own line would have stopped at.
+share one reading, which goes up to the farthest of their lines. Each mechanism then finds
+what its own line would have stopped at.
 
 ## The notes
 
@@ -81,15 +80,15 @@ the reference holds fewer than thirty.
 - The line is the value that 1% of 4,000 pretend sessions pass. OIV draws a pretend session
   from the reference's honest runs, with the same questions.
 - It takes 10 questions or more, each with 6 honest answers or more.
-- OIV reads a reference with fewer honest runs than that with the usual yardstick, which
-  needs two answers to a question.
+- Where the honest runs of a reference hold less, OIV uses the usual yardstick, which needs
+  two answers to a question.
 
 ## What a host is asked
 
-A session with no answer to a question of the reference says nothing about its host. So OIV
-asks the host. It sends the questions to that one host through the router. Each goes on a
-connection of its own, without a system prompt. The reasoning setting follows how the reference
-was made. It stays off where the trusted source has such a reference.
+A session with no answer to a question of the reference says nothing about its host, so OIV
+asks the host. It sends the questions to that one host through the router, each on its
+own connection and without a system prompt. Reasoning stays as it was when the
+reference was made, which is off where the trusted source has such a reference.
 
 | For | Asked at most |
 |---|---|
@@ -98,13 +97,13 @@ was made. It stays off where the trusted source has such a reference.
 | the token count alone | 10 questions, once each |
 
 OIV stops asking as soon as the pointer reaches a line, so it asks no more than the evidence
-needs. It pays for and keeps the calls already on their way. OIV asks a question once for every
-4 answers the reference holds to it. The scale cannot read it more often.
+needs. Calls already on their way still cost money, and OIV keeps them. OIV asks a question at
+most once for every 4 answers the reference holds to it, since the scale cannot read more.
 
 The button says how many requests that makes at most and what they cost at most. OIV stops
 asking before it goes over that. It asks a guarded host in a new random order each time. Where
-the reference holds more questions than a run asks, it also picks other questions. The host
-cannot know which ones come next.
+the reference holds more questions than a run asks, it also makes a new pick of questions. That
+way the host does not know which ones come next.
 
 ## Reports
 
@@ -141,5 +140,4 @@ report in its own words. Every mechanism decided then, and none stopped early.
 
 A report holds no prompt and no answer. With the rule and the seed, the same answers and the
 same reference give the same trail again. The seal shows a file that someone damaged or
-changed by hand. It gives no signature, because whoever changes a report can work out a new
-seal.
+changed by hand. It is no signature, because whoever changes a report can work out a new seal.
