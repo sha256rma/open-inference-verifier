@@ -127,3 +127,17 @@ def test_a_model_without_a_verification_offers_to_build_one(plain, owner):
         said = words(pane)
         assert f'href="/mechanisms/new?session={gamma}">' in pane and "Build a verification" in said and "Verify inference" not in said
     assert not any(name in words(part(page(plain, f"/sessions/{session_id(plain, None, 'gamma')}"), "Verification")) for name in NAMES)
+
+
+# reports ------------------------------------------------------------------------------------
+def test_a_report_keeps_its_result_for_somebody_who_is_no_admin_and_leads_to_no_admin_page(plain, monkeypatch):
+    (report,) = plain.app.state.studio.reports.all()
+    text = page(plain, f"/reports/{report['id']}")
+    said = words(text)
+    assert '<section class="verdict" data-outcome="unclear"' in text and "Can’t tell The answers ran out" in said
+    assert "/attack" not in text and "/mechanisms" not in text and "Attack this result" not in said
+    assert "Trusted source" not in said and "Example Lab" not in words(part(text, "What it was held against"))
+    monkeypatch.setattr(plain.app.state.studio, "owner", True)
+    theirs = page(plain, f"/reports/{report['id']}")
+    assert theirs.count("<section") == text.count("<section") and theirs.count('<svg class="scale"') == text.count('<svg class="scale"')
+    assert "Attack this result" in words(theirs) and "Reference source Example Lab" in words(theirs)

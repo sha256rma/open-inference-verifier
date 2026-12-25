@@ -67,7 +67,7 @@
       {% for held in r.references %}
       <dl class="facts">
         <div><dt>Answers from</dt><dd>{% if held.there and frame.admin %}<a href="/mechanisms/references/{{ held.id }}">{{ held.label or "Not named" }}</a>{% else %}{{ held.label or "Not named" }}{% endif %}</dd></div>
-        {% if held.by %}<div><dt>Trusted source</dt><dd>{{ held.by }}</dd></div>{% endif %}
+        {% if held.by and frame.admin %}<div><dt>Reference source</dt><dd>{{ held.by }}</dd></div>{% endif %}
         {% if held.holds %}<div><dt>Holds</dt><dd>{{ held.holds }}</dd></div>{% endif %}
         {% if held.digest %}<div><dt>Fingerprint {{ ui.info("A hash over every answer it holds. Two people with the same fingerprint hold the same answers.") }}</dt><dd><code>{{ held.short }}</code> <button class="icon-button small" type="button" data-copy="{{ held.digest }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
       </dl>
