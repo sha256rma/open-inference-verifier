@@ -81,8 +81,8 @@ start and adds "You can raise the limit in Guardrails." Trust never stretches by
 
 ## A refused call
 
-OIV answers a refused call with status 422, a body like this and the header `x-should-retry:
-false`. So the program shows the words and does not try again by itself.
+OIV answers a refused call with status 422, a body like this and the header
+`x-should-retry: false`. So the program shows the words and does not try again by itself.
 
 ```json
 {"error": {"code": 422, "message": "No host of model-x passed. This call was not sent, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."}}
