@@ -4,7 +4,7 @@
 {% macro pick(name, value, text, on) %}<label class="choice"><input type="radio" name="{{ name }}" value="{{ value }}"{% if on %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ text }}</span></span></label>{% endmacro %}
 {% block main %}
 <div class="page"{% if on and panels %} data-live{% if not busy %}="{{ pace }}"{% endif %}{% endif %}>
-  {% call ui.head("Guardrails", "Your calls go to a host whose answers match the real model.", "Pay", "lock") %}
+  {% call ui.head("Guardrails", "Your calls go to a host that passed a verification.", "Pay", "lock") %}
   <form class="turn" method="post" action="/live/switch"><span class="turn-word">{{ "On" if on else "Off" }}</span>{{ ui.switch("on", "yes", on, "Guardrails", sends=true) }}<noscript><button class="button" type="submit">Save</button></noscript></form>
   {% endcall %}
   {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
@@ -29,7 +29,7 @@
         <div class="row lock-acts">
           {% if p.build %}<a class="button main" href="{{ p.build }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}
           {% if p.allow %}{{ press("allow", "Let calls through", p.name) }}{% endif %}
-          {% if p.verify %}{{ press("verify", "Verify now", p.name, "refresh") }}{% endif %}
+          {% if p.verify %}{{ press("verify", p.press, p.name, "refresh") }}{% endif %}
           {% if p.report %}<a class="button quiet" href="/reports/{{ p.report }}">{{ ui.icon("report", 18) }}Open the report</a>{% endif %}
         </div>
       </section>

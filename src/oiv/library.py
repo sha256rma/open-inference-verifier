@@ -264,7 +264,7 @@ class Library:
             methods = tuple(m for m in METHODS if m in made["methods"])
             found.append(Mechanism(
                 made["id"], redact(made["name"]), " ".join(STANDARD[m][1] for m in methods), _needs(methods), methods, own,
-                made["id"] not in off, marks.get(made["id"], {}), made["reference"], models.get(made["reference"]), made.get("made")))
+                made["id"] not in off, marks.get(made["id"], {}), made["reference"], models.get(made["reference"]) or made.get("model"), made.get("made")))
         return found
 
     def _proof_sources(self) -> list[Source]:
@@ -310,7 +310,8 @@ class Library:
             raise ValueError("choose at least one thing to compare")
         if reference_id not in {held.id for held in self.references()}:
             raise ValueError(f"there is no reference {reference_id!r}")
-        made = {"id": f"own-{secrets.token_hex(3)}", "name": name.strip(), "methods": list(methods), "reference": reference_id, "made": time.time()}
+        model = next(held.model for held in self.references() if held.id == reference_id)  # kept, so the mechanism keeps its model once the reference is gone
+        made = {"id": f"own-{secrets.token_hex(3)}", "name": name.strip(), "methods": list(methods), "reference": reference_id, "made": time.time(), "model": model}
         self.home.set("mechanisms", [*self._chosen()["mechanisms"], made])
         return next(m for m in self.mechanisms() if m.id == made["id"])
 

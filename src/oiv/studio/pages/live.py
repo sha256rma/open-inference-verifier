@@ -157,7 +157,10 @@ def add(app: FastAPI, studio: Studio) -> None:
             return waiting
         at, found = gate.clock(), gate.receipts(COUNTED)
         panels = [panel(gate, now, model, at) for model in in_play(now.workspace.sessions, found, at)[:MOST]]
-        costs = [cost for cost in (cost_of(gate, now.library, p["name"]) for p in panels if not p["build"]) if cost is not None]
+        for p in panels:
+            p["cost"] = None if p["build"] else cost_of(gate, now.library, p["name"])
+            p["press"] = "Verify now" if p["cost"] is None else f"Verify now for at most ${p['cost']:,.2f}"
+        costs = [p["cost"] for p in panels if p["cost"] is not None]
         rows, tiles = receipts(now, found)
         connected, address = opencode_config.state(here(request)), here(request)
         return studio.page(request, "live.html", place="live", title="Guardrails", on=gate.on, panels=panels, pace=PACE,

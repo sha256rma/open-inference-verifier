@@ -301,7 +301,7 @@ class Gate:
         for choice in library.choices(nobody, set(), can_ask=True):
             if not (choice.mechanism.on and SCALE in choice.mechanism.methods):
                 continue
-            if choice.mechanism.reference is not None or choice.broken:  # one built for this model targets it, and so does a reference for it that failed to load
+            if (choice.mechanism.reference is not None and choice.mechanism.model is not None) or choice.broken:  # one built for this model targets it, and so does a reference for it that failed to load
                 found.append(choice.why)
             elif choice.reference is not None:  # one of the trusted source does when its reference holds questions to ask
                 try:
@@ -448,6 +448,11 @@ class Gate:
                 self._save(replace(state, held=f"The hosts of {_short(model)} could not be listed. {why}"))
                 return
             steps, tried, held, fault = ladder(listed, tools), 0, "", None
+            current = self._in_use(model, state, tools, counted=False)
+            if current is not None and not by_hand:  # a refresh keeps a try for the host in use
+                place = next(i for i, one in enumerate(steps) if one.tag == current.tag)
+                cheaper = [one for one in steps[:place] if self._open(state.hosts.get(one.tag))][:TRIES - 1]
+                steps = [*cheaper, *steps[place:]]
             if by_hand and not any(self._open(state.hosts.get(one.tag), True) for one in steps):
                 self._save(replace(state, hosts={}))  # every host read Differs today, and somebody wants them asked again
             for listing in steps:
@@ -513,6 +518,9 @@ class Gate:
         if not model.strip():
             self.keep(Call(path, model, session), HELD, dollars=0.0, why=NAMELESS)
             raise Refused(NAMELESS)
+        with self._lock:
+            if self.last != model:
+                self._set(last=model)
         chosen = self.choices(model)
         if not chosen:
             blocker = self.blocker(model)
@@ -525,8 +533,6 @@ class Gate:
             raise Refused(f"{why} {TAIL}")
         with self._lock:
             state = self._fresh(model, chosen)
-            if self.last != model:
-                self._set(last=model)
         tools, key = bool(says.get("tools")), key_of(headers)
         if state.allowed:
             if self.verifying(model) is None and not self._blocked(model, state, tools):

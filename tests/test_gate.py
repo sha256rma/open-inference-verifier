@@ -783,6 +783,50 @@ def test_a_probe_runs_reference_whose_question_file_is_gone_holds_the_calls_and_
     assert str(held.value) == f"The verification of model-x cannot run. {guard.blocker(MODEL)} {TAIL}"
 
 
+def test_the_standing_speaks_about_the_model_whose_call_came_last(setting, monkeypatch):
+    from oiv.studio.pages.standing import told
+    guard, behind = setting
+    behind()
+    library = guard._library()
+    through(guard)
+    assert told(guard, library, "the page")["state"] == "verified"
+    through(guard, body("other/model-y"))
+    said = told(guard, library, "the page")
+    assert guard.last == "other/model-y" and said["state"] == "unverified" and "model-y" in said["said"]
+    real = library.choices
+    monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no question to ask.") for c in real(*given, **more)])
+    refused(guard)
+    said = told(guard, library, "the page")
+    assert guard.last == MODEL and said["state"] == "held" and "The verification of model-x cannot run." in said["said"]
+
+
+def test_a_mechanism_whose_reference_is_gone_holds_its_own_model_and_no_other(setting):
+    guard, behind = setting
+    router = behind()
+    guard._library().remove_reference(REFERENCE)
+    sent = body("other/model-y")
+    through(guard, sent)
+    assert router.requests[0].raw == sent and guard.receipts()[0]["why"] == "No verification for this model yet"
+    told = refused(guard)
+    assert told.startswith("The verification of model-x cannot run. ") and "is not there any more" in told and len(router.requests) == 1
+
+
+def test_a_refresh_tries_two_cheaper_hosts_at_most_and_then_the_host_in_use(setting):
+    guard, behind = setting
+    lists(guard, *LADDER)
+    router = behind()
+    router.bend = lambda number, asked: no_credit(number, asked) if only(asked.body) != "delta" else None
+    guard.choose(every=1)
+    refused(guard)  # the three cheaper hosts could not be verified
+    through(guard, key="")
+    assert guard.of(MODEL).tag == "delta" and behind.rounds() == 4
+    asked = {tag: len(router.asked(tag)) for tag in ("alpha/us", "beta", "gamma")}
+    guard.clock.now += 61  # their waits passed, and the host in use is due again
+    through(guard, key="")
+    assert behind.rounds() == 7 and pins(router) == ["delta", "delta"] and guard.of(MODEL).hosts["delta"].since == 1
+    assert len(router.asked("alpha/us")) > asked["alpha/us"] and len(router.asked("beta")) > asked["beta"] and len(router.asked("gamma")) == asked["gamma"]
+
+
 def test_a_pinned_call_leaves_without_the_fields_that_could_send_it_elsewhere(setting):
     guard, behind = setting
     router = behind()

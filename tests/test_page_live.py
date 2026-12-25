@@ -53,6 +53,7 @@ def plugin(tmp_path):
 def test_the_page_has_one_switch_and_two_settings_and_no_pickers(client):
     text = page(client, LIVE)
     said = words(text)
+    assert "Your calls go to a host that passed a verification." in said and "match the real model" not in said
     assert "Guardrails" in said and re.search(r'name="on" value="yes" checked', text) and "<select" not in text
     assert re.search(r'name="every" value="10" checked', text) and re.search(r'name="cap" value="1" checked', text)
     assert all(f'name="every" value="{n}"' in text for n in (5, 25, 50)) and all(f'name="cap" value="{v}"' in text for v in ("0.25", "5", "25"))
@@ -107,6 +108,10 @@ def test_a_verified_model_shows_its_host_its_result_and_its_hosts(client, settin
     assert "Alpha" in row and "$0.0007" in row and "Paid" in row
     assert re.search(r"Calls paid 1 ", said) and "Router reported for verifying $" in said
     assert re.search(r'data-live="\d+"', text), "the page asks for itself again while it is on"
+    assert re.search(r"Verify now for at most \$0\.\d\d", said), "a press that spends money says how much at most"
+    hosts.path(guard.home, MODEL).unlink()
+    said = words(page(client, LIVE))
+    assert "Verify now" in said and "Verify now for at most" not in said, "without a list nobody knows the price"
 
 
 def test_a_model_whose_hosts_differ_is_held_until_somebody_lets_its_calls_through(client, setting):  # noqa: F811
