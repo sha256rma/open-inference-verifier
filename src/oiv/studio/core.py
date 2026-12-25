@@ -206,13 +206,18 @@ class Studio:
             self.open()
 
     # pages ------------------------------------------------------------------------------
+    def admin(self) -> bool:
+        """True when the config turns on the pages for the owner alone."""
+        workspace = self.now().workspace
+        return bool(workspace and workspace.config.admin)
+
     def page(self, request: Request, template: str, *, place: str = "", title: str = "", status: int = 200, **context) -> HTMLResponse:
         """One page inside the frame every page shares. `place` is the page's name in the sidebar."""
         cookies = request.cookies
         # Without a cookie the theme is left out, and the page follows what the system is set to.
         frame = {"place": place, "title": title, "theme": theme if (theme := cookies.get("oiv-theme")) in ("light", "dark") else "",
                  "folded": {part for part in cookies.get("oiv-folded", "").split(".") if part}, "stale": words.shown(self.now().stale),
-                 "address": request.url.path}
+                 "address": request.url.path, "admin": self.admin()}
         # Stored text can hold half of a two-part character, and a page with one in it cannot be sent.
         return HTMLResponse(whole_text(self._templates.get_template(template).render(frame=frame, **context)), status_code=status)
 

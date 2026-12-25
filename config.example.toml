@@ -17,6 +17,8 @@ port = 8740
 # A rules file for the replay command, which still uses the older reading (spec/rules.md).
 # Left out, the rules that ship with the program run.
 #rules = "~/.config/oiv/rules.toml"
+# Turns on the pages for the owner who builds and attacks verifications.
+#admin = true
 
 # Sessions of open models that OpenCode saved, read from its database, which is opened
 # read-only.

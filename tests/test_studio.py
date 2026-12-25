@@ -74,6 +74,12 @@ def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(studio):
     assert "aria-current" not in side(page(studio, "/nowhere", 404))
 
 
+def test_the_test_studio_runs_as_admin_only_when_asked(small):
+    assert start(small).app.state.studio.admin() is False
+    assert start(small, admin=True).app.state.studio.admin() is True
+    assert start(small).app.state.studio.admin() is True, "the config keeps the switch"
+
+
 def test_the_theme_and_the_folds_come_from_cookies(studio):
     dressed = lambda cookie: studio.get("/", headers={"cookie": cookie}).text
     assert 'data-theme="dark"' in dressed("oiv-theme=dark") and 'data-theme="light"' in dressed("oiv-theme=light")
