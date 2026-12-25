@@ -1550,7 +1550,7 @@ def test_a_session_whose_file_could_not_be_read_in_full_is_not_verified(odd):
     for route in ("wl_node_bent", "wl_node_millis"):
         some = sid(workspace, "audit2", route)
         text = shown(client, f"/sessions/{some}")
-        assert "so its answers are not compared" in text and "Verify inference" not in text, route
+        assert "It compares none of its answers" in text and "Verify inference" not in text, route
         assert press(client, some).headers["location"] == f"/sessions/{some}" and client.app.state.studio.reports.all() == [], route
 
 
@@ -1595,7 +1595,7 @@ def test_a_reference_that_cannot_be_loaded_is_blamed_on_the_reference_and_named(
     alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}"
     text = shown(client, alpha)
     assert said in text and "Verify inference" not in text and "config file could not" not in text and "rules file" not in text
-    assert "This reference could not be loaded" in shown(client, "/mechanisms/references/model-x.maker", 503) and shown(client, "/mechanisms?tab=references")
+    assert "OIV could not load this reference" in shown(client, "/mechanisms/references/model-x.maker", 503) and shown(client, "/mechanisms?tab=references")
     run.write_bytes(good)
     assert "Verify inference" in shown(client, alpha) and "Fingerprint" in shown(client, "/mechanisms/references/model-x.maker")
 
