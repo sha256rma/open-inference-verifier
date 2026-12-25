@@ -41,12 +41,13 @@ def report(client, outcome: str) -> str:
         "mechanisms": [{"method": "text-audit", "outcome": outcome, "reference": "r1", "detail": {}}]})
 
 
-def told(client, monkeypatch, on=True, last=MODEL, can=True, **state) -> dict:
+def told(client, monkeypatch, on=True, last=MODEL, can=True, blocker="", **state) -> dict:
     """What the studio says once Guardrails stand like this, and a model with or without a verification came last."""
     gate = client.app.state.gate
     monkeypatch.setattr(gate, "choices", lambda model: ["a verification"] if can else [])
+    monkeypatch.setattr(gate, "blocker", lambda model: blocker)
     gate.home.set("guardrails", {"on": on, "last": last})
-    gate.home.set(KEPT, {"model-x": asdict(Guarded(MODEL, **state))} if state else None)
+    gate.home.set(KEPT, {MODEL: asdict(Guarded(MODEL, **state))} if state else None)
     answer = client.get("/live/standing")
     assert answer.status_code == 200 and answer.headers["content-type"] == "application/json"
     return answer.json()
@@ -81,6 +82,13 @@ def test_a_model_without_a_verification_is_named_and_its_calls_go_on(studio, mon
     assert said["said"] == f"No verification exists for model-x yet, so its calls go on as they are. Open {PAGE} to build one."
 
 
+def test_a_verification_that_exists_and_cannot_run_holds_the_calls(studio, monkeypatch):
+    said = told(studio, monkeypatch, can=False, blocker="The reference holds no question to ask.")
+    assert (said["state"], said["kind"]) == ("held", "error")
+    assert said["said"] == f"The verification of model-x cannot run. The reference holds no question to ask. Its calls are held back. Open {PAGE} to see why."
+    assert told(studio, monkeypatch, can=False, blocker="The reference holds no question to ask.", allowed=True)["state"] == "allowed"
+
+
 def test_a_verified_host_is_told_with_its_model_and_the_words_of_its_report(studio, monkeypatch):
     said = told(studio, monkeypatch, **matched(studio))
     assert (said["state"], said["kind"]) == ("verified", "success")
@@ -110,7 +118,7 @@ def test_while_a_host_is_verified_it_says_which_and_that_a_call_waits(studio, mo
         running.append(job)
         ends.wait(5)
 
-    threading.Thread(target=gate.jobs.start, args=(KIND, "model-x", work), daemon=True).start()  # the studio of a test may run its jobs in the thread that starts them
+    threading.Thread(target=gate.jobs.start, args=(KIND, MODEL, work), daemon=True).start()  # the studio of a test may run its jobs in the thread that starts them
     try:
         while not running:
             time.sleep(0.01)

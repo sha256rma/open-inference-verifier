@@ -5,13 +5,14 @@ import random
 import shutil
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 
 from helpers import Source
 from made_up_host import KEY, Host, refusal, shown_of
 from oiv import ask, asking, gate, hosts, prices, wire
-from oiv.gate import CALLS, DAY, HOUR, TRIES, Gate, Reading, Refused
+from oiv.gate import CALLS, DAY, HOUR, NAMELESS, TRIES, Gate, Reading, Refused
 from oiv.prices import Listing
 from oiv.reports import Reports
 from oiv.studio.jobs import Jobs
@@ -33,6 +34,7 @@ def offer(tag: str, name: str, prompt: float, completion: float | None = None, t
     return {**listed, "supported_parameters": [*listed["supported_parameters"], *(["tools"] if tools else [])], "status": 0 if up else -5}
 
 
+RAISE = "You can raise the limit in Guardrails."
 LADDER = [offer("alpha/us", "Alpha", 2e-6), offer("beta", "Beta", 3e-6), offer("gamma", "Gamma", 4e-6), offer("delta", "Delta", 5e-6)]  # cheapest first
 
 
@@ -469,7 +471,7 @@ def test_once_verifying_cost_the_limit_of_the_hour_a_model_without_a_verified_ho
     router = behind()
     guard.paid(MODEL, "alpha/us", 1.25)
     limit = f"Verifying cost up to $1.25 in the past hour, which reaches your limit of $1.00. The next verification starts after {minute(guard.clock.now + HOUR)}."
-    assert guard.limit() == limit and refused(guard) == f"No host of model-x is verified. {limit} {TAIL}"
+    assert guard.limit() == limit and refused(guard) == f"No host of model-x is verified. {limit} {RAISE} {TAIL}"
     assert not router.requests and guard.receipts()[0]["state"] == "held"
     guard.clock.now += HOUR - 1
     refused(guard)
@@ -478,18 +480,26 @@ def test_once_verifying_cost_the_limit_of_the_hour_a_model_without_a_verified_ho
     assert behind.rounds() == 1 and pins(router) == ["alpha/us"]
 
 
-def test_a_host_that_holds_a_matches_keeps_its_calls_while_the_limit_holds_the_next_verification_back(setting):
+def test_a_host_in_use_keeps_its_calls_until_a_verification_is_due_and_then_the_limit_refuses_the_call(setting):
     guard, behind = setting
     router = behind()
     guard.choose(every=3)
     through(guard)
     guard.paid(MODEL, "alpha/us", 1.25)
-    for _ in range(5):
+    for _ in range(2):
         through(guard)
-    assert settled(guard).hosts["alpha/us"].since == 6 and behind.rounds() == 1 and pins(router) == ["alpha/us"] * 6
+    assert settled(guard).hosts["alpha/us"].since == 3 and behind.rounds() == 1 and pins(router) == ["alpha/us"] * 3, "no verification was due yet"
+    assert refused(guard) == f"Alpha serves model-x, and its next verification is due. {guard.limit()} {RAISE} {TAIL}", "trust never stretches by itself"
+    assert pins(router) == ["alpha/us"] * 3 and guard.receipts()[0]["state"] == "held"
+    guard.allow(MODEL)
+    sent = body()
+    through(guard, sent)
+    assert router.requests[-1].raw == sent and guard.receipts()[0]["state"] == "allowed", "letting calls through stays the person's own choice"
     guard.clock.now += HOUR
+    through(guard)  # this call goes on as it came while the host is asked
+    assert settled(guard).allowed is False and behind.rounds() == 2
     through(guard)
-    assert behind.rounds() == 2 and settled(guard).hosts["alpha/us"].since == 1, "the verification that was due started once the hour had passed"
+    assert pins(router)[-1] == "alpha/us" and guard.receipts()[0]["state"] == "paid"
 
 
 def test_the_limit_counts_what_every_host_and_every_model_cost_together(setting):
@@ -521,7 +531,7 @@ def test_a_walk_up_the_ladder_stops_once_the_hour_cost_the_limit(setting):
     router = behind(taste=2, wait=0.02)  # an answer takes a moment, as it does at a real host
     guard.choose(cap=1e-9)  # the first verification alone reaches it
     told = refused(guard)
-    assert told.startswith("No host of model-x is verified. Verifying cost up to ") and behind.rounds() == 1 and not router.asked("beta")
+    assert told.startswith("No host of model-x is verified. Verifying cost up to ") and f" {RAISE} {TAIL}" in told and behind.rounds() == 1 and not router.asked("beta")
 
 
 def test_what_a_verification_spent_before_it_broke_counts_toward_the_hour(setting):
@@ -703,6 +713,54 @@ def test_a_call_that_is_no_json_is_passed_on(setting):
     assert isinstance(Host, type)
 
 
+def test_a_model_of_another_maker_with_the_same_short_name_counts_as_not_verified(setting):
+    guard, behind = setting
+    router = behind()
+    through(guard)
+    other = "maker-b/model-x"
+    guard.home.write(hosts.path(guard.home, other), json.dumps({"model": other, "read_at": guard.clock(), "document": {"data": {"endpoints": LADDER[:2]}}}))
+    through(guard, body(other))
+    assert behind.rounds() == 2, "the call for the other model waited for a verification of its own"
+    assert guard.of(other).hosts["alpha/us"].since == 1 and guard.of(MODEL).hosts["alpha/us"].since == 1 and pins(router) == ["alpha/us"] * 2
+    guard.home.set("guarded", {MODEL: {**guard.home.settings()["guarded"][MODEL], "model": other}})
+    assert guard.of(MODEL).hosts == {}, "a kept state of another name counts for nothing"
+
+
+def test_a_verification_that_exists_and_cannot_run_holds_the_calls_until_somebody_lets_them_through(setting, monkeypatch):
+    guard, behind = setting
+    router = behind()
+    library = guard._library()
+    real = library.choices
+    monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no question to ask.") for c in real(*given, **more)])
+    told = refused(guard)
+    assert told == f"The verification of model-x cannot run. The reference holds no question to ask. {TAIL}" and not router.requests
+    assert guard.receipts()[0]["state"] == "held" and guard.blocker(MODEL) == "The reference holds no question to ask."
+    guard.allow(MODEL)
+    sent = body()
+    through(guard, sent)
+    assert router.requests[-1].raw == sent and guard.receipts()[0]["state"] == "allowed"
+
+
+def test_a_pinned_call_leaves_without_the_fields_that_could_send_it_elsewhere(setting):
+    guard, behind = setting
+    router = behind()
+    through(guard, body(models=["other/model-z"], route="fallback", preset="@cheap"))
+    (sent,) = router.calls
+    assert not {"models", "route", "preset"} & set(sent) and sent["model"] == MODEL and only(sent) == "alpha/us"
+
+
+@pytest.mark.parametrize("given", [{}, {"model": 7}, {"model": ""}])
+def test_a_chat_call_that_names_no_model_is_refused_while_guardrails_are_on(setting, given):
+    guard, behind = setting
+    router = behind()
+    sent = json.dumps({"messages": [{"role": "user", "content": "Which fruit goes in a pie?"}], "stream": True, **given}).encode()
+    with pytest.raises(Refused) as held:
+        guard.admit(CALLS, sent, HEADERS)
+    assert str(held.value) == NAMELESS and not router.requests
+    guard.turn_off()
+    assert guard.admit(CALLS, sent, HEADERS).body == sent
+
+
 # what is kept -----------------------------------------------------------------------------------
 def test_what_was_verified_survives_a_restart(setting, world):  # noqa: F811
     guard, behind = setting
@@ -734,7 +792,7 @@ def test_what_somebody_wrote_into_the_settings_by_hand_stops_no_call(setting):
     guard, behind = setting
     behind()
     guard.home.set("live-paid", ["a line", {"at": "then"}, {"at": guard.clock.now, "dollars": None}, 7, {"at": guard.clock.now, "dollars": True, "model": MODEL, "tag": "alpha/us"}])
-    guard.home.set("guarded", {"model-x": {"model": MODEL, "tag": 7, "hosts": {"alpha/us": {"outcome": "match", "since": "many", "at": "then"}, "beta": "passed"}}, "other": 3})
+    guard.home.set("guarded", {MODEL: {"model": MODEL, "tag": 7, "hosts": {"alpha/us": {"outcome": "match", "since": "many", "at": "then"}, "beta": "passed"}}, "other": 3})
     guard.home.set("guardrails", {"on": True, "every": "often", "cap": "a lot"})
     assert (guard.every, guard.cap, guard.of(MODEL).hosts) == (10, 1.0, {})
     through(guard)

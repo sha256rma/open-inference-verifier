@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from oiv import asking, hosts, opencode_config
 from oiv.gate import ALLOWED, CAPS, DAY, EVERY, FAILED, HELD, HOUR, KIND, PAID, PASSED, STOPPED, Gate, blended
+from oiv.gate import keyed
 from oiv.pipeline import _model
 from oiv.reports import Reports
 from oiv.sessions import opencode
@@ -47,15 +48,14 @@ def ago(seconds: float) -> str:
 
 def in_play(sessions, receipts: list[dict], now: float) -> list[str]:
     """The models in play, newest first, by the name the router knows them by as far as it is known."""
-    seen: dict[str, tuple[float, str]] = {}
+    seen: dict[str, tuple[float, str]] = {}  # by the full name, since two makers can give a model the same short name
     for session in sessions:
         at = changed(session)
         if session.claimed_model and isinstance(at, (int, float)) and now - CHANGED <= at <= now + NOW:
-            seen[_model(session.claimed_model)] = max(seen.get(_model(session.claimed_model), (0.0, "")), (at, session.claimed_model))
+            seen[keyed(session.claimed_model)] = max(seen.get(keyed(session.claimed_model), (0.0, "")), (at, session.claimed_model))
     for one in receipts:
-        if isinstance(one.get("model"), str) and one["model"] and now - HOUR <= one["at"]:
-            key, before = _model(one["model"]), seen.get(_model(one["model"]), (0.0, ""))
-            seen[key] = (max(before[0], one["at"]), one["model"] if "/" in one["model"] or not before[1] else before[1])
+        if isinstance(one.get("model"), str) and one["model"].strip() and now - HOUR <= one["at"]:
+            seen[keyed(one["model"])] = max(seen.get(keyed(one["model"]), (0.0, "")), (one["at"], one["model"]))
     return [name for _, name in sorted(seen.values(), reverse=True)]
 
 
@@ -76,8 +76,13 @@ def panel(gate: Gate, now: Now, model: str, at: float) -> dict:
     mine = sorted((s for s in now.workspace.sessions if _model(s.claimed_model) == _model(model) and isinstance(changed(s), (int, float))
                    and at - CHANGED <= changed(s)), key=changed, reverse=True)
     sessions = [{"id": s.id, "title": words.shown(s.title or s.id), "live": at - changed(s) < NOW} for s in mine]
-    found = {"id": _model(model), "name": model, "model": name, "sessions": sessions, "build": "", "allow": False, "verify": False,
+    found = {"id": keyed(model), "name": model, "model": name, "sessions": sessions, "build": "", "allow": False, "verify": False,
              "host": "", "said": "", "quiet": "", "hosts": [], "report": ""}
+    blocker = "" if gate.choices(model) else gate.blocker(model)
+    if blocker:
+        allowed = gate.of(model).allowed
+        return {**found, "state": "Not verified" if allowed else "Held", "kind": "", "allow": not allowed,
+                "said": "You let its calls through without a verification." if allowed else f"The verification of {name} cannot run. {words.shown(blocker)}"}
     if not gate.choices(model):
         return {**found, "state": "Not verified", "kind": "", "said": f"No verification exists for {name} yet.", "build": f"/mechanisms/new?model={quote(model, safe='/')}"}
     state, job, listing = gate.of(model), gate.verifying(model), gate.in_use(model)

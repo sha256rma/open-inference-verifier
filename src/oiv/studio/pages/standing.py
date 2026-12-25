@@ -36,6 +36,12 @@ def told(gate: Gate, library: Library, page: str) -> dict:
     if not model:
         return {"state": "on", "kind": "info", "stamp": "on", "said": "Guardrails are on. The first call of a model starts its verification."}
     name = words.short_model(model)
+    blocker = "" if gate.choices(model) else gate.blocker(model)
+    if blocker and gate.of(model).allowed:
+        return {"state": "allowed", "kind": "warning", "stamp": f"{model}|allowed", "said": f"You let the calls of {name} through without a verification."}
+    if blocker:
+        held = f"The verification of {name} cannot run. {words.shown(blocker)}"
+        return {"state": "held", "kind": "error", "stamp": f"{model}|held|{held}", "said": f"{held} Its calls are held back. Open {page} to see why."}
     if not gate.choices(model):
         return {"state": "unverified", "kind": "warning", "stamp": f"{model}|unverified",
                 "said": f"No verification exists for {name} yet, so its calls go on as they are. Open {page} to build one."}

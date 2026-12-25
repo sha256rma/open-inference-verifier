@@ -40,7 +40,6 @@ from typing import Callable
 
 from oiv import asking, hosts
 from oiv.library import Choice, Library
-from oiv.pipeline import _model
 from oiv.prices import ROUTER, Listing
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Session
@@ -63,6 +62,9 @@ CALLS = "/chat/completions"
 LONGEST = 5_000_000  # bytes of an answer that is no stream, up to which its usage is read
 PAID, HELD, PASSED, FAILED, STOPPED, ALLOWED = "paid", "held", "passed", "failed", "stopped", "allowed"
 NONE = "No verification for this model yet"
+RAISE = "You can raise the limit in Guardrails."
+AWAY = ("models", "route", "preset")  # fields of a call with which the router could send it to another model or host
+NAMELESS = "This call names no model, so Guardrails cannot verify it."
 TAIL = "This call was not sent, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."
 
 
@@ -121,6 +123,11 @@ def _minute(at: float) -> str:
 
 def _short(model: str) -> str:
     return model.split("/")[-1]
+
+
+def keyed(model: str) -> str:
+    """What the gate keeps a model's state and its jobs under. Two makers can give a model the same short name."""
+    return model.strip().lower()
 
 
 def blended(listing: Listing) -> float:
@@ -258,12 +265,13 @@ class Gate:
     # what is known about a model ---------------------------------------------------------
     def of(self, model: str) -> Guarded:
         kept = self.home.settings().get(KEPT)
-        return _guarded(model, kept.get(_model(model)) if isinstance(kept, dict) else None)
+        found = kept.get(keyed(model)) if isinstance(kept, dict) else None
+        return _guarded(model, found if isinstance(found, dict) and keyed(str(found.get("model"))) == keyed(model) else None)
 
     def _save(self, state: Guarded) -> Guarded:
         with self._lock:
             kept = self.home.settings().get(KEPT)
-            self.home.set(KEPT, {**(kept if isinstance(kept, dict) else {}), _model(state.model): asdict(state)})
+            self.home.set(KEPT, {**(kept if isinstance(kept, dict) else {}), keyed(state.model): asdict(state)})
         return state
 
     def _fresh(self, model: str, chosen: list[Choice]) -> Guarded:
@@ -284,6 +292,18 @@ class Gate:
                          questions=None, settings={}, kind="live")
         found = [c for c in self._library().choices(nobody, set(), can_ask=True) if c.how == "ask" and c.mechanism.on]
         return found if any(SCALE in choice.mechanism.methods for choice in found) else []
+
+    def blocker(self, model: str) -> str:
+        """Why a verification that exists for a model cannot run now, or nothing."""
+        nobody = Session(id=SESSION, source="", path=self.home.path, tag=None, route="", route_info=None, claimed_model=model, via=None,
+                         questions=None, settings={}, kind="live")
+        library = self._library()
+        # one built for this model targets it, and one of the trusted source does when its reference holds questions to ask
+        found = [c for c in library.choices(nobody, set(), can_ask=True) if c.mechanism.on and SCALE in c.mechanism.methods
+                 and (c.mechanism.reference is not None or (c.reference is not None and library.questions_of(c.reference)))]
+        if not found or self.choices(model):
+            return ""
+        return next((c.why for c in found if c.why), "None of its mechanisms can ask a host now.")
 
     def ladder(self, model: str, tools: bool = False) -> list[Listing]:
         """The hosts of a model as the kept list has them, cheapest first. Nothing is read for it."""
@@ -342,7 +362,7 @@ class Gate:
         """Why no verification can start now, or nothing when one can."""
         limit = self.limit()
         if limit:
-            return f"No host of {_short(model)} is verified. {limit}"
+            return f"No host of {_short(model)} is verified. {limit} {RAISE}"
         kept = hosts.kept(self.home, model)
         if kept is None or self.clock() - kept.read_at > HOUR:  # a walk reads the list again, and it may name another host
             return ""
@@ -355,7 +375,7 @@ class Gate:
     # verifying --------------------------------------------------------------------------
     def verifying(self, model: str):
         """The verification of a model that goes on now, or None."""
-        job = self.jobs.latest(KIND, _model(model))
+        job = self.jobs.latest(KIND, keyed(model))
         return job if job is not None and job.busy else None
 
     def _spent(self) -> list[dict]:
@@ -430,7 +450,7 @@ class Gate:
                     held = f"{TRIES} hosts of {_short(model)} were tried and none passed. The next call goes on with the next host."
                     break
                 if self.limit():
-                    held = f"No host of {_short(model)} is verified. {self.limit()}"
+                    held = f"No host of {_short(model)} is verified. {self.limit()} {RAISE}"
                     break
                 tried += 1
                 job.tell(f"Verifying {listing.host}", host=listing.host, tag=listing.tag)
@@ -451,7 +471,7 @@ class Gate:
             if fault is not None:
                 raise fault
 
-        return self.jobs.start(KIND, _model(model), work)
+        return self.jobs.start(KIND, keyed(model), work)
 
     def _settle(self, model: str, tools: bool, key: str) -> str:
         """Waits for a walk up the ladder, and starts one where none goes on. Returns why no walk could start, or nothing."""
@@ -479,12 +499,22 @@ class Gate:
                 says = json.loads(body)
             except (ValueError, RecursionError):
                 says = None
-        model = str(says.get("model") or "")[:200] if isinstance(says, dict) else ""
-        if not model or not self.on:
+        model = says.get("model")[:200] if isinstance(says, dict) and isinstance(says.get("model"), str) else ""
+        if not self.on or not isinstance(says, dict):
             return Call(path, model, session, body=body or None)
+        if not model.strip():
+            self.keep(Call(path, model, session), HELD, dollars=0.0, why=NAMELESS)
+            raise Refused(NAMELESS)
         chosen = self.choices(model)
         if not chosen:
-            return Call(path, model, session, body=body or None, why=NONE)
+            blocker = self.blocker(model)
+            if not blocker:
+                return Call(path, model, session, body=body or None, why=NONE)
+            if self.of(model).allowed:
+                return Call(path, model, session, body=body, let=True)
+            why = f"The verification of {_short(model)} cannot run. {blocker}"
+            self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
+            raise Refused(f"{why} {TAIL}")
         with self._lock:
             state = self._fresh(model, chosen)
             if self.last != model:
@@ -496,18 +526,22 @@ class Gate:
             return Call(path, model, session, body=body, tools=tools, let=True)
         listing, why = self._in_use(model, state, tools), ""
         if listing is None:
-            why = self._settle(model, tools, key)
-            if not self.on:  # Guardrails went off while it waited
-                return Call(path, model, session, body=body)
-            state = self.of(model)
-            listing = self._in_use(model, state, tools) or (self._in_use(model, state, tools, counted=False) if self.limit() else None)
+            due = self._in_use(model, state, tools, counted=False)
+            if due is not None and self.limit():  # trust never stretches by itself
+                why = f"{due.host} serves {_short(model)}, and its next verification is due. {self.limit()} {RAISE}"
+            else:
+                why = self._settle(model, tools, key)
+                if not self.on:  # Guardrails went off while it waited
+                    return Call(path, model, session, body=body)
+                state = self.of(model)
+                listing = self._in_use(model, state, tools)
         if listing is None:
             why = why or state.held or self._none_passed(model, state, self.ladder(model, tools))
             self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
             raise Refused(f"{why} {TAIL}")
         call = Call(path, model, session, listing.tag, listing.host, report=state.hosts[listing.tag].report, tools=tools)
         already = says.get("provider") if isinstance(says.get("provider"), dict) else {}
-        call.body = json.dumps({**says, "provider": {**already, "only": [listing.tag], "allow_fallbacks": False}, "usage": {"include": True}},
+        call.body = json.dumps({**{name: value for name, value in says.items() if name not in AWAY}, "provider": {**already, "only": [listing.tag], "allow_fallbacks": False}, "usage": {"include": True}},
                                ensure_ascii=False).encode("utf-8", "surrogatepass")
         return call
 
