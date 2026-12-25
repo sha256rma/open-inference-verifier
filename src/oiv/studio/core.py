@@ -36,7 +36,7 @@ FORM = 200_000  # characters of a form, which is more than any page here sends
 PLACES = {
     "sessions": ("/", "Sessions", "sessions", "Audit and prove"),
     "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
-    "live": ("/live", "Live calls", "bolt", "Pay"),
+    "live": ("/live", "Guardrails", "lock", "Pay"),
     "attack": ("/attack", "Attack", "target", "Attack"),
     "reports": ("/reports", "Reports", "report", "Report"),
 }
