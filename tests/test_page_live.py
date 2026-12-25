@@ -1,42 +1,40 @@
-"""Live calls. Choosing what is guarded, connecting OpenCode, and what the page says while calls go through."""
+"""Guardrails. One switch, two settings, a panel for each model in play, connecting OpenCode, and the receipts."""
 import json
 import re
+import time
+from types import SimpleNamespace
 
 import pytest
 
 from conftest import build_audit_world
 from made_up_host import KEY, shown_of
 from oiv import hosts
-from oiv.gate import CALLS
+from oiv.gate import CALLS, HOUR
+from oiv.studio.pages import live
 from studio_kit import page, part, start, words
-from test_gate import HEADERS, MODEL, REFERENCE, Clock, body, grown, minute, no_credit, setting, world  # noqa: F401  a gate, its rule and a router behind it
-from test_hosts import entry
-from test_page_opencode import listed
+from test_gate import HEADERS, LADDER, MODEL, body, grown, lists, setting, world  # noqa: F401  a gate with Guardrails on and a router behind it
 
 LIVE = "/live"
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch, setting):  # noqa: F811
-    """A studio over the library of `setting`, with an OpenCode folder of its own."""
-    guard, _, _ = setting
+    """A studio over the library of `setting`, with an OpenCode folder of its own. A page view that reads the router's list fails the test."""
+    guard, _ = setting
     monkeypatch.setenv("HOME", str(tmp_path / "person"))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setattr(hosts, "get_json", lambda *a, **k: pytest.fail("the list was read without being asked for"))
     made = start(build_audit_world(tmp_path / "studio"))
     studio = made.app.state.studio
     studio.library.home, studio.library = guard.home, guard._library()
+    lists(guard, *LADDER[:2], age=-time.time() + guard.clock())  # the list was read a moment ago, as the studio's own clock has it
     return made
 
 
-def send(client, act="on", status=303, **fields):
+def send(client, act, status=303, **fields):
     answer = client.post(f"{LIVE}/{act}", data=fields, follow_redirects=False)
     assert answer.status_code == status, answer.text
     return answer.headers.get("location", "")
-
-
-def turn_on(client, rule, **changes):
-    return send(client, **{"model": rule.model, "host": rule.tag, "mechanism": list(rule.mechanisms), "every": "5", "hold": "yes", **changes})
 
 
 def call(client, sent=None):
@@ -51,221 +49,128 @@ def plugin(tmp_path):
     return tmp_path / "person" / ".config" / "opencode" / "plugins" / "oiv"
 
 
-# setting it up -----------------------------------------------------------------------------
-def test_the_page_starts_with_the_choices_and_asks_nobody(client, setting):  # noqa: F811
-    _, rule, behind = setting
-    router = behind(taste=1)
+# the switch and the two settings -----------------------------------------------------------
+def test_the_page_has_one_switch_and_two_settings_and_no_pickers(client):
     text = page(client, LIVE)
     said = words(text)
-    assert "Live calls" in said and "Turn on" in said and "Hold its calls back" in said and "10 calls" in said
-    assert f'value="{MODEL}" selected' in text and 'value="alpha/us"' in text and "My model X" in said
-    assert re.search(rf'value="{rule.mechanisms[0]}" checked', text), "a mechanism built here is the first choice"
-    assert not router.requests and client.app.state.gate.rule is None
+    assert "Guardrails" in said and re.search(r'name="on" value="yes" checked', text) and "<select" not in text
+    assert re.search(r'name="every" value="10" checked', text) and re.search(r'name="cap" value="1" checked', text)
+    assert all(f'name="every" value="{n}"' in text for n in (5, 25, 50)) and all(f'name="cap" value="{v}"' in text for v in ("0.25", "5", "25"))
+    assert "/live/choose" not in text and "/live/hosts" not in text and "Read them again" not in said and "Hold its calls back" not in said
+    assert "No model in play" in said and "Send a message in OpenCode" in said
+    assert client.post(f"{LIVE}/choose", data={}, follow_redirects=False).status_code == 404
 
 
-def test_the_hosts_are_read_after_a_press(client, setting, monkeypatch):  # noqa: F811
-    guard, _, _ = setting
-    hosts.path(guard.home, MODEL).unlink()
-    text = page(client, LIVE)
-    assert "Show the hosts" in words(text) and "alpha/us" not in text
-    listed(monkeypatch, entry("alpha/us", "Alpha"), entry("gamma", "Gamma"))
-    assert send(client, "hosts", model=MODEL) == LIVE
-    assert 'value="gamma"' in page(client, LIVE)
+def test_the_settings_save_when_they_change_and_keep_what_was_verified(client, setting):  # noqa: F811
+    guard, behind = setting
+    behind()
+    assert call(client).status_code == 200
+    before = guard.of(MODEL)
+    assert send(client, "settings", every="25") == LIVE and guard.every == 25
+    assert send(client, "settings", cap="5") == LIVE and guard.cap == 5.0
+    send(client, "settings", every="7", cap="a lot")
+    assert (guard.every, guard.cap, guard.of(MODEL)) == (25, 5.0, before), "what is no choice changes nothing"
+    assert re.search(r'name="every" value="25" checked', page(client, LIVE))
 
 
-def test_the_cost_of_one_verification_is_shown_before_it_is_turned_on(client, setting):  # noqa: F811
-    _, rule, _ = setting
-    assert send(client, "choose", model=MODEL, host="alpha/us", mechanism=list(rule.mechanisms), every="25", hold="") == LIVE
-    text = page(client, LIVE)
-    assert re.search(r"Each verification asks Alpha up to \d+ short questions and costs at most \$0\.\d\d", words(text))
-    assert re.search(r'name="every" value="25" checked', text) and re.search(r'name="hold" value="" checked', text)
+def test_the_switch_turns_guardrails_off_and_on(client, setting):  # noqa: F811
+    guard, _ = setting
+    assert send(client, "switch") == LIVE and guard.on is False
+    assert send(client, "switch", on="yes") == LIVE and guard.on is True
 
 
-def test_what_is_missing_is_said_and_nothing_is_turned_on(client, setting):  # noqa: F811
-    _, rule, _ = setting
-    assert turn_on(client, rule, host="") == LIVE and "Choose a host" in words(page(client, LIVE))
-    assert turn_on(client, rule, mechanism=[]) == LIVE and "Choose at least one mechanism" in words(page(client, LIVE))
-    assert turn_on(client, rule, every="7") == LIVE and client.app.state.gate.rule.every == 10
-    assert turn_on(client, rule, host="nobody") == f"{LIVE}?change=1" and client.app.state.gate.rule.tag == "alpha/us"
-
-
-def test_a_rule_of_notes_alone_is_not_turned_on_and_the_page_says_why(client, setting):  # noqa: F811
-    guard, rule, behind = setting
-    router = behind(taste=1)
-    notes = guard._library().add("Counts alone", ["token-count", "first-token"], REFERENCE)
-    assert turn_on(client, rule, mechanism=[notes.id]) == LIVE
+def test_before_guardrails_are_on_the_page_says_what_they_can_cost(client, setting):  # noqa: F811
+    guard, behind = setting
+    router = behind()
+    guard.turn_off()
+    assert call(client).status_code == 200 and not router.questions
     said = words(page(client, LIVE))
-    assert "Choose a mechanism that reads the answers themselves, since what a host reports about itself decides nothing." in said
-    assert client.app.state.gate.rule is None and "Turn on" in said and not router.requests
-    assert turn_on(client, rule, mechanism=[notes.id, *rule.mechanisms]) == LIVE
-    assert set(client.app.state.gate.rule.mechanisms) == {notes.id, *rule.mechanisms}, "beside a mechanism that reads the answers, notes are welcome"
+    assert "A verification asks a host a few short questions through the key of your call. Verifying costs at most $1.00 an hour." in said
+    assert re.search(r"One verification costs at most \$0\.\d\d\. Nothing gets spent before you turn Guardrails on\.", said)
+    assert not router.questions
+    guard.turn_on()
+    assert "Nothing gets spent before" not in words(page(client, LIVE))
 
 
-def test_a_mechanism_of_notes_alone_says_in_its_row_that_it_decides_nothing_alone(client, setting):  # noqa: F811
-    guard, rule, _ = setting
-    guard._library().add("Counts alone", ["token-count", "first-token"], REFERENCE)
-    said = words(page(client, f"{LIVE}?model={rule.model}"))
-    assert said.count("It decides nothing alone.") == 1, "the other mechanism reads the answers"
-
-
-def test_a_mechanism_that_was_just_built_can_be_brought_along(client, setting):  # noqa: F811
-    guard, rule, _ = setting
-    library = guard._library()
-    other = library.add("Another one", ["text-audit"], library.mechanisms()[-1].reference)
-    text = page(client, f"{LIVE}?with={other.id}")
-    assert re.search(rf'value="{other.id}" checked', text) and not re.search(rf'value="{rule.mechanisms[0]}" checked', text)
-
-
-def test_a_studio_without_any_reference_says_what_to_do_first(tmp_path, monkeypatch):
-    root = tmp_path / "bare"
-    root.mkdir()
-    (root / "config.toml").write_text(f'[studio]\ncache = "{root}/cache"\ndata = "{root}/data"\n')
-    text = page(start(root), LIVE)
-    assert "Build a reference" in words(text) and 'href="/mechanisms/new"' in text
-
-
-# while it is on ----------------------------------------------------------------------------
-def test_a_good_host_is_shown_with_its_receipts(client, setting):  # noqa: F811
-    _, rule, behind = setting
-    behind(taste=1)
-    turn_on(client, rule)
-    said = words(page(client, LIVE))
-    assert "Alpha" in said and "The first call starts a verification" in said and "No calls yet" in said
+# the panels ----------------------------------------------------------------------------------
+def test_a_verified_model_shows_its_host_its_result_and_its_hosts(client, setting):  # noqa: F811
+    guard, behind = setting
+    behind()
     assert call(client).status_code == 200
     text = page(client, LIVE)
     said = words(text)
-    assert "Matches" in said and "Calls go through" in said and "after 4 more calls" in said
+    assert "Verified" in said and "model-x through Alpha" in said and "Next after 9 more calls." in said and re.search(r"Verified (just now|1 minute ago)\.", said)
+    assert 'data-outcome="match"' in text and re.search(r'href="/reports/[\w-]+"', text)
+    hosts_part = words(part(text, "model-x"))
+    assert "Alpha $2.00 and $6.00 In use" in hosts_part and "Beta $3.00 and $9.00 Not tried" in hosts_part
     row = words(part(text, "Receipts"))
-    assert "Alpha" in row and "$0.0007" in row and "40" in row and "Paid" in row
-    assert re.search(r"Calls paid 1 ", said) and re.search(r"Router reported for calls \$0\.0007", said) and "Router reported for verifying $" in said
-    assert "Router reported" in words(part(text, "Receipts")) and "what the router reported" in text, "a cost is what the router said, and no more"
-    assert "The next call is refused before it is sent" in said and "up to 5 of them" in said, "a hold is told with the number of the rule"
-    assert re.search(r'href="/reports/[\w-]+"', text)
+    assert "Alpha" in row and "$0.0007" in row and "Paid" in row
+    assert re.search(r"Calls paid 1 ", said) and "Router reported for verifying $" in said
+    assert re.search(r'data-live="\d+"', text), "the page asks for itself again while it is on"
 
 
-def test_a_host_that_differs_is_held_until_somebody_lets_it_through(client, setting):  # noqa: F811
-    _, rule, behind = setting
+def test_a_model_whose_hosts_differ_is_held_until_somebody_lets_its_calls_through(client, setting):  # noqa: F811
+    guard, behind = setting
     router = behind(taste=2)
-    turn_on(client, rule)
     assert call(client).status_code == 422
     text = page(client, LIVE)
     said = words(text)
-    assert "Differs" in said and "Its calls are refused before they are sent, so nothing is paid for them" in said and "Let it through" in said and "Held back 1" in said
-    assert "Held back" in words(part(text, "Receipts")) and "$0" in words(part(text, "Receipts"))
-    assert send(client, "allow") == LIVE and "You let it through" in words(page(client, LIVE))
-    assert call(client).status_code == 200 and len(router.calls) == 1
+    assert "Held" in said and "No host of model-x passed." in said and "Let calls through" in said and 'data-outcome="differs"' in text
+    assert "Beta $3.00 and $9.00 Differs" in words(part(text, "model-x"))
+    assert "Held back 1" in said and "Held back" in words(part(text, "Receipts"))
+    assert send(client, "allow", model=MODEL) == LIVE and "You let its calls through" in words(page(client, LIVE))
+    assert call(client).status_code == 200 and len(router.calls) == 1 and "Let through" in words(part(page(client, LIVE), "Receipts"))
 
 
-def test_it_can_be_verified_by_hand(client, setting):  # noqa: F811
-    guard, rule, behind = setting
-    router = behind(taste=1)
-    turn_on(client, rule)
-    assert send(client, "verify") == LIVE
-    assert "Add your OpenRouter key" in words(page(client, LIVE)) and not router.requests
-    guard.home.save_key("openrouter", KEY)
-    send(client, "verify")
-    assert "Matches" in words(page(client, LIVE)) and behind.rounds() == 1
+def test_a_model_without_a_verification_has_a_button_to_build_one(client, setting):  # noqa: F811
+    _, behind = setting
+    behind()
+    assert call(client, body("other/model-y")).status_code == 200
+    text = page(client, LIVE)
+    said = words(text)
+    assert "Not verified" in said and "No verification exists for model-y yet." in said and "Build a verification" in said
+    assert 'href="/mechanisms/new?model=other/model-y"' in text and "Not verified" in words(part(text, "Receipts"))
 
 
-def test_a_verification_by_hand_takes_the_saved_key_and_never_the_one_of_a_call(client, setting):  # noqa: F811
-    guard, rule, behind = setting
-    router = behind(taste=1)
-    turn_on(client, rule)
-    assert call(client).status_code == 200 and behind.rounds() == 1
-    assert {asked.header("authorization") for asked in router.requests} == {f"Bearer {KEY}"}, "the questions that a call starts go out with its key"
+def test_sessions_of_a_model_are_listed_and_live_now_for_30_seconds():
+    now = 1_800_000_000.0
+    made = lambda name, ago, model=MODEL: SimpleNamespace(id=name, title=name.title(), claimed_model=model, ended=now - ago)
+    sessions = [made("fresh", 29), made("quiet", 31), made("older", 29 * 60), made("gone", 31 * 60), made("other", 5, "other/model-y")]
+    listed = live.sessions_of(sessions, MODEL, now)
+    assert [(s["id"], s["live"]) for s in listed] == [("fresh", True), ("quiet", False), ("older", False)]
+    assert live.in_play(sessions, [], now) == ["other/model-y", MODEL], "newest first"
+    assert live.in_play([], [{"model": MODEL, "at": now - HOUR + 1}, {"model": "x/old", "at": now - HOUR - 1}], now) == [MODEL]
+
+
+def test_no_page_view_reads_the_list_or_asks_a_host(client, setting):  # noqa: F811
+    guard, behind = setting
+    router = behind()
+    assert call(client).status_code == 200
     asked = len(router.requests)
-    send(client, "verify")
+    lists(guard, *LADDER[:2], age=-time.time() + guard.clock() + 2 * HOUR)  # a list older than an hour is read again only for a verification
+    for _ in range(3):
+        page(client, LIVE)
+    assert len(router.requests) == asked
+
+
+def test_it_can_be_verified_by_hand_with_the_saved_key_alone(client, setting):  # noqa: F811
+    guard, behind = setting
+    router = behind()
+    assert call(client).status_code == 200 and behind.rounds() == 1
+    asked = len(router.requests)
+    send(client, "verify", model=MODEL)
     assert "Add your OpenRouter key under Keys to verify from this page." in words(page(client, LIVE))
-    assert len(router.requests) == asked and behind.rounds() == 1, "the key of the call that came before is not there to use"
+    assert len(router.requests) == asked, "the key of the call that came before is not there to use"
     guard.home.save_key("openrouter", "a-saved-key-0c4e81b7d2")
-    send(client, "verify")
+    send(client, "verify", model=MODEL)
+    while guard.verifying(MODEL) is not None:
+        time.sleep(0.02)
     assert behind.rounds() == 2 and {a.header("authorization") for a in router.requests[asked:]} == {"Bearer a-saved-key-0c4e81b7d2"}
 
 
-# what verifying may cost --------------------------------------------------------------------
-def test_what_verifying_may_cost_in_an_hour_is_chosen_with_the_rule(client, setting):  # noqa: F811
-    _, rule, _ = setting
-    text = page(client, LIVE)
-    assert re.search(r'name="cap" value="1" checked', text) and all(f'name="cap" value="{value}"' in text for value in ("0.25", "5", "25"))
-    assert "$0.25" in words(text) and "no new one starts" in words(text)
-    assert send(client, "choose", model=MODEL, host="alpha/us", mechanism=list(rule.mechanisms), every="25", hold="yes", cap="25") == LIVE
-    assert re.search(r'name="cap" value="25" checked', page(client, LIVE)), "it is kept with the other choices while somebody chooses"
-    turn_on(client, rule, cap="5")
-    assert client.app.state.gate.rule.cap == 5.0 and "$5.00 in one hour" in words(page(client, LIVE))
-    assert re.search(r'name="cap" value="5" checked', page(client, f"{LIVE}?change=1"))
-    turn_on(client, rule, cap="a lot")
-    assert client.app.state.gate.rule.cap == 1.0, "what is no choice is the usual amount"
-
-
-def test_the_page_says_when_a_host_that_could_not_be_verified_is_asked_again(client, setting):  # noqa: F811
-    guard, rule, behind = setting
-    router = behind(taste=1)
-    router.bend = no_credit
-    clock = client.app.state.gate.clock = Clock()
-    turn_on(client, rule)
-    assert call(client).status_code == 422
-    asked, said = len(router.requests), words(page(client, LIVE))
-    assert "It could not be verified." in said and f"The host is asked again with the first call after {minute(clock.now + 60)}." in said and "Let it through" in said
-    answer = call(client)
-    assert answer.status_code == 422 and f"is asked again with the first call after {minute(clock.now + 60)}" in answer.json()["error"]["message"]
-    assert len(router.requests) == asked
-    router.bend = lambda number, asked: None
-    guard.home.save_key("openrouter", KEY)
-    send(client, "verify")
-    assert "Matches" in words(page(client, LIVE)), "somebody who starts one by hand does not wait"
-
-
-def test_the_page_says_when_the_hour_cost_what_is_allowed(client, setting):  # noqa: F811
-    guard, rule, behind = setting
-    behind(taste=1)
-    gate = client.app.state.gate
-    clock = gate.clock = Clock()
-    turn_on(client, rule)
-    gate.paid(gate.rule, 1.25)
-    sentence = f"Verifying this host cost up to $1.25 in the last hour, which reaches the $1.00 you allow, so it is not asked again before {minute(clock.now + 3600)}."
-    answer = call(client)
-    assert answer.status_code == 422 and sentence in answer.json()["error"]["message"]
-    assert sentence in words(page(client, LIVE)) and "Let it through" in words(page(client, LIVE))
-    guard.home.save_key("openrouter", KEY)
-    send(client, "verify")
-    assert sentence in words(page(client, LIVE)) and behind.rounds() == 0, "one that is started by hand costs money as well"
-    send(client, "allow")
-    assert call(client).status_code == 200
-    clock.now += 3600
-    send(client, "verify")
-    assert "Matches" in words(page(client, LIVE)) and behind.rounds() == 1
-
-
-def test_only_telling_says_so(client, setting):  # noqa: F811
-    _, rule, behind = setting
-    behind(taste=2)
-    turn_on(client, rule, hold="")
-    assert call(client).status_code == 200
-    said = words(page(client, LIVE))
-    assert "Differs" in said and "Its calls still go through" in said and "Let it through" not in said
-
-
-def test_it_can_be_changed_and_turned_off(client, setting):  # noqa: F811
-    _, rule, _ = setting
-    turn_on(client, rule)
-    text = page(client, f"{LIVE}?change=1")
-    assert "Turn on" not in words(text) and "Save" in words(text) and re.search(r'name="every" value="5" checked', text)
-    turn_on(client, rule, every="50")
-    assert client.app.state.gate.rule.every == 50
-    assert send(client, "off") == LIVE and client.app.state.gate.rule is None and "Turn on" in words(page(client, LIVE))
-
-
-def test_the_page_follows_the_calls_by_itself(client, setting):  # noqa: F811
-    _, rule, _ = setting
-    assert "data-live" not in page(client, LIVE), "a form somebody fills in stays as it is"
-    turn_on(client, rule)
-    assert re.search(r'data-live="\d+"', page(client, LIVE))
-
-
 def test_neither_the_key_nor_a_word_of_a_session_is_on_the_page(client, setting):  # noqa: F811
-    _, rule, behind = setting
-    behind(taste=1)
-    turn_on(client, rule)
+    _, behind = setting
+    behind()
     call(client)
     text = page(client, LIVE)
     assert not shown_of(KEY, text, least=6) and "goes in a pie" not in text and "A ripe " not in text
@@ -275,7 +180,7 @@ def test_neither_the_key_nor_a_word_of_a_session_is_on_the_page(client, setting)
 def test_opencode_is_connected_and_disconnected_by_a_press(client, tmp_path):
     said = words(page(client, LIVE))
     assert "Connect OpenCode" in said and not plugin(tmp_path).exists()
-    assert "This puts a small plugin into ~/.config/opencode/plugins/oiv. Your own config is not touched, and disconnecting deletes that folder." in said
+    assert "This puts a small plugin into ~/.config/opencode/plugins/oiv. Your own config stays as it is, and disconnecting deletes that folder." in said
     assert send(client, "connect") == LIVE
     kept = json.loads((plugin(tmp_path) / "oiv.json").read_text())
     assert kept["address"] == "http://127.0.0.1:80/v1" and re.fullmatch(r"[0-9a-f]{64}", kept["secret"])

@@ -59,6 +59,13 @@ def in_play(sessions, receipts: list[dict], now: float) -> list[str]:
     return [name for _, name in sorted(seen.values(), reverse=True)]
 
 
+def sessions_of(sessions, model: str, now: float) -> list[dict]:
+    """The sessions of a model that changed in the past 30 minutes, newest first. One that changed in the past 30 seconds is live now."""
+    mine = sorted((s for s in sessions if _model(s.claimed_model) == _model(model) and isinstance(changed(s), (int, float)) and now - CHANGED <= changed(s)),
+                  key=changed, reverse=True)
+    return [{"id": s.id, "title": words.shown(s.title or s.id), "live": now - changed(s) < NOW} for s in mine]
+
+
 def cost_of(gate: Gate, library, model: str) -> float | None:
     """The most one verification of the cheapest host of a model costs, or None when that cannot be said."""
     ladder = gate.ladder(model)
@@ -73,9 +80,7 @@ def cost_of(gate: Gate, library, model: str) -> float | None:
 def panel(gate: Gate, now: Now, model: str, at: float) -> dict:
     """What the page shows about one model in play."""
     name, library = words.short_model(model), now.library
-    mine = sorted((s for s in now.workspace.sessions if _model(s.claimed_model) == _model(model) and isinstance(changed(s), (int, float))
-                   and at - CHANGED <= changed(s)), key=changed, reverse=True)
-    sessions = [{"id": s.id, "title": words.shown(s.title or s.id), "live": at - changed(s) < NOW} for s in mine]
+    sessions = sessions_of(now.workspace.sessions, model, at)
     found = {"id": keyed(model), "name": model, "model": name, "sessions": sessions, "build": "", "allow": False, "verify": False,
              "host": "", "said": "", "quiet": "", "hosts": [], "report": ""}
     blocker = "" if gate.choices(model) else gate.blocker(model)
