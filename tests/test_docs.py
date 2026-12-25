@@ -323,7 +323,7 @@ def test_the_reference_spec_names_every_kind_and_every_statistic():
     for name in (*KINDS, *STATISTIC_KEYS, "probe-runs", "folder", "same_service", "seed", "seeds", "weights"):
         assert f"`{name}`" in text, name
     listed = ", ".join(f"`{kind}`" for kind in KINDS[:-1]) + f" or `{KINDS[-1]}`"
-    assert text.count(listed) == 2 and "any other kind than these three" in text
+    assert text.count(listed) == 2 and "OIV refuses a reference of any other kind" in text
 
 
 def test_the_seeds_paragraph_names_every_mechanism_that_reads_a_seed_of_its_own():
@@ -777,7 +777,7 @@ def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_c
     from oiv import pipeline
     section = " ".join(part(doc("spec/reference.md"), "A reference in the config").split())
     assert "`kind`, `weights` and `model` come from the folder's `reference.json`" in section
-    assert "is refused" in section and "`label` and `same_service` are yours to set" in section
+    assert "OIV refuses an entry that gives another value" in section and "`label` and `same_service` are yours to set" in section
     code = inspect.getsource(pipeline._held_to_its_folder)
     assert 'for setting in ("kind", "weights", "model")' in code
     assert '"label" in config.stated' in code and '"same_service" in config.stated' in code
@@ -801,7 +801,7 @@ def test_the_reference_spec_says_what_the_scale_does_with_honest_runs_and_with_h
     whole = " ".join(doc("spec/reference.md").split())
     assert "No mechanism reads it" not in whole
     assert f"| `{evidence.ELSEWHERE}` |" in doc("spec/reference.md") and "reads it as an honest setup" in whole
-    assert "the Attack page does not offer it" in whole
+    assert "The Attack page does not offer it" in whole
     brought = SimpleNamespace(altered=[SimpleNamespace(name=f"{evidence.ELSEWHERE}--other-software", answers=[]), SimpleNamespace(name="4-bit--small.copy", answers=[])])
     assert [name for name, _ in attack.copies(brought)] == ["4-bit--small.copy"]
 
@@ -1042,7 +1042,7 @@ def test_the_reference_spec_says_a_file_an_entry_names_has_to_exist():
     from oiv.references import probe_runs as read_in_place
     section = " ".join(part(doc("spec/reference.md"), "A reference read from probe-run files").split())
     assert "A file that one of these three settings names has to exist" in section
-    assert "would change what a session is held against" in section
+    assert "would change what OIV holds a session against" in section
     # one refusal in the code for each of the three settings
     assert inspect.getsource(read_in_place._load).count("does not exist") == 3
 

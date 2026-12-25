@@ -157,7 +157,7 @@ def test_the_spec_states_the_shapes_a_folder_is_held_to():
     text = (Path(__file__).resolve().parents[1] / "spec" / "reference.md").read_text(encoding="utf-8")
     start = text.index("## A reference as a folder")
     section = " ".join(text[start:text.index("\n## ", start + 1)].split())
-    for words in ("held to these shapes when it is loaded", "names the file and the field", "the line too", "a whole number",
+    for words in ("holds a folder to these shapes when it loads it", "names the file and the field", "the line too", "a whole number",
                   "as a list of text", "`true` when", "`false` when not", "each a number", "`null` counts as left out for `weights`",
                   "`null` counts as left out for `a`, `pt` and `first`", "`NaN` and `Infinity`", "one JSON object", "`12.0`",
                   "no other"):
