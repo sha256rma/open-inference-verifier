@@ -178,7 +178,7 @@ def test_the_list_and_an_answer_look_at_no_reference(own, monkeypatch):
 
 def test_the_mechanisms_can_be_picked(studio):
     text = part(page(studio, f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}"), "Verification")
-    assert "Trusted source Example Lab Change" in words(text)
+    assert "Compared with Maker's service" in words(text) and "Example Lab" not in words(text)
     for name in ("token-count", "first-token", "text-audit"):
         assert re.search(rf'<input type="checkbox" role="switch" name="mechanism" value="{name}" checked', text), name
     assert "Nothing is sent." in words(text)
@@ -186,7 +186,7 @@ def test_the_mechanisms_can_be_picked(studio):
 
 def test_a_session_of_a_model_without_a_reference(studio):
     text = part(page(studio, f"/sessions/{session_id(studio, None, 'gamma')}"), "Verification")
-    assert "Example Lab has no reference for this model." in words(text) and "Build a mechanism for it" in words(text)
+    assert "Example Lab has no reference for this model." in words(text) and "Build a verification" in words(text)
     assert "Verify inference" not in words(text)
 
 
@@ -226,7 +226,7 @@ def test_a_session_that_asked_other_questions_offers_to_build_a_mechanism_for_it
     page(own, "/")  # the next page finds the new file
     some = session_id(own, "late", "fp8_other")
     said = verification(own, f"/sessions/{some}")
-    assert "The reference holds none of these questions." in said and "Build a mechanism for it" in said and "Verify inference" not in said
+    assert "The reference holds none of these questions." in said and "Build a verification" in said and "Verify inference" not in said
 
 
 def test_a_session_that_asked_other_questions_is_told_so_when_one_mechanism_has_a_reason_of_its_own(tmp_path):
@@ -235,7 +235,7 @@ def test_a_session_that_asked_other_questions_is_told_so_when_one_mechanism_has_
     write_jsonl(root / "runs" / "late" / "fp8_other.jsonl", [line("t9-weather", "Rain", ts=LATE + i, provider="hub:Late") for i in range(4)])
     client = start(root, admin=True)
     said = verification(client, f"/sessions/{session_id(client, 'late', 'fp8_other')}")
-    assert "The reference holds none of these questions." in said and "Build a mechanism for it" in said
+    assert "The reference holds none of these questions." in said and "Build a verification" in said
 
 
 def test_a_session_without_an_answer_opens_and_offers_nothing(own, tmp_path):

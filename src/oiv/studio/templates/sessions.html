@@ -137,7 +137,7 @@
       <div class="result" data-outcome="{{ panel.result.outcome }}" role="status">
         {{ ui.outcome(panel.result.outcome, big=true, proof=session.kind == "proof") }}
         <p>{{ panel.result.said }}</p>
-        {% if panel.result.took %}<p class="result-took">{{ panel.result.took }}</p>{% endif %}
+        {% if frame.admin and panel.result.took %}<p class="result-took">{{ panel.result.took }}</p>{% endif %}
         <div class="result-acts"><a class="button" href="/reports/{{ panel.result.report }}">Open the report</a>{% if frame.admin %}<a class="button" href="/attack?report={{ panel.result.report }}">Attack this result</a>{% endif %}</div>
       </div>
       {% elif panel.state == "running" %}
@@ -145,20 +145,22 @@
       {% elif panel.state == "failed" %}
       <div class="trouble" role="alert"><p>{{ panel.trouble }}</p>{% if panel.detail %}<p class="small">{{ panel.detail }}</p>{% endif %}</div>
       {% endif %}
-      {% if panel.trusted %}
-      <div class="trusted"><span class="soft">Trusted source</span><strong>{{ panel.trusted }}</strong>{% if frame.admin %}<a href="/mechanisms">Change</a>{% endif %}</div>
-      {% elif panel.pinned %}
-      <div class="trusted"><span class="soft">In place of a reference</span><strong>The fingerprints of what you trust</strong><span class="soft">From the model's maker or from somebody else you trust.</span></div>
-      {% else %}
-      <div class="trusted"><span class="soft">In place of a reference</span><strong>No fingerprints named yet</strong><span class="soft">Name the ones you trust as <code>trusted</code> in your config file, from the model's maker or from somebody else you trust. Until then a proof that holds reads Can’t tell.</span></div>
+      {% if panel.compared %}
+      <p class="soft compared">Compared with {{ panel.compared }}</p>
+      {% elif session.kind == "proof" and panel.pinned %}
+      <div class="trusted"><strong>Compared with the fingerprints you trust</strong><span class="soft">They come from the model's maker or from somebody else you trust.</span></div>
+      {% elif session.kind == "proof" %}
+      <div class="trusted"><strong>No fingerprints named yet</strong><span class="soft">Name the ones you trust as <code>trusted</code> in your config file. Until then a proof that holds reads Can’t tell.</span></div>
       {% endif %}
       {% if panel.state == "key" %}
       <div class="nothing"><p>{{ panel.ask.host }} has to be asked a few short questions, and that needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
       {% elif panel.state == "none" %}
-      <div class="nothing"><p>{{ panel.why }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a mechanism for it</a>{% endif %}</div>
-      {% else %}
+      <div class="nothing"><p>{{ panel.why if frame.admin or not panel.build else "There is no verification for this model yet." }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}</div>
+      {% elif frame.admin %}
       <h3 class="group-name">Verification mechanisms</h3>
       <ul class="mechanisms">{% for card in panel.cards %}{% if panel.state in ("ready", "failed") or card.parts %}{{ mechanism(card) }}{% endif %}{% endfor %}</ul>
+      {% else %}
+      {% for card in panel.cards if card.decides %}{% for part in card.parts if not part.note %}<div class="finding" data-key="{{ part.method }}">{{ ui.scale(part.scale, panel.state == "running") }}</div>{% endfor %}{% endfor %}
       {% endif %}
       {% if panel.state in ("ready", "failed") %}
       <button class="button main wide large" type="submit">Verify inference</button>

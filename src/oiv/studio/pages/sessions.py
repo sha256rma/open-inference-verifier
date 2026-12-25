@@ -316,7 +316,9 @@ def add(app: FastAPI, studio: Studio) -> None:
         can = [c for c in choices if c.how != "cannot"] if session.kind != proofs.KIND or not session.error else []
         last = studio.reports.last_for(session.id)
         shown = {
-            "trusted": library.trusted().name if session.kind != proofs.KIND else "", "state": "ready" if can else "none" if key else "key", "run": run if job else "",
+            # what the answers get compared with, by the reference's own label and never by the service it came from
+            "compared": next((c.reference.label for c in [*can, *choices] if c.reference is not None and session.kind != proofs.KIND), ""),
+            "state": "ready" if can else "none" if key else "key", "run": run if job else "",
             # A proof counts for a model only against fingerprints the config names, so the pane says when it names none.
             "pinned": session.kind == proofs.KIND and any(library.terms(c.mechanism)["trusted"] for c in choices),
             # The mechanisms that decide come first, since the scale is what the pane is about.
@@ -405,12 +407,14 @@ def add(app: FastAPI, studio: Studio) -> None:
         session = now.workspace.session(session_id)
         if session is None:
             return studio.not_found(request, "session")
-        chosen, library = set(sent.getlist("mechanism")), now.library
+        library = now.library
         try:
             turns = opened.turns(session)
         except SourceError:  # its page says why
             return RedirectResponse(f"/sessions/{session_id}", status_code=303)
         choices, plans = choices_for(library, session, turns)
+        # Only the admin picks mechanisms. Everybody else gets every one that is on, as the pane promised.
+        chosen = set(sent.getlist("mechanism")) if studio.admin() else {c.mechanism.id for c in choices if c.mechanism.on}
         choices, key = [c for c in choices if c.mechanism.id in chosen], library.home.key(asking.KEY)
         if not any(c.how in ("saved", "proof") or c.how == "ask" and key for c in choices):
             return RedirectResponse(f"/sessions/{session_id}", status_code=303)

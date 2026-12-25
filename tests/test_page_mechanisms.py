@@ -68,7 +68,7 @@ def test_the_trusted_source_is_on_top_and_can_be_changed(own):
     assert re.search(r'name="source" value="own" checked', text) and not rows(text)
     assert "You have built no mechanism yet" in words(text)
     chosen = words(part(page(own, f"/sessions/{session_id(own, 'audit1', 'fp8_other2')}"), "Verification"))
-    assert "Trusted source Yourself" in chosen and "Verify inference" not in chosen and "Build a mechanism" in chosen
+    assert "Compared with" not in chosen and "Verify inference" not in chosen and "Build a verification" in chosen
 
 
 def test_a_source_that_does_not_exist_changes_nothing(own):
@@ -312,7 +312,7 @@ def test_another_source_can_be_added_and_is_trusted_from_then_on(own, lab):
     assert (source.name, source.kind, source.address) == ("Second Lab", "other", lab.url) and re.search(rf'value="{source.id}" checked', box)
     assert "Second Lab 1 reference" in words(box) and TOKEN not in box
     chosen = words(part(page(own, f"/sessions/{session_id(own, 'audit1', 'fp8_other2')}"), "Verification"))
-    assert "Trusted source Second Lab" in chosen and "Verify inference" in chosen
+    assert "Compared with the second lab's run" in chosen and "Second Lab" not in chosen and "Verify inference" in chosen
     other = session_id(own, "audit1", "fp8_other2")
     press(own, other)
     assert [held["label"] for held in own.app.state.studio.reports.last_for(other)["reference"]] == ["the second lab's run"]

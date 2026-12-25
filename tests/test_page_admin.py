@@ -4,7 +4,7 @@ import re
 import pytest
 
 from conftest import build_audit_world, press
-from studio_kit import page, session_id, start
+from studio_kit import page, part, session_id, start, words
 
 OWNED = ("/mechanisms", "/attack")
 
@@ -75,3 +75,55 @@ def test_no_regular_page_links_to_the_owners_pages_without_admin(plain):
         links = re.findall(r'(?:href|action|formaction)="(/(?:mechanisms|attack)[^"]*)"', text)
         # the one way in that stays open builds a verification for a session that has none
         assert all(re.fullmatch(r"/mechanisms/new\?session=[0-9a-z]+", link) for link in links), (path, links)
+
+
+# the Verification pane -------------------------------------------------------------------------
+NAMES = ("Text audit", "Token count", "First-token", "first-token", "token count", "mechanism")
+
+
+@pytest.fixture
+def fresh(tmp_path):
+    return start(build_audit_world(tmp_path / "world"))
+
+
+def test_somebody_who_is_no_admin_sees_one_button_and_what_the_answers_get_compared_with(plain):
+    pane = part(page(plain, f"/sessions/{session_id(plain, 'audit1', 'wl_node_same1')}"), "Verification")
+    said = words(pane)
+    assert "Verify inference" in said and "Compared with Maker's service" in said
+    assert 'name="mechanism"' not in pane and 'role="switch"' not in pane and not any(name in said for name in NAMES), said
+    assert "Trusted source" not in said and "Example Lab" not in said and "Change" not in said
+
+
+def test_the_admin_keeps_the_mechanisms_and_their_switches(owner):
+    pane = part(page(owner, f"/sessions/{session_id(owner, 'audit1', 'wl_node_same1')}"), "Verification")
+    said = words(pane)
+    assert 'role="switch" name="mechanism" value="text-audit"' in pane and "Text audit" in said and "Compared with Maker's service" in said
+    assert "Trusted source" not in said and "Example Lab" not in said
+
+
+def test_a_press_by_somebody_who_is_no_admin_uses_every_mechanism_that_is_on_whatever_the_form_says(fresh):
+    chosen = session_id(fresh, "audit1", "fp8_other2")
+    where = press(fresh, chosen, "token-count").headers["location"]
+    job = fresh.app.state.studio.jobs.latest("verify", chosen)
+    assert job.view["chosen"] == {"token-count", "first-token", "text-audit"}
+    pane = part(page(fresh, where), "Verification")
+    said = words(pane)
+    assert "Differs" in said and "Open the report" in said and pane.count('<svg class="scale"') == 1
+    assert "Attack this result" not in said and not any(name in said for name in NAMES), said
+    assert "Verify again" in said
+
+
+def test_a_press_by_the_admin_uses_the_mechanisms_the_form_names(tmp_path):
+    client = start(build_audit_world(tmp_path / "world"), admin=True)
+    chosen = session_id(client, "audit1", "fp8_other2")
+    press(client, chosen, "token-count")
+    assert client.app.state.studio.jobs.latest("verify", chosen).view["chosen"] == {"token-count"}
+
+
+def test_a_model_without_a_verification_offers_to_build_one(plain, owner):
+    for client in (plain, owner):
+        gamma = session_id(client, None, "gamma")
+        pane = part(page(client, f"/sessions/{gamma}"), "Verification")
+        said = words(pane)
+        assert f'href="/mechanisms/new?session={gamma}">' in pane and "Build a verification" in said and "Verify inference" not in said
+    assert not any(name in words(part(page(plain, f"/sessions/{session_id(plain, None, 'gamma')}"), "Verification")) for name in NAMES)

@@ -102,7 +102,7 @@ form.inline .link { font-size: 14px; }
 .trusted { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .trusted .soft { flex: 1 0 100%; font-size: 13px; }
 .trusted strong { min-width: 0; overflow-wrap: anywhere; }
-.trusted a { margin-left: auto; font-size: 14px; }
+.compared { font-size: 13px; }
 .group-name { margin-bottom: -8px; color: var(--ink-2); font-size: 13px; }
 .mechanisms { display: grid; border: 1px solid var(--line); border-radius: 8px; }
 .mechanism { padding: 12px 14px; }
