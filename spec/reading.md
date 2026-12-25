@@ -7,8 +7,9 @@ answers on the scale and weighs nothing in decibans. Of the mechanisms on this p
 the token count and the first-token probabilities, as notes beside the scale
 ([results.md](results.md)).
 
-A reading measures a session against a reference. A rule produces one each time it fires ([rules.md](rules.md)). `oiv replay` runs the rules on every past session and
-weighs each reading in decibans. It takes a session's result from the weighed readings.
+A reading measures a session against a reference. A rule produces one each time it fires
+([rules.md](rules.md)). `oiv replay` runs the rules on every past session and weighs each
+reading in decibans. It takes a session's result from the weighed readings.
 
 <p align="center">
   <img src="../docs/figures/decibans.svg" width="100%" alt="A reading is weighed in decibans. At minus 3 dB or lower the session differs from the reference, at plus 3 dB or higher it matches, and in between there are not enough answers yet. One reading counts for 20 dB at most.">
@@ -40,11 +41,13 @@ A host reports how many tokens it counted in each prompt. The same model behind 
 chat template counts the same number for the same prompt. A different count on a known prompt
 shows that the host tokenized or wrapped the prompt another way.
 
-For each question, `token-count` takes the count the session reported most often and the
-count the reference reported most often. The value counts the questions where the two differ. The mark is 0, so one differing question makes the reading `differs`. A prompt
-with no reported count drops out.
+For each question, `token-count` takes the count the session reported most often and the count
+the reference reported most often. The value counts the questions where the two differ. The
+mark is 0, so one differing question makes the reading `differs`. A prompt with no reported
+count drops out.
 
-In the studio the same count works as a note. It shows as Same or Not the same and decides nothing.
+In the studio the same count works as a note. It shows as Same or Not the same and decides
+nothing.
 
 ## First-token probabilities
 
@@ -106,16 +109,19 @@ same reference.
   `same_service` list. Otherwise it stands on the other side.
 - The rate on a side takes the share of its sessions with the same outcome as the reading.
 
-A rule can give the same reading several times in a row. OIV keeps it as one reading held
-over a stretch of the session. It weighs that reading at the point where the rule first took it. It weighs it again at each later point of the stretch where any session took a reading. The
-weight listed for it comes from the last of these.
+A rule can give the same reading several times in a row. OIV keeps it as one reading held over
+a stretch of the session. It weighs that reading at the point where the rule first took it. It
+weighs it again at each later point of the stretch where any session took a reading. The weight
+listed for it comes from the last of these.
 
-OIV then takes each rate at the cautious end of a one-sided 95% range. That end moves the two rates toward each other. An outcome seen in none of n sessions gets the rate 3/n.
-An outcome seen in all of n gets 1 - 3/n. Counts in between get the exact binomial
-bound, which never sits tighter than the bound for none.
+OIV then takes each rate at the cautious end of a one-sided 95% range. That end moves the two
+rates toward each other. An outcome seen in none of n sessions gets the rate 3/n. An outcome
+seen in all of n gets 1 - 3/n. Counts in between get the exact binomial bound, which never sits
+tighter than the bound for none.
 
-The weight follows `10 * log10(rate on the reference's side / rate on the other side)`. It turns positive when the outcome appears more often on the reference's side. It stays within
-20 dB in either direction unless the rules file sets another `cap`.
+The weight follows `10 * log10(rate on the reference's side / rate on the other side)`. It
+turns positive when the outcome appears more often on the reference's side. It stays within 20
+dB in either direction unless the rules file sets another `cap`.
 
 | A reading weighs 0 dB when | The note it carries |
 |---|---|
@@ -124,12 +130,13 @@ The weight follows `10 * log10(rate on the reference's side / rate on the other 
 | the outcome appears as often on one side as on the other | this outcome is as common on both sides |
 | the two rates stop pointing the same way once each is taken at its cautious end | too few sessions to hold this reading up |
 
-Take 10 sessions on the reference's side that all matched. Take 40 on the other side that all differed. Two sessions share a route. OIV weighs a session on the reference's side
-against 8 and 40. Its match appeared in 8 of 8 and in 0 of 40. OIV takes the rates as
-1 - 3/8 and 3/40, and the reading weighs `10 * log10(0.625 / 0.075)`, about +9.2 dB. OIV
-weighs a session on the other side against 10 and 38. Its difference appeared in 0 of
-10 and in 38 of 38. OIV takes the rates as 3/10 and 1 - 3/38, and the reading weighs
-about -4.9 dB. The side with fewer sessions limits how much a reading can weigh.
+Take 10 sessions on the reference's side that all matched. Take 40 on the other side that all
+differed. Two sessions share a route. OIV weighs a session on the reference's side against 8
+and 40. Its match appeared in 8 of 8 and in 0 of 40. OIV takes the rates as 1 - 3/8 and 3/40,
+and the reading weighs `10 * log10(0.625 / 0.075)`, about +9.2 dB. OIV weighs a session on the
+other side against 10 and 38. Its difference appeared in 0 of 10 and in 38 of 38. OIV takes the
+rates as 3/10 and 1 - 3/38, and the reading weighs about -4.9 dB. The side with fewer sessions
+limits how much a reading can weigh.
 
 OIV counts the rates from the same sessions it then weighs. Leaving a route out of its own
 count reduces that problem and does not remove it.
@@ -147,9 +154,10 @@ such readings yet.
   does not undo differing on another.
 - Otherwise the result comes from the latest reading with the largest weight in either direction.
 
-Without the first rule a match would outweigh every difference in most data. A difference
-can weigh no more than the number of sessions on the reference's own service allows. A
-match can weigh no more than the number of sessions elsewhere allows. The first kind usually has far fewer sessions.
+Without the first rule a match would outweigh every difference in most data. A difference can
+weigh no more than the number of sessions on the reference's own service allows. A match can
+weigh no more than the number of sessions elsewhere allows. The first kind usually has far
+fewer sessions.
 
 The result gets a label once it reaches `label_at` decibans in either direction. That
 stands at 3 dB unless the rules file sets another value.
@@ -168,4 +176,6 @@ stands at 3 dB unless the rules file sets another value.
 | No reference exists for this model yet | no reference is listed for the session's model and reasoning mode |
 | This file could not be read | the session's file could not be opened, or a line of it holds something the format does not allow |
 
-No wording calls a host altered, dishonest or anything of the kind. A match gives evidence that a host serves what the reference's source serves. A difference gives a measured distance from the reference. A reference that cannot be read stops the command, and the command names it.
+No wording calls a host altered, dishonest or anything of the kind. A match gives evidence that
+a host serves what the reference's source serves. A difference gives a measured distance from
+the reference. A reference that cannot be read stops the command, and the command names it.

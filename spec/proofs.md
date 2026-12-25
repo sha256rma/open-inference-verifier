@@ -37,9 +37,9 @@ host. A proof counts for a model only when it holds against these values. Withou
 the verifier has nothing but what the host sent. A proof that holds then gets the result
 Can't tell.
 
-Set `toys` to `true` to let the verifier take a proof of a toy. A toy is a small model
-that people make to try a proof system out. A proof that holds with toys allowed never counts. Leave the
-setting out for a model you pay for.
+Set `toys` to `true` to let the verifier take a proof of a toy. A toy is a small model that
+people make to try a proof system out. A proof that holds with toys allowed never counts. Leave
+the setting out for a model you pay for.
 
 ## A folder
 

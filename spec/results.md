@@ -19,8 +19,8 @@ this page covers the scale of [evidence.md](evidence.md), which the studio reads
 
 The scale is the mechanism named Text audit, `text-audit` in a report. It reads the answers
 one at a time and moves a pointer, measured in points. It stops at the first of two lines
-([evidence.md](evidence.md)). Only the scale says that answers match or differ. OIV holds a
-proof that came with an answer against that proof and nothing else. The proof counts like a
+([evidence.md](evidence.md)). Only the scale says that answers match or differ. For an answer
+that came with a proof, OIV reads that proof and nothing else. The proof counts like a
 reading of the scale ([proofs.md](proofs.md)).
 
 A report words its result in one or two sentences. They say what OIV saw and accuse nobody.
@@ -53,10 +53,11 @@ token probabilities the host did not report.
 | `token-count` | the number of questions where the host counted another number of tokens than the reference | 0, so one question is enough |
 | `first-token` | the mean distance in nats between the probabilities for the first token | 3 times the largest distance an honest sample shows |
 
-You can set a line between 10 and 40 points. A farther line takes more answers. An honest
-host reaches the lower line less often with it ([evidence.md](evidence.md)). OIV ignores a number that fits no line of this scale, such as a mark of the measure before
-it. It uses the usual line. A note finds Same while its value stays at or under its mark. Over the mark it
-finds Not the same.
+You can set a line between 10 and 40 points. A farther line takes more answers. An honest host
+reaches the lower line less often with it ([evidence.md](evidence.md)). OIV ignores a number
+that fits no line of this scale, such as a mark of the measure before it. It uses the usual
+line. A note finds Same while its value stays at or under its mark. Over the mark it finds Not
+the same.
 
 OIV keeps a line or a mark that you moved on the Attack page for that mechanism. It uses the
 new value from then on, for past sessions and live calls. Mechanisms that share a reference
@@ -71,8 +72,9 @@ report any number it likes, so a note never counts toward Matches
 ([evidence.md](evidence.md)).
 
 The notes read the answers the scale looked at. The scale reads one answer to each question
-before it reads a second to any. OIV judges first-token probabilities on the first answer to each question in two cases.
-A question has fewer than ten answers, or the reference holds fewer than thirty.
+before it reads a second to any. With few answers, OIV judges first-token probabilities on the
+first answer to each question. Few means that a question has fewer than ten answers, or that
+the reference holds fewer than thirty.
 
 - The value says how rare each answer's distance is among the honest answers to the same
   question.
@@ -85,8 +87,9 @@ A question has fewer than ten answers, or the reference holds fewer than thirty.
 ## What a host is asked
 
 A session with no answer to a question of the reference says nothing about its host. So OIV
-asks the host. It sends the questions to that one host through the router. Each goes on a connection of
-its own, without a system prompt. The reasoning setting follows how the reference was made. It stays off where the trusted source has such a reference.
+asks the host. It sends the questions to that one host through the router. Each goes on a
+connection of its own, without a system prompt. The reasoning setting follows how the reference
+was made. It stays off where the trusted source has such a reference.
 
 | For | Asked at most |
 |---|---|
@@ -95,8 +98,8 @@ its own, without a system prompt. The reasoning setting follows how the referenc
 | the token count alone | 10 questions, once each |
 
 OIV stops asking as soon as the pointer reaches a line, so it asks no more than the evidence
-needs. It pays for and keeps the calls already on their way. OIV asks a question once for every 4 answers the reference holds to it. The scale cannot
-read it more often.
+needs. It pays for and keeps the calls already on their way. OIV asks a question once for every
+4 answers the reference holds to it. The scale cannot read it more often.
 
 The button says how many requests that makes at most and what they cost at most. OIV stops
 asking before it goes over that. It asks a guarded host in a new random order each time. Where
