@@ -139,12 +139,19 @@ def test_a_model_without_a_verification_has_a_button_to_build_one(client, settin
 
 def test_sessions_of_a_model_are_listed_and_live_now_for_30_seconds():
     now = 1_800_000_000.0
-    made = lambda name, ago, model=MODEL: SimpleNamespace(id=name, title=name.title(), claimed_model=model, ended=now - ago)
+    made = lambda name, ago, model=MODEL: SimpleNamespace(id=name, title=name.title(), claimed_model=model, ended=now - ago, updated=None)
     sessions = [made("fresh", 29), made("quiet", 31), made("older", 29 * 60), made("gone", 31 * 60), made("other", 5, "other/model-y")]
     listed = live.sessions_of(sessions, MODEL, now)
     assert [(s["id"], s["live"]) for s in listed] == [("fresh", True), ("quiet", False), ("older", False)]
     assert live.in_play(sessions, [], now) == ["other/model-y", MODEL], "newest first"
     assert live.in_play([], [{"model": MODEL, "at": now - HOUR + 1}, {"model": "x/old", "at": now - HOUR - 1}], now) == [MODEL]
+
+
+def test_a_session_counts_from_when_its_program_last_changed_it():
+    now = 1_800_000_000.0
+    session = SimpleNamespace(id="long", title="Long", claimed_model=MODEL, ended=now - 3 * HOUR, updated=now - 5)
+    assert live.in_play([session], [], now) == [MODEL], "its last answer is hours old, and its program changed it a moment ago"
+    assert live.sessions_of([session], MODEL, now) == [{"id": "long", "title": "Long", "live": True}]
 
 
 def test_no_page_view_reads_the_list_or_asks_a_host(client, setting):  # noqa: F811

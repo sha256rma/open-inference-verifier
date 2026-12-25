@@ -32,7 +32,7 @@
       {% elif v.built %}
       <h2 data-heading>{{ v.built.name }} is ready</h2>
       <p class="lede">It rests on {{ v.built.holds }} from {{ v.built.label }}, and uses {{ words.several(v.built.methods)|lower }}.</p>
-      <div class="row"><a class="button" href="/mechanisms/references/{{ v.built.reference|urlencode }}">{{ ui.icon("report", 18) }}Open the reference</a><a class="button" href="/live?with={{ v.built.id }}">{{ ui.icon("bolt", 18) }}Use it on live calls</a><a class="button" href="/attack">{{ ui.icon("target", 18) }}Attack it</a></div>
+      <div class="row"><a class="button" href="/mechanisms/references/{{ v.built.reference|urlencode }}">{{ ui.icon("report", 18) }}Open the reference</a><a class="button" href="/live">{{ ui.icon("lock", 18) }}Open Guardrails</a><a class="button" href="/attack">{{ ui.icon("target", 18) }}Attack it</a></div>
       <h3 class="after">Verify a session with it</h3>
       {% if v.built.sessions %}<ul class="picks">{% for s in v.built.sessions %}<li><a href="/sessions/{{ s.id }}"><span>{{ s.name }}</span><span class="soft">{{ s.at }}</span>{{ ui.icon("right", 17) }}</a></li>{% endfor %}</ul>
       {% if v.built.more %}<p class="soft">{{ words.plural(v.built.more, "more session") }} on the <a href="/">Sessions</a> page.</p>{% endif %}

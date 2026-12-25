@@ -37,8 +37,8 @@ SHOWS = {MATCH: "Matches", DIFFERS: "Differs", UNCLEAR: "Can't tell"}
 
 
 def changed(session) -> float | None:
-    """When a session last changed."""
-    return session.ended
+    """When a session last changed. Its program's own time comes first, since a long answer can still be on its way."""
+    return session.updated if session.updated is not None else session.ended
 
 
 def ago(seconds: float) -> str:

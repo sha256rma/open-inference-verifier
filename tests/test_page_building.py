@@ -193,7 +193,8 @@ def test_a_mechanism_is_built_and_a_past_session_is_verified_with_it(world, monk
     (made,) = [m for m in library(world).mechanisms() if m.reference]
     assert made.name == "My model X" and library(world).info(made.reference).label == "Alpha"
     assert "My model X" in words(page(world, "/mechanisms"))
-    assert f'href="/live?with={made.id}"' in text and f'href="/mechanisms/references/{made.reference}"' in text
+    assert '<a class="button" href="/live">' in text and "Open Guardrails" in said and f'href="/mechanisms/references/{made.reference}"' in text
+    assert "/live?with=" not in text and "Use it on live calls" not in said, "Guardrails take the model from the call, so no link names a mechanism"
     assert "There is no session of this model that it can verify yet" in said, "the past ones asked other questions, and nobody knows their hosts"
     assert "Step 1 of 4" in words(page(world, NEW)), "the next one starts anew"
 

@@ -16,7 +16,7 @@
     {% if v.built.sessions %}<ul class="picks">{% for one in v.built.sessions %}<li><a href="/sessions/{{ one.id }}"><span>{{ one.name }}</span><span class="soft">{{ one.at }}</span>{{ ui.icon("right", 17) }}</a></li>{% endfor %}</ul>
     {% if v.built.more %}<p class="soft">{{ words.plural(v.built.more, "more session") }} on the <a href="/">Sessions</a> page.</p>{% endif %}
     {% else %}<p class="soft">There is no session of this model that it can verify yet.</p>{% endif %}
-    <div class="row"><a class="button" href="/live">{{ ui.icon("bolt", 18) }}Open Guardrails</a></div>
+    <div class="row"><a class="button" href="/live">{{ ui.icon("lock", 18) }}Open Guardrails</a></div>
   {% else %}
     <p class="lede">The studio asks {{ s.model }} a set of short questions through your OpenRouter key. The answers stay on this computer.</p>
     {% if v.failed %}<div class="trouble" role="alert"><strong>Nothing was built.</strong> {{ v.failed }}</div>{% endif %}
