@@ -16,7 +16,7 @@ local studio in your browser verifies the sessions you pick and can refuse calls
 fails. OIV is early work. [spec/threats.md](spec/threats.md) says what it leaves open.
 
 <p align="center">
-  <img src="docs/figures/studio-session.png" width="100%" alt="A session open in the studio after it was verified. The list of sessions is on the left and the questions of the open session are in the middle. On the right the result reads Matches, enough after 56 of 440 answers, over a scale that shows the way the pointer took to the upper line, with two notes under it.">
+  <img src="docs/figures/studio-session.png" width="100%" alt="A session from OpenCode open in the studio after a press of Verify inference. The list on the left shows each session's name, project and first words. The middle shows the open message with its tool calls as plain lines. On the right the result reads Matches over a scale, where the pointer reached the upper line after 135 answers.">
 </p>
 
 <sub>A session that was verified, on made-up data.</sub>
@@ -115,8 +115,10 @@ uv run oiv disconnect opencode
 [spec/live.md](spec/live.md) holds the details.
 
 <p align="center">
-  <img src="docs/figures/studio-live.png" width="100%" alt="The Guardrails page as it looked before. One card names the guarded host with its result and what happens to its calls, and a second one says that OpenCode is connected. Four figures count what was paid and held back, and a table holds a receipt for each call.">
+  <img src="docs/figures/studio-live.png" width="100%" alt="The Guardrails page with Guardrails on. One card reads Verified for a model through one host, with the hosts listed cheapest first. A second card reads Not verified for a model without a verification. Under them you choose how often OIV verifies again and what that may cost in an hour. Four figures count the calls paid and held back, and a side card says that OpenCode is connected.">
 </p>
+
+<sub>Guardrails with one verified host, on made-up data.</sub>
 
 ## How a verification works
 
@@ -183,8 +185,10 @@ reference service or yourself. Add a mechanism builds one in four steps.
 4. Start the run, which shows its most cost first.
 
 <p align="center">
-  <img src="docs/figures/studio-mechanisms.png" width="100%" alt="The page of verification mechanisms. The reference source is on top, and a table lists each mechanism with what a host has to send for it, the models it is for, its source and a switch.">
+  <img src="docs/figures/studio-mechanisms.png" width="100%" alt="The page of verification mechanisms as the admin sees it. The reference source is on top. A table lists each mechanism with what a host has to send for it, its models, its source and a switch. Every mechanism has an ATTACK button, and the two admin pages sit at the bottom of the left bar.">
 </p>
+
+<sub>The admin's page of mechanisms, on made-up data.</sub>
 
 ### Attack
 
