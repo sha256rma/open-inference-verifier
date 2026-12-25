@@ -469,7 +469,7 @@ def test_the_evidence_spec_states_what_follows_from_the_numbers_as_the_code_give
     assert {line: cells[0] for line, cells in table(text, "Line").items()} == {f"{line:g}": f"at most {100 * 10 ** (-line / 10):g}%" for line in lines}
     assert "`10 ** (-L / 10)`" in text and f"a chance of at most {10 ** (-evidence.LINE / 10):.0%}" in said
     assert 10 ** (evidence.LINE / 10) == 100 and "odds of 100 to 1" in said
-    assert "ever reaches 100 is at most 1 in 100" in said and "as many as 1 in 100 can read Differs at the usual line" in said
+    assert "ever reaches 100 with a chance of at most 1 in 100" in said and "as many as 1 in 100 can read Differs at the usual line" in said
     assert all(rule.points(n / 1000) <= rule.points(1.0) for n in range(1, 1001)) and "No answer adds more than the most usual one" in said
     assert f"an unusual answer {evidence.SHARE * 10:g} times in 10 (`SHARE`)" in said
     assert "`tests/test_evidence.py`" in text and (ROOT / "tests" / "test_evidence.py").exists()
@@ -477,8 +477,8 @@ def test_the_evidence_spec_states_what_follows_from_the_numbers_as_the_code_give
 
 def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_spec_says():
     text = flat(doc("spec/evidence.md"))
-    assert ("the share of the answers to that question that are less usual than it is, plus a part of the share that are as usual as it is, "
-            "with the new answer counted among those") in text
+    assert ("the share of the answers to that question that are less usual than it is. It adds a part of the share that are as usual as it is. "
+            "OIV counts the new answer among those answers") in text
     # one word. Pear is held twice and Apple once, so a new word is as usual as Apple, and no answer is less usual
     assert evidence._Words(["Pear", "Pear", "Apple"]).add("Fig") == (0.0, 0.5)
     assert evidence._Words(["Pear", "Pear", "Apple"]).add(" pear.") == (0.25, 1.0) and "without case and without punctuation at its edges" in text
@@ -491,8 +491,8 @@ def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_
     seed, question = "0123456789abcdef/session-1", WIDE[0]
     whole = int.from_bytes(hashlib.sha256(f"{seed}\n{question}\n3".encode()).digest()[:8], "big")
     assert evidence.drawn(seed, question, 3) == (whole + 1) / 2 ** 64
-    assert ("The three are joined by line breaks, the first 8 bytes of the hash are read as a whole number, "
-            "and that number plus 1 is divided by 2 to the power of 64") in text
+    assert ("OIV joins the three with line breaks. It reads the first 8 bytes of the hash as a whole number. "
+            "It adds 1 to that number and divides by 2 to the power of 64") in text
     # it says where in the stretch of its equals an answer lands, and the place gives the points
     reference, rule = wide_reference(), Rule()
     assert "one-word" in reference.tests[question.split("-")[0]]["statistics"]
@@ -537,7 +537,7 @@ def test_a_reading_is_made_the_way_the_evidence_spec_says():
     # the order
     order = [Answer("t1-w00", "a"), Answer("t1-w00", "b"), Answer("t1-w01", "c")]
     assert [turn.answer for turn in evidence.in_turn(turns(order))] == ["a", "c", "b"] and "then the second to each" in text
-    assert inspect.signature(ask.run).parameters["workers"].default > 1 and "several calls are on their way at a time" in text
+    assert inspect.signature(ask.run).parameters["workers"].default > 1 and "OIV keeps several calls on their way at a time" in text
     # a reading that stops looks at nothing after it
     result = Judge(wide_reference()).judge(turns(Sampler(taste=2).answers(8, seed=5)), [SCALE], seed="a")
     (found,) = result.parts
