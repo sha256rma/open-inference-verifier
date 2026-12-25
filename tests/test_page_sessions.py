@@ -289,7 +289,7 @@ def test_the_mechanisms_can_be_picked(studio):
     assert "Compared with Maker's service" in words(text) and "Example Lab" not in words(text)
     for name in ("token-count", "first-token", "text-audit"):
         assert re.search(rf'<input type="checkbox" role="switch" name="mechanism" value="{name}" checked', text), name
-    assert "Nothing is sent." in words(text)
+    assert "It sends nothing." in words(text)
 
 
 def test_a_session_of_a_model_without_a_reference(studio):
@@ -365,8 +365,8 @@ def test_a_session_file_that_cannot_be_opened_any_more_is_told_and_nothing_is_me
     file.chmod(0)
     for path in (f"/sessions/{some}", press(own, some).headers["location"]):
         text = page(own, path)
-        assert "This session could not be read. Permission denied." in words(part(text, "Session")) and 'role="alert"' in text
-        assert "Verify inference" not in text and "Build a mechanism" not in text and "while the session cannot be read" in words(part(text, "Verification"))
+        assert "OIV could not read this session. Permission denied." in words(part(text, "Session")) and 'role="alert"' in text
+        assert "Verify inference" not in text and "Build a mechanism" not in text and "while it cannot read the session" in words(part(text, "Verification"))
     question = own.get(f"/sessions/{some}/questions/t1-fruit")
     assert question.status_code == 503 and "Permission denied" in question.text and own.app.state.studio.reports.all() == []
     file.chmod(0o600)
@@ -379,7 +379,7 @@ def test_a_session_file_that_is_a_folder_measures_nothing(tmp_path):
     client = start(root, admin=True)
     some = session_id(client, "late", "folder")
     assert press(client, some).headers["location"] == f"/sessions/{some}" and client.get(f"/sessions/{some}/questions/t1-fruit").status_code == 503
-    assert words(page(client, f"/sessions/{some}")).count("could not be read.") == 1, "the page says it once"
+    assert words(page(client, f"/sessions/{some}")).count("could not read") == 1, "the page says it once"
 
 
 def test_a_reference_that_cannot_be_loaded_stops_no_page_and_is_named(own, tmp_path):
@@ -637,7 +637,7 @@ def test_a_failure_is_said_and_the_button_comes_back(own, monkeypatch):
 
 @pytest.mark.parametrize("error, happened, detail", [
     (RuntimeError("boom"), "The verification stopped.", "RuntimeError: boom"),
-    (CacheError("The cache /made/up/oiv.sqlite could not be used (database or disk is full)."), "The cache could not be used.", "disk is full"),
+    (CacheError("The cache /made/up/oiv.sqlite could not be used (database or disk is full)."), "OIV could not use its saved data.", "disk is full"),
     (RuntimeError(f"refused {DECOY_SECRETS[2]}"), "The verification stopped.", "refused [redacted]"),
 ])
 def test_what_stopped_a_verification_is_told_without_secrets_and_a_new_press_works(wide, monkeypatch, error, happened, detail):
@@ -670,7 +670,7 @@ def test_a_reference_that_goes_away_after_the_press_is_told_and_the_button_comes
     assert "does not exist" in verification(own, led)
     (tmp_path / "away.jsonl").rename(honest)
     said = verification(own, led)
-    assert "The reference could not be loaded." in said and "Verify inference" in said
+    assert "OIV could not load what it compares with." in said and "Verify inference" in said
 
 
 # one question ---------------------------------------------------------------------------------
@@ -769,7 +769,7 @@ def test_after_the_press_a_question_shows_the_real_model_beside_the_host(pressed
     opened = page(client, address)
     assert f"questions/t1-fruit?report={report}" in opened
     said = words(page(client, f"{address.split('?')[0]}/questions/t1-fruit?report={report}"))
-    assert "The host counted 13 tokens in this question. The real model counts 12." in said and "Real model" in said and "pear" in said
+    assert "The host counted 13 pieces of text in this question. The real model counts 12." in said and "Real model" in said and "pear" in said
     rivers = words(page(client, f"{address.split('?')[0]}/questions/t3-rivers?report={report}"))
     assert "The real model" in rivers and "This host" in rivers
 
@@ -815,7 +815,7 @@ def test_a_reference_that_was_replaced_since_the_report_is_not_put_beside_a_ques
 def test_everything_saved_for_an_answer_stays_in_reach(studio):
     chosen = session_id(studio, "audit1", "wl_node_same0")
     said = words(page(studio, f"/sessions/{chosen}/turns/0"))
-    for word in ("Question", "Answer", "Token probabilities", "Every saved field", "Response id", "What the proxy recorded", "Attempts", "Finish reason",
+    for word in ("Question", "Answer", "Token probabilities", "Every saved field", "Response id", "What the recorder saved", "Attempts", "Finish reason",
                  "stop", "Provider reported", "hub:Maker", "audit1-wl_node_same0-0", "%", "bad gateway", "attempt_failed", "retry", "40.0",
                  # hosts and routes stand as they were saved, though a card gives them shorter names
                  "attempt_started", "wl:node-a:alpha", "hub:Alpha", "node-a"):
@@ -867,7 +867,7 @@ def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
                                           encoding="utf-8")
     client = start(tmp_path, admin=True)
     text = page(client, f"/sessions/{session_id(client, None, 'gamma')}/turns/0")
-    assert "Token probabilities" in text and "are not shown" in text and 'class="token"' not in text and "[redacted]" in text and "decoy" not in text
+    assert "Token probabilities" in text and "OIV hides them" in text and 'class="token"' not in text and "[redacted]" in text and "decoy" not in text
 
 
 def test_a_session_whose_maker_named_the_host_is_called_by_it_even_when_nothing_answered(tmp_path):

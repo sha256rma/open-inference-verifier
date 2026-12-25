@@ -122,7 +122,7 @@ def test_a_changed_answer_and_a_changed_proof_do_not(world):
 
 def test_a_program_that_gives_no_answer_is_told(world, monkeypatch):
     (session,) = discover(source(world))
-    with pytest.raises(NotVerified, match="is not there"):
+    with pytest.raises(NotVerified, match="is missing"):
         verify(world / "bin" / "nothing", load(session))
     (session.path / "noisy").touch()
     with pytest.raises(NotVerified, match="gave no result"):

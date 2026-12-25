@@ -2,7 +2,7 @@
 <div class="question">
   {% if q.text %}<p class="question-text">{{ q.text }}</p>{% endif %}
   {% if q.tokens %}
-  <p class="question-tokens"{% if q.tokens.host != q.tokens.reference %} data-off{% endif %}>The host counted {{ words.plural(q.tokens.host, "token") }} in this question. The real model counts {{ q.tokens.reference }}.</p>
+  <p class="question-tokens"{% if q.tokens.host != q.tokens.reference %} data-off{% endif %}>The host counted {{ words.plural(q.tokens.host, "piece") }} of text in this question. The real model counts {{ q.tokens.reference }}.</p>
   {% endif %}
   {% if q.rows %}
   <table class="shares">

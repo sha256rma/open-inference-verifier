@@ -98,7 +98,7 @@ def _file(folder: Path, about: dict, name: str) -> Path:
     if not path.is_relative_to(folder.resolve()) or path == folder.resolve():
         raise ValueError(f"about.json names a file outside the folder as its {name}")
     if not path.is_file():
-        raise ValueError(f"{path.name} is not there")
+        raise ValueError(f"{path.name} is missing")
     return path
 
 
@@ -106,9 +106,9 @@ def _about(folder: Path) -> dict:
     try:
         about = json.loads((folder / "about.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        raise ValueError(f"about.json could not be read ({type(error).__name__})") from None
+        raise ValueError(f"OIV could not read about.json ({type(error).__name__})") from None
     if not isinstance(about, dict) or about.get("format") != FORMAT:
-        raise ValueError(f"about.json is not in the form {FORMAT}")
+        raise ValueError(f"about.json does not follow the form {FORMAT}")
     return about
 
 
@@ -181,9 +181,9 @@ def verify(verifier: Path, proven: Proven, answer: str | None = None, proof: byt
         try:
             ran = subprocess.run(call, capture_output=True, timeout=PATIENCE, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
-            raise NotVerified(f"The verifier took longer than {PATIENCE:g} seconds and was stopped.") from None
+            raise NotVerified(f"The verifier took longer than {PATIENCE:g} seconds, so OIV stopped it.") from None
         except OSError as error:
-            why = "is not there" if isinstance(error, FileNotFoundError) else f"could not be started ({error.strerror})"
+            why = "is missing" if isinstance(error, FileNotFoundError) else f"could not start ({error.strerror})"
             raise NotVerified(f"The verifier {verifier} {why}.") from None
     try:
         said = json.loads(ran.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
@@ -192,7 +192,7 @@ def verify(verifier: Path, proven: Proven, answer: str | None = None, proof: byt
         raise NotVerified(f"The verifier gave no result and ended with status {ran.returncode}.") from None
     if holds is True and ran.returncode != 0:
         # Both have to agree, so that a program that fails after it printed something is never taken for a proof that holds.
-        raise NotVerified(f"The verifier said that the proof holds and then ended with status {ran.returncode}, so its word is not taken.")
+        raise NotVerified(f"The verifier said the proof holds, then ended with status {ran.returncode}. OIV does not trust that answer.")
     if holds is None and said.get("found") not in (CONSISTENT, OTHER, NOT_PASSED, ALARM):
         raise NotVerified(f"The verifier could not tell. {reason}".strip())
     if not any(holds is word for word in (True, False, None)):  # only a plain no is a proof that failed

@@ -42,9 +42,9 @@ CHOICE = "oiv-list"  # the cookie that keeps the platform and the order somebody
 # What a test's questions are called, by the way its answers are compared.
 KINDS = (("one-word", "One-word questions"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
 STOPPED = {
-    "config": "The config file could not be read. Fix it and press the button again.",
-    "reference": "The reference could not be loaded.",
-    "cache": "The cache could not be used.",
+    "config": "OIV could not read the settings file. Fix it and press the button again.",
+    "reference": "OIV could not load what it compares with.",
+    "cache": "OIV could not use its saved data.",
 }
 
 
@@ -78,7 +78,7 @@ class Opened:
         try:
             return self._once((what, session.id, self._stamp(session)), lambda: read(session))
         except OSError as error:
-            raise SourceError(f"This session could not be read. {reason(error)}.") from None
+            raise SourceError(f"OIV could not read this session. {reason(error)}.") from None
 
     def turns(self, session: Session) -> list:
         """The answers of a session that holds some to questions of a reference, and none for one of another kind."""
@@ -101,7 +101,7 @@ def made_here(run: Session) -> list:
     try:
         return load_turns(run)
     except OSError as error:
-        raise SourceError(f"What was asked for this verification could not be read. {reason(error)}.") from None
+        raise SourceError(f"OIV could not read what it asked for this verification. {reason(error)}.") from None
 
 
 def asked_model(session: Session) -> str:
@@ -260,7 +260,7 @@ def question_view(session_id: str, tests: dict, turns: list, question: str, besi
     elif "one-word" in ways and answered:
         tally = Counter(words.shown(turn.answer or "").strip() for turn in answered)
         rows = [{"word": word or "no answer", "host": round(100 * count / len(answered), 1), "reference": None} for word, count in tally.most_common(8)]
-    text = words.shown(mine[0].prompt or "The text of this question was not saved.")
+    text = words.shown(mine[0].prompt or "This question has no saved text.")
     first = ANSWERS + 1 if len(mine) == ANSWERS + 1 else ANSWERS  # one more takes no more room than the line that would hide it
     return {
         "text": text if words.excerpt(text, WHOLE) != text else "", "rows": rows, "reference_texts": lists,
@@ -296,7 +296,7 @@ def add(app: FastAPI, studio: Studio) -> None:
     def nothing(library: Library, session: Session, choices: list[Choice], shown: dict) -> dict:
         """Why no mechanism can run on a session, and what would help."""
         if session.kind == proofs.KIND:
-            shown["why"] = "This answer could not be read, so there is nothing to verify." if session.error else "The config file names no verifier for this proof."
+            shown["why"] = "OIV could not read this answer, so it has nothing to verify." if session.error else "The settings file names no verifier for this proof."
             return shown
         if session.kind == opencode.KIND and any(c.reference is not None for c in choices):
             found = opened.host(session, library)
@@ -305,7 +305,7 @@ def add(app: FastAPI, studio: Studio) -> None:
                             "OpenCode does not save which host answered. The price it paid can tell. Press Find the host.")
             return shown
         whys = [c.why for c in choices]  # one mechanism can have a reason of its own, and what stands in the way of most is told
-        shown["why"] = "No mechanism is there for this session." if not whys else whys[0] if choices[0].reference is None else max(whys, key=whys.count)
+        shown["why"] = "No mechanism fits this session." if not whys else whys[0] if choices[0].reference is None else max(whys, key=whys.count)
         shown["build"] = not choices or any(c.reference is None or c.why == NO_QUESTION for c in choices)
         # Somebody who is no admin reads one plain sentence, unless a reference that is there could not be loaded.
         shown["broken"] = any(c.why.lower().startswith("reference '") for c in choices)
@@ -319,7 +319,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         choices, plans = choices_for(library, session, turns)
         key = library.home.has_key(asking.KEY) if plans else True
         if not key:
-            choices = [c if c.how != "ask" else dataclasses.replace(c, how="cannot", why="It has to ask the host, and there is no key for that yet.") for c in choices]
+            choices = [c if c.how != "ask" else dataclasses.replace(c, how="cannot", why="It asks the host, which needs a key you have not added yet.") for c in choices]
         state = job.state if job else ""  # taken before the view, since work that ends in between is told in full on the next page
         view = job.view if job else {}
         chosen, found = view.get("chosen", set()), view.get("found", {})
@@ -384,7 +384,7 @@ def add(app: FastAPI, studio: Studio) -> None:
                 trouble = trouble if session.error else unread  # the page says already what was wrong when the sessions were read
             view = panel(now, session, turns, run)
             if unread and view["state"] == "none":
-                view.update(why="Nothing can be compared while the session cannot be read.", build=False)
+                view.update(why="OIV cannot compare anything while it cannot read the session.", build=False)
             asked = None
             try:
                 asked = asked_view(view["asked"], view["result"]["report"] if view["result"] else "")
@@ -480,7 +480,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         now = studio.now()
         session = now.workspace.session(session_id) if now.workspace else None
         if session is None:
-            return PlainTextResponse("This session is not there any more.", status_code=404)
+            return PlainTextResponse("This session is gone.", status_code=404)
         made = asking.run_of(studio.home, asked) if asked else session
         try:
             turns, beside = (made_here(made) if asked else opened.turns(session)) if made else [], None

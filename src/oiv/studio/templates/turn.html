@@ -8,21 +8,21 @@
   {% call ui.head("Answer " ~ t.number, name) %}{% endcall %}
   <section class="box">
     <h2>Question</h2>
-    {% if t.prompt %}<pre class="said">{{ t.prompt }}</pre>{% else %}<p class="soft">The text of this question was not saved.</p>{% endif %}
+    {% if t.prompt %}<pre class="said">{{ t.prompt }}</pre>{% else %}<p class="soft">This question has no saved text.</p>{% endif %}
     {% if t.settings %}<p class="soft small">Sent with {{ t.settings }}.</p>{% endif %}
   </section>
   <section class="box">
     <h2>{{ "Answer" if t.ok else "Failure" }}</h2>
-    {% if t.ok %}<pre class="said">{{ t.answer }}</pre>{% else %}<p>The host answered with status {{ t.status }}, so nothing here is judged.</p>{% if t.error %}<pre class="said">{{ t.error }}</pre>{% endif %}{% endif %}
+    {% if t.ok %}<pre class="said">{{ t.answer }}</pre>{% else %}<p>The host answered with status {{ t.status }}, so OIV judges nothing here.</p>{% if t.error %}<pre class="said">{{ t.error }}</pre>{% endif %}{% endif %}
     {% if t.reasoning %}<h3>Reasoning</h3><pre class="said">{{ t.reasoning }}</pre>{% endif %}
   </section>
   {% if t.bars or t.bars_hidden %}
   <section class="box">
-    <h2>Token probabilities</h2>
+    <h2>{{ "Token probabilities" if frame.admin else "Likely words" }}</h2>
     {% if t.bars %}
     <ol class="tokens">{% for b in t.bars %}{{ token(b) }}{% endfor %}</ol>
-    {% if t.more_bars %}<details class="all"><summary>The other {{ t.more_bars|length }} tokens</summary><ol class="tokens">{% for b in t.more_bars %}{{ token(b) }}{% endfor %}</ol></details>{% endif %}
-    {% else %}<p class="soft">They are not shown, because the tokens spell out text that is masked on this page.</p>{% endif %}
+    {% if t.more_bars %}<details class="all"><summary>The other {{ t.more_bars|length }}</summary><ol class="tokens">{% for b in t.more_bars %}{{ token(b) }}{% endfor %}</ol></details>{% endif %}
+    {% else %}<p class="soft">OIV hides them, because they spell out text that this page masks.</p>{% endif %}
   </section>
   {% endif %}
   <section class="box">
@@ -31,13 +31,13 @@
   </section>
   {% if t.proxy or t.proxy_trouble %}
   <section class="box">
-    <h2>What the proxy recorded</h2>
+    <h2>What the recorder saved</h2>
     {% if t.proxy %}
     {{ pairs(t.proxy.request) }}
     {% if t.proxy.attempts %}<h3>Attempts</h3>{% for attempt in t.proxy.attempts %}{{ pairs(attempt) }}{% endfor %}{% endif %}
     {% if t.proxy.events %}<h3>Events</h3>{% for event in t.proxy.events %}{{ pairs(event) }}{% endfor %}{% endif %}
     {% if t.proxy.usage %}<h3>Usage</h3>{{ pairs(t.proxy.usage) }}{% endif %}
-    {% else %}<p class="soft">The proxy's database could not be read just now ({{ t.proxy_trouble }}).</p>{% endif %}
+    {% else %}<p class="soft">OIV could not read the recorder's database ({{ t.proxy_trouble }}).</p>{% endif %}
   </section>
   {% endif %}
 </div>

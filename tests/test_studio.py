@@ -371,7 +371,7 @@ def cut_routes(small):
 BROKEN = {  # how a file breaks, what a page says happened, and what it says is wrong
     "config": (cut_config, "The config file could not be read.", ["the file is not valid TOML"]),
     "rules": (refused_rules, "The rules file could not be read.", ["unknown mechanism 'nope'", "/rules.toml was refused"]),
-    "source": (cut_routes, "A file that a source in the config names could not be read.", ["source 'past': the routes file", "/routes.json could not be read"]),
+    "source": (cut_routes, "A file that a source in the config names could not be read.", ["source 'past': the routes file", "/routes.json is unreadable"]),
 }
 
 

@@ -243,18 +243,18 @@ def _problem(record: dict) -> str | None:
     was stored, so they are safe to keep and to show."""
     status, ts = record.get("status"), record.get("ts")
     if status is not None and not (_real(status) and status == int(status)):
-        return f"status holds {_kind(status)} where a whole number is meant"
+        return f"status holds {_kind(status)} where OIV expects a whole number"
     if ts is not None and not _moment(ts):
-        return f"ts holds {'a number no date goes with' if _real(ts) else _kind(ts)} where seconds since 1970 are meant"
+        return f"ts holds {'a number no date goes with' if _real(ts) else _kind(ts)} where OIV expects seconds since 1970"
     answered = status == 200
     for key in ("t", "q", "a", "model", "prov") if answered else ("t", "q"):
         if record.get(key) is not None and not isinstance(record[key], str):
-            return f"{key} holds {_kind(record[key])} where text is meant"
+            return f"{key} holds {_kind(record[key])} where OIV expects text"
     for key in ("pt", "ct", "rt", "msat", "cost") if answered else ():
         if record.get(key) is not None and not _real(record[key]):
-            return f"{key} holds {_kind(record[key])} where a number is meant"
+            return f"{key} holds {_kind(record[key])} where OIV expects a number"
     if answered and record.get("lp") is not None and not isinstance(record["lp"], list):
-        return f"lp holds {_kind(record['lp'])} where a list is meant"
+        return f"lp holds {_kind(record['lp'])} where OIV expects a list"
     return None
 
 
@@ -409,7 +409,7 @@ def _aside(source: Source, what: str, path: Path | None, read):
     try:
         return read(path)
     except Exception as error:
-        raise SourceError(f"source {source.name!r}: the {what} file {path} could not be read ({reason(error)})") from None
+        raise SourceError(f"source {source.name!r}: the {what} file {path} is unreadable ({reason(error)})") from None
 
 
 def discover(source: Source, store=None) -> list[Session]:
