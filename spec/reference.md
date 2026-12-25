@@ -23,13 +23,13 @@ or a past session.
 ## Honest runs
 
 An honest run is a second, separate sample of answers from the reference's own source. You
-collect it the way you collect a session. Two samples from one source differ by chance.
-Honest runs show by how much.
+collect it the way you collect a session. Two samples from one source differ by chance, and
+honest runs show by how much.
 
-- The text audit places a session's answers among the reference's own answers. It needs no
-  honest run for that. An honest run with 30 answers to a question or more, in the
-  median, forms a scale of its own. The pointer stands where the
-  highest scale does ([evidence.md](evidence.md)).
+- The text audit places a session's answers among the reference's own answers and needs no
+  honest run for that. An honest run with 30 answers to a question or more, in the median,
+  forms a scale of its own. The pointer stands where the highest
+  scale does ([evidence.md](evidence.md)).
 - The `first-token` note sets its mark at 3 times the largest distance an honest sample
   shows.
 - The older reading behind `oiv replay` measures a session's distance in units of the spread
@@ -58,10 +58,9 @@ fall back on `seed`. The `token-count` mechanism splits nothing and reads no see
 
 ## A reference as a folder
 
-A reference with `adapter = "folder"` in the config comes as a folder. The config's `path`
-names it. `reference.json` and `answers.jsonl` must exist. The rest is
-optional. That covers `honest/`, `questions.json` and `altered/`. A folder without them is a
-whole reference.
+A reference with `adapter = "folder"` in the config comes as a folder, and the config's `path`
+names it. It needs `reference.json` and `answers.jsonl`. `honest/`, `questions.json` and
+`altered/` are optional, and a folder without them is a whole reference.
 
 ```text
 other-model.own-gpu/
@@ -147,8 +146,8 @@ One line per answer, in the order the answers arrived.
 Each line is one JSON object. OIV skips blank lines. `null` counts as left out for `a`,
 `pt` and `first`. A log probability must be a number, and OIV refuses `NaN` and `Infinity`.
 
-The four lines show the format only. The text audit leaves out a question with fewer than
-8 reference answers.
+The four lines show the format and are far too few to score with. The text audit leaves out a
+question with fewer than 8 reference answers.
 
 ### `honest/run-1.jsonl`
 
@@ -454,8 +453,9 @@ same_service = ["generic:api.example.com"]
 ```
 
 The command writes the entry from the folder's own `reference.json`, so the config and the
-folder agree. An `own-gpu` reference gets a `weights` line too. A screen may not show a
-character of the entry. The command then writes it the way TOML escapes it, as in `\u00e9`. The entry pastes to the same values.
+folder agree. An `own-gpu` reference gets a `weights` line too. Where a screen cannot show a
+character of the entry, the command writes it the way TOML escapes it, as in `\u00e9`. The
+entry pastes to the same values.
 
 The command also reads the entry the config already has for a folder it fetched.
 
@@ -467,5 +467,5 @@ The command also reads the entry the config already has for a folder it fetched.
   own there. The command says that the folder's value changed. It prints the entry as the
   folder has it.
 
-When a fetch replaces an earlier copy that you collected with the other reasoning mode, the
-command says so in one line. OIV pairs sessions by model and reasoning mode.
+When a fetch replaces an earlier copy made with the other reasoning mode, the command says
+so in one line. OIV pairs sessions by model and reasoning mode.
