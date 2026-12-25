@@ -694,16 +694,25 @@ def test_the_proof_spec_says_what_the_program_for_flashprove_2_does_and_where_it
         assert "from the model's maker or from somebody else you trust" in " ".join(doc(name).split()), name
 
 
-# live calls -------------------------------------------------------------------------------
+# Guardrails -------------------------------------------------------------------------------
 def test_the_live_spec_says_what_the_gate_does_as_the_code_has_it():
     text = " ".join(doc("spec/live.md").split())
     listed = f"{', '.join(str(n) for n in gate.EVERY[:-1])} or {gate.EVERY[-1]}"
     assert listed in text and "status 422" in text and "`x-should-retry: false`" in text
-    status, headers, body = gate.refusal("Example did not pass: this call was not sent and nothing was paid for it.")
+    status, headers, body = gate.refusal(f"No host of model-x passed. {gate.TAIL}")
     assert status == 422 and headers["x-should-retry"] == "false"
     assert json.loads(body) in [json.loads(block) for block in fenced(doc("spec/live.md"), "json")]
-    for state in (gate.PAID, gate.HELD, gate.PASSED, gate.FAILED, gate.STOPPED):
+    for state in (gate.PAID, gate.HELD, gate.PASSED, gate.FAILED, gate.STOPPED, gate.ALLOWED):
         assert f"`{state}`" in text, state
+
+
+def test_the_live_spec_says_how_the_one_rule_picks_a_host_as_the_code_has_it():
+    from oiv.prices import Listing
+    text = " ".join(doc("spec/live.md").split())
+    assert "cheapest first" in text and "(3 x prompt + completion) / 4" in text and gate.blended(Listing("a", "A", 1.0, 5.0)) == 2.0
+    assert f"at most {gate.TRIES} hosts" in text and gate.DAY == 86400 and "younger than one day" in text and "older than one hour" in text
+    assert gate.NAMELESS in text and gate.RAISE in text and all(f"`{field}`" in text for field in gate.AWAY)
+    assert f"{gate.NONE}." in text and "Let calls through" in text and "survives a restart" in text
 
 
 def test_the_docs_say_what_a_hold_is_and_what_verifying_may_cost_as_the_code_has_it():
@@ -855,7 +864,7 @@ def test_the_readme_leads_with_the_studio_and_names_its_button_as_the_page_does(
     start = part(text, "Quick start")
     assert ">Verify inference</button>" in doc("src/oiv/studio/templates/sessions.html") and "press Verify inference" in start
     assert "uv run oiv studio" in start and "uv run oiv replay" not in start
-    for page in ("Sessions", "Verification mechanisms", "Live calls"):
+    for page in ("Sessions", "Verification mechanisms", "Guardrails"):
         assert part(text, page), page
     table = part(text, "What you can do with it")
     assert all(f"| {step} |" in table for step in ("Attest", "Audit", "Prove", "Pay", "Attack", "Report"))
