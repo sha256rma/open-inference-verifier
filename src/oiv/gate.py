@@ -301,7 +301,7 @@ class Gate:
         for choice in library.choices(nobody, set(), can_ask=True):
             if not (choice.mechanism.on and SCALE in choice.mechanism.methods):
                 continue
-            if choice.mechanism.reference is not None:  # one built for this model targets it
+            if choice.mechanism.reference is not None or choice.broken:  # one built for this model targets it, and so does a reference for it that failed to load
                 found.append(choice.why)
             elif choice.reference is not None:  # one of the trusted source does when its reference holds questions to ask
                 try:

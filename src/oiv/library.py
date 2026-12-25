@@ -16,7 +16,7 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from oiv.config import Config, ConfigError, ReferenceConfig, Source
@@ -98,6 +98,11 @@ class Choice:
     reference: ReferenceInfo | None
     how: str  # "saved" when the session's own answers are enough, "ask" when its host has to be asked, "proof" when one came along, else "cannot"
     why: str = ""
+    broken: bool = False  # a reference for the model is there and could not be loaded
+
+
+class _Broken(str):
+    """Why there is no reference, where one for the model is there and its load failed."""
 
 
 _judges: OrderedDict[str, Judge] = OrderedDict()
@@ -187,7 +192,7 @@ class Library:
             try:
                 info = _info(held.entry, self.store)
             except ConfigError as error:
-                why = _sentence(str(error))
+                why = _Broken(_sentence(str(error)))
                 continue
             if info.reasoning == reasoning:
                 return info, ""
@@ -218,7 +223,9 @@ class Library:
         if held is None:
             return {}
         path = Path(held.entry.questions if held.entry.adapter == "probe-runs" else held.entry.path / "questions.json")
-        if not path.is_file():
+        if not path.is_file():  # a run of probes names its question file, while a folder may hold none
+            if held.entry.adapter == "probe-runs":
+                raise ValueError(f"The questions of {reference.label} cannot be read.")
             return {}
         try:
             tests = json.loads(path.read_text(encoding="utf-8"))["tests"]
@@ -337,7 +344,8 @@ class Library:
                     reference, trouble = self.info(mechanism.reference), ""
                 except ConfigError as error:
                     reference, trouble = None, _sentence(str(error))
-            found.append(self._choice(mechanism, reference, trouble, session, questions, can_ask))
+            choice = self._choice(mechanism, reference, trouble, session, questions, can_ask)
+            found.append(replace(choice, broken=True) if reference is None and isinstance(trouble, _Broken) else choice)
         return found
 
     def _choice(self, mechanism: Mechanism, reference: ReferenceInfo | None, why: str, session: Session, questions: set[str], can_ask: bool) -> Choice:

@@ -757,6 +757,32 @@ def test_a_reference_whose_questions_cannot_be_read_holds_the_calls_and_says_why
     assert len(router.requests) == 1
 
 
+def test_a_reference_for_the_model_that_cannot_be_loaded_holds_the_calls_and_says_why(setting):
+    guard, behind = setting
+    router = behind()
+    library = guard._library()
+    (made,) = guard.choices(MODEL)
+    library.switch(made.mechanism.id, False)
+    trusted = next(held for held in library.references() if held.id != REFERENCE)
+    (trusted.entry.path / "reference.json").write_text("{ damaged")
+    told = refused(guard)
+    assert told.startswith("The verification of model-x cannot run. ") and told.endswith(f" {TAIL}") and not router.requests
+    assert guard.blocker(MODEL) in told and guard.blocker(MODEL) != "None of its mechanisms can ask a host now."
+
+
+def test_a_probe_runs_reference_whose_question_file_is_gone_holds_the_calls_and_says_why(tmp_path):
+    from conftest import build_audit_world
+    root = build_audit_world(tmp_path / "audit")
+    (root / "questions.json").unlink()
+    library, _ = open_library(root)
+    guard = Gate(lambda: library, Jobs(threaded=True), clock=Clock())
+    guard.turn_on()
+    assert guard.choices(MODEL) == [] and "questions" in guard.blocker(MODEL)
+    with pytest.raises(Refused) as held:
+        guard.admit(CALLS, body(), HEADERS)
+    assert str(held.value) == f"The verification of model-x cannot run. {guard.blocker(MODEL)} {TAIL}"
+
+
 def test_a_pinned_call_leaves_without_the_fields_that_could_send_it_elsewhere(setting):
     guard, behind = setting
     router = behind()
