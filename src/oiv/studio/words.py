@@ -207,7 +207,7 @@ def conclusion(report: dict) -> str:
     if report["outcome"] == "match":
         return f"OIV found no difference from {' and '.join(labels) or 'what it compared with'}."
     if report["outcome"] == "differs":
-        return (f"These answers do not look like {' or '.join(labels) or 'the real model'}. This does not say why. "
+        return (f"OIV found a difference from {' and '.join(labels) or 'what it compared with'}. It cannot say why. "
                 "The host may run another version, another setup or another model.")
     if not decides and report["mechanisms"]:
         return "Nothing you chose reads the answers themselves. What a host says about itself decides nothing."

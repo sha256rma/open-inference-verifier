@@ -416,7 +416,7 @@ def test_a_press_ends_in_one_plain_result(pressed):
     client, led = pressed
     text = part(page(client, led["fp8_other2"]), "Verification")
     said = words(text)
-    assert said.count("These answers do not look like Maker's service.") == 1 and "This does not say why." in said
+    assert said.count("OIV found a difference from Maker's service.") == 1 and "It cannot say why." in said
     assert re.search(r'class="result" data-outcome="differs"', text)
     assert re.search(r"differs on (\d+) of \1 questions", said) and "Open the report" in said and "Attack this result" in said
     said = words(part(page(client, led["wl_node_same1"]), "Verification"))
@@ -460,7 +460,7 @@ def test_the_result_belongs_to_the_address(pressed):
     address = led["fp8_other2"]
     assert re.fullmatch(r"/sessions/[0-9a-f]+\?run=[0-9a-f]+", address)
     fresh = words(part(page(client, address.split("?")[0]), "Verification"))
-    assert "Verify inference" in fresh and "Last report" in fresh and "do not look like" not in fresh
+    assert "Verify inference" in fresh and "Last report" in fresh and "found a difference" not in fresh
     other = address.split("?")[0] + "?run=" + led["wl_node_same1"].split("=")[1]
     assert "Verify inference" in words(part(page(client, other), "Verification")), "a run of another session shows nothing here"
     assert "Verify inference" in words(part(page(client, address.split("?")[0] + "?run=zzz"), "Verification"))
@@ -529,7 +529,7 @@ def test_a_press_goes_on_with_the_files_it_began_with(wide, monkeypatch):
     with monkeypatch.context() as patched:
         patched.setattr(type(shared), "workspace", property(swapped, lambda self, value: None), raising=False)
         led = press(own, some).headers["location"]
-    assert "do not look like" in verification(own, led)
+    assert "found a difference" in verification(own, led)
 
 
 def test_no_page_speaks_of_rules_or_of_the_numbers_behind_them(pressed):
@@ -573,7 +573,7 @@ def test_a_press_answers_at_once_and_its_page_asks_again_until_the_result_is_the
     let.set()
     until(lambda: not client.app.state.studio.jobs.busy())
     text = part(page(client, led), "Verification")
-    assert "data-live" not in text and "do not look like Maker's service" in words(text) and len(client.app.state.studio.reports.all()) == 1
+    assert "data-live" not in text and "found a difference from Maker's service" in words(text) and len(client.app.state.studio.reports.all()) == 1
 
 
 def test_a_verification_that_ends_while_its_page_is_made_leaves_no_page_with_half_a_result(held, monkeypatch):
@@ -604,7 +604,7 @@ def test_a_second_press_joins_the_first_and_another_session_is_verified_beside_i
     until(lambda: began == [some, other])
     let.set()
     until(lambda: not client.app.state.studio.jobs.busy())
-    assert "do not look like" in verification(client, led) and "OIV found no difference from" in verification(client, beside)
+    assert "OIV found a difference from" in verification(client, led) and "OIV found no difference from" in verification(client, beside)
     assert {r["session"]["id"] for r in client.app.state.studio.reports.all()} == {some, other} and len(client.app.state.studio.reports.all()) == 2
 
 
@@ -654,7 +654,7 @@ def test_what_stopped_a_verification_is_told_without_secrets_and_a_new_press_wor
     said = words(part(text, "Verification"))
     assert happened in said and detail in said and "Verify inference" in said and 'role="alert"' in text and DECOY_SECRETS[2] not in text
     assert "config file could not" not in said and own.app.state.studio.reports.all() == []
-    assert "do not look like" in verification(own, press(own, some).headers["location"])
+    assert "found a difference" in verification(own, press(own, some).headers["location"])
 
 
 def test_a_reference_that_goes_away_after_the_press_is_told_and_the_button_comes_back(own, tmp_path, monkeypatch):
@@ -856,7 +856,7 @@ def test_names_from_the_config_are_masked_too(tmp_path):
     some = session_id(client, "audit1", "fp8_other2")
     pages = [page(client, path) for path in ("/", f"/sessions/{some}", press(client, some).headers["location"])]
     assert not any(secret in text for text in pages for secret in DECOY_SECRETS) and "Hub [redacted]" in pages[1]
-    assert "do not look like [redacted]" in words(pages[2])
+    assert "found a difference from [redacted]" in words(pages[2])
 
 
 def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):

@@ -86,7 +86,7 @@ OIV answers a refused call with status 422, a body like this and the header
 `x-should-retry: false`. So the program shows the words and does not try again by itself.
 
 ```json
-{"error": {"code": 422, "message": "No host of model-x passed. This call was not sent, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."}}
+{"error": {"code": 422, "message": "No host of model-x passed. OIV held this call back, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."}}
 ```
 
 When OIV cannot reach the router, the program hears that too, with a status that lets it try

@@ -64,8 +64,8 @@ def _made(questions: QuestionSet, runs: list, told: dict, about: dict) -> tuple[
     counts, left_out = Counter(answer.question for answer in answers), []
     enough = {name for name, count in counts.items() if count >= LEAST}
     if not enough:
-        raise BuildError(f"No question of the {questions.count} has {LEAST} answers or more in the reference's run, so OIV has nothing to hold "
-                         "a session against. Collect more answers to each question.")
+        raise BuildError(f"No question of the {questions.count} has {LEAST} answers or more in the reference's run. OIV has nothing to compare "
+                         "a session with. Collect more answers to each question.")
     if len(enough) < questions.count:
         left_out.append(_some(questions.count - len(enough), questions.count, "questions", f"fewer than {LEAST} answers in the reference's run"))
     honest = []

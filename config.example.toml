@@ -79,7 +79,7 @@ adapter = "opencode"
 # probe-run files.
 #[[reference]]
 #id = "model-name.maker-api"
-# The label finishes the result, as in "These answers look like the maker's service".
+# The label finishes the result, as in "OIV found no difference from the maker's service".
 #label = "the maker's service"
 #kind = "maker-api"
 #model = "model-name"

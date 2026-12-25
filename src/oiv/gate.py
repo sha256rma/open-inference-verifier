@@ -65,7 +65,7 @@ NONE = "No verification for this model yet"
 RAISE = "You can raise the limit in Guardrails."
 AWAY = ("models", "route", "preset")  # fields of a call with which the router could send it to another model or host
 NAMELESS = "This call names no model, so Guardrails cannot verify it."
-TAIL = "This call was not sent, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."
+TAIL = "OIV held this call back, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."
 
 
 class Refused(Exception):

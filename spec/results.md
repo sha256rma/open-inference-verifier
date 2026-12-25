@@ -26,8 +26,8 @@ reading of the scale ([proofs.md](proofs.md)).
 A report words its result in one or two sentences. They say what OIV saw and accuse nobody.
 
 ```text
-These answers do not look like the maker's service. This does not say why. The host may run
-another version, another setup or another model.
+OIV found a difference from the maker's service. It cannot say why. The host may run another
+version, another setup or another model.
 ```
 
 ## What one mechanism finds

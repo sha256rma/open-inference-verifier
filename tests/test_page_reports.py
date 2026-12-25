@@ -169,7 +169,7 @@ def test_a_report_has_a_page_of_its_own(pressed, monkeypatch):
     text = page(pressed, f"/reports/{report['id']}")
     said = words(text)
     assert "Other2 via Hub" in said and "model-x" in said and re.search(r"\d{1,2} \w+ \d{4}, \d\d:\d\d", said)
-    assert re.search(r'<section class="verdict" data-outcome="differs"', text) and "These answers do not look like Maker's service. This does not say why." in said
+    assert re.search(r'<section class="verdict" data-outcome="differs"', text) and "OIV found a difference from Maker's service. It cannot say why." in said
     heads = [words(cell) for cell in re.findall(r'(?s)<table class="beside">.*?</thead>', text)]
     assert heads == ["Mechanism What it found Result"] and re.search(r"Enough after \d+ of 440 answers\.", said)
     assert "Attack this result" in said and f'href="/attack?report={report["id"]}"' in text
@@ -350,7 +350,7 @@ def test_two_references_and_a_mechanism_of_ones_own(bare):
     built = [dict(COUNT, name="My model X, token count", mechanism="own-1", by="Yourself", reference="mine"),
              dict(AUDIT, name="My model X, text audit", mechanism="own-1", by="Yourself", reference="mine")]
     text = page(bare, f"/reports/{keep(bare, outcome='differs', reference=[REFERENCE, mine], mechanisms=[COUNT, *built])}")
-    assert "These answers do not look like Answers of a past session." in words(text), "nothing was read against the other reference"
+    assert "OIV found a difference from Answers of a past session." in words(text), "nothing was read against the other reference"
     assert [row[0] for row in table(text)] == [
         "My model X, text audit Compared with Answers of a past session", "Token count Compared with Maker's service",
         "My model X, token count Compared with Answers of a past session"]
@@ -361,7 +361,7 @@ def test_two_references_and_a_mechanism_of_ones_own(bare):
 
 
 @pytest.mark.parametrize("outcome, found, sentence", [
-    ("differs", ("differs", "cannot", "differs"), "These answers do not look like The first or The third. This does not say why."),
+    ("differs", ("differs", "cannot", "differs"), "OIV found a difference from The first and The third. It cannot say why."),
     ("match", ("match", "match", "differs"), "OIV found no difference from The first and The second.")])
 def test_the_sentence_names_the_references_the_outcome_comes_from(bare, outcome, found, sentence):
     held = [dict(REFERENCE, id=name, label=f"The {name}") for name in ("first", "second", "third")]
@@ -374,7 +374,7 @@ def test_the_page_explains_the_three_results(bare):
     folded = re.search(r'(?s)<details class="box how"[^>]*>.*?</details>', text)[0]
     said = words(folded)
     assert " open" not in folded[:folded.index(">")] and said.startswith("How to read this")
-    for word in ("Matches", "Differs", "Can’t tell", "cannot say why", "does not prove that nothing changed", "1 time in 100"):
+    for word in ("Matches", "Differs", "Can’t tell", "OIV found a difference from what it compared with. It cannot say why.", "does not prove that nothing changed", "1 time in 100"):
         assert word in said, word
     assert 4 <= len(re.findall(r"\.(?: |$)", said)) <= 6
 

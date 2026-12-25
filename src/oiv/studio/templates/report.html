@@ -127,7 +127,7 @@
     {% else %}
     <dl class="facts">
       <div><dt>{{ ui.outcome("match") }}</dt><dd>OIV found no difference from what it compared with, which does not prove that nothing changed.</dd></div>
-      <div><dt>{{ ui.outcome("differs") }}</dt><dd>These answers differ from what OIV compared with. OIV cannot say why.</dd></div>
+      <div><dt>{{ ui.outcome("differs") }}</dt><dd>OIV found a difference from what it compared with. It cannot say why.</dd></div>
       <div><dt>{{ ui.outcome("unclear") }}</dt><dd>The answers ran out before the evidence was enough for either.</dd></div>
     </dl>
     <p>A host that serves the same model OIV compares with still ends at Differs at most {{ r.chance }}. Verify another session before you act on one result.</p>

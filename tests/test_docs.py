@@ -613,6 +613,13 @@ def test_the_result_spec_words_a_difference_as_a_report_does():
     assert flat(shown) == studio_words.conclusion(report)
 
 
+def test_the_example_config_quotes_a_result_as_a_report_words_it():
+    report = {"outcome": "match", "reference": [{"id": "r", "label": "the maker's service"}],
+              "mechanisms": [{"method": SCALE, "outcome": "match", "reference": "r"}]}
+    said = studio_words.conclusion(report).rstrip(".")
+    assert f'# The label finishes the result, as in "{said}".' in doc("config.example.toml")
+
+
 # the older reading ------------------------------------------------------------------------
 def test_the_docs_mark_what_the_replay_command_still_uses_as_the_older_reading():
     for name in ("spec/results.md", "spec/reading.md", "spec/rules.md", "README.md"):

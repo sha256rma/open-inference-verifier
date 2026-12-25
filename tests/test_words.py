@@ -121,7 +121,7 @@ def report(outcome, *parts, labels=("Maker\u2019s service",)):
 def test_a_conclusion_says_what_was_seen_and_accuses_nobody():
     assert words.conclusion(report("match", ("text-audit", "match", "r0"))) == "OIV found no difference from Maker\u2019s service."
     differs = words.conclusion(report("differs", ("text-audit", "differs", "r0")))
-    assert differs.startswith("These answers do not look like Maker\u2019s service. This does not say why.")
+    assert differs.startswith("OIV found a difference from Maker\u2019s service. It cannot say why. The host may run another version")
     for word in ("cheat", "fraud", "fake", "lie", "verified", "weights"):
         assert word not in differs.lower(), word
 

@@ -176,7 +176,7 @@ def test_an_honest_run_that_stopped_at_its_start_is_left_out_and_the_source_says
 
 def test_a_run_too_short_for_any_question_makes_no_reference(tmp_path):
     path = run_file(tmp_path / "run.jsonl", replies(Maker(), SMALL, 7, seed=1))
-    with pytest.raises(BuildError, match="No question of the 4 has 8 answers"):
+    with pytest.raises(BuildError, match="No question of the 4 has 8 answers or more in the reference's run. OIV has nothing to compare a session with. Collect more"):
         build(tmp_path / "references" / "x", questions=SMALL, runs=[path], **ABOUT)
     assert not (tmp_path / "references").exists()
 

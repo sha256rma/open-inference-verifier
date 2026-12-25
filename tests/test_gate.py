@@ -24,7 +24,7 @@ MODEL = "vendor/model-x"
 REFERENCE = "my-model-x"
 HEADERS = {"authorization": f"Bearer {KEY}", "x-opencode-session-id": "ses_pie", "content-type": "application/json"}
 NAMES = {"alpha/us": "Alpha", "beta": "Beta", "gamma": "Gamma", "delta": "Delta"}
-TAIL = "This call was not sent, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."
+TAIL = "OIV held this call back, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."
 TOOLS = [{"type": "function", "function": {"name": "read", "parameters": {"type": "object"}}}]
 
 
