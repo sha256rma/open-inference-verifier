@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -243,8 +243,33 @@ def _money(dollars: float) -> str:
     return f"${dollars:,.2f}"
 
 
+def plainly(draft: Draft, model: str = "") -> None:
+    """Sets the wizard's usual choices, the only ones somebody who is no admin gets. The maker answers when it serves the model."""
+    model = model or draft.get("model")
+    other = {} if _model(model) == _model(draft.get("model")) else {"host": None, "session": None, "reference": None, "asks": None}
+    draft.keep(name=f"My {words.short_model(model)}", model=model, **{"from": "host"}, questions="fresh", size="usual", **other)
+    listed = draft.listed
+    maker = next((one for one in listed.listings if one.up and _maker(one, model)), None) if listed else None
+    if maker is not None:
+        draft.keep(host=maker.tag)
+    listing = draft.listing
+    draft.keep(methods=[m for m in STANDARD if m != "first-token" or listing is None or listing.probabilities])
+
+
 def add(app: FastAPI, studio: Studio) -> None:
     said: dict[str, str] = {}  # what the last press lacked, for the page that comes after it
+
+    def there(draft: Draft, step: int) -> str:
+        """Where a press leads. Somebody who is no admin has one page, by the model it is about."""
+        return f"{ADDRESS}?step={step}" if studio.admin() else f"{ADDRESS}?model={quote(draft.get('model'), safe='/')}"
+
+    def simple(draft: Draft) -> dict:
+        """The one page for somebody who is no admin."""
+        listed, listing, model = draft.listed, draft.listing, draft.get("model")
+        maker = listing is not None and _maker(listing, model)
+        return {"model": words.short_model(model), "listed": listed is not None, "maker": words.shown(listing.host) if maker else "",
+                "hosts": [{"tag": one.tag, "text": words.shown(one.host), "on": one.tag == draft.get("host")} for one in listed.listings if one.up] if listed else [],
+                "needs_key": not draft.key, "most": _money(building.most(draft.library, draft.order()).dollars) if listing else ""}
 
     def first(draft: Draft) -> dict:
         chosen = draft.get("methods", list(STANDARD) if not draft.kept.get("name") else [])
@@ -324,6 +349,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         elif job is not None:
             view["failed"] = words.shown(str(job.error)) if isinstance(job.error, (building.NotBuilt, ConfigError, QuestionError, HomeError)) else \
                 words.shown(f"The building stopped. {type(job.error).__name__}: {job.error}")
+        if not studio.admin():
+            return studio.page(request, "building-simple.html", place="sessions", title="Build a verification", v=view, s=simple(draft))
         if not view["running"] and not view["built"]:
             view["step"] = min(whole(asked) or (4 if view["failed"] else draft.reached()), draft.reached())
         fields = {} if view["running"] or view["built"] else {1: first, 2: second, 3: third, 4: fourth}[max(1, view["step"])](draft)
@@ -333,9 +360,16 @@ def add(app: FastAPI, studio: Studio) -> None:
 
     @app.get(ADDRESS)
     def step(request: Request, step: str = "", run: str = "", session: str = ""):
-        now = studio.now()
+        now, model = studio.now(), request.query_params.get("model", "")
         chosen = now.workspace.session(session) if session and now.workspace else None
-        if chosen is not None and chosen.claimed_model:  # the session's own page led here, since nothing can verify it yet
+        if not studio.admin() and now.workspace is not None:
+            if chosen is not None and chosen.claimed_model:
+                model = routed(asked_model(chosen), now.workspace, now.library)
+            elif not run and not model:
+                return studio.not_found(request)
+            if model:
+                plainly(Draft(now.workspace, now.library), routed(" ".join(model.split())[:300], now.workspace, now.library))
+        elif chosen is not None and chosen.claimed_model:  # the session's own page led here, since nothing can verify it yet
             draft, known = Draft(now.workspace, now.library), chosen.kind == "probe-run" and chosen.questions is not None
             if _model(draft.get("model")) != _model(chosen.claimed_model):
                 draft.keep(name=f"My {words.short_model(chosen.claimed_model)}", model=routed(asked_model(chosen), now.workspace, now.library), methods=list(STANDARD),
@@ -362,10 +396,13 @@ def add(app: FastAPI, studio: Studio) -> None:
                     draft.home.save_key(asking.KEY if draft.giver == "host" else key_name(draft.get("address")), sent["key"])
                 except HomeError as error:
                     said["trouble"] = f"{str(error)[:1].upper()}{str(error)[1:]}."
-                    return RedirectResponse(f"{ADDRESS}?step=2", status_code=303)
+                    return RedirectResponse(there(draft, 2), status_code=303)
         elif at == 3:
             draft.keep(questions=sent.get("questions") if sent.get("questions") in ("fresh", "session") else None,
                        size=sent.get("size") if sent.get("size") in SIZES else None, **({"asks": plain("asks")} if "asks" in sent else {}))
+        if not studio.admin():
+            plainly(draft)
+            return RedirectResponse(there(draft, at), status_code=303)
         if sent.get("go") != "next":  # a choice that shows other fields
             return RedirectResponse(f"{ADDRESS}?step={at}", status_code=303)
         said["trouble"] = draft.lacks(at)
@@ -383,14 +420,27 @@ def add(app: FastAPI, studio: Studio) -> None:
             hosts.read(draft.home, draft.get("model"))
         except (WireError, hosts.NoHosts) as error:
             said["trouble"] = str(error)
-        return RedirectResponse(f"{ADDRESS}?step=2", status_code=303)
+        if not studio.admin():
+            plainly(draft)
+        return RedirectResponse(there(draft, 2), status_code=303)
 
     @app.post(f"{ADDRESS}/build")
-    def build(request: Request):
+    def build(request: Request, sent=Depends(form)):
         now, waiting = studio.taken(request)
         if waiting is not None:
             return waiting
         draft, library = Draft(now.workspace, now.library), now.library
+        if not studio.admin():  # one page, whose form holds the key alone
+            plainly(draft)
+            if sent.get("key", "").strip():
+                try:
+                    draft.home.save_key(asking.KEY, sent["key"])
+                except HomeError as error:
+                    said["trouble"] = f"{str(error)[:1].upper()}{str(error)[1:]}."
+                    return RedirectResponse(there(draft, 2), status_code=303)
+            if draft.reached() < 4:
+                said["trouble"] = draft.lacks(draft.reached())
+                return RedirectResponse(there(draft, draft.reached()), status_code=303)
         if draft.reached() < 4:
             return RedirectResponse(f"{ADDRESS}?step={draft.reached()}", status_code=303)
         name, methods = draft.get("name"), tuple(draft.get("methods"))
