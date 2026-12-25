@@ -337,7 +337,7 @@ def test_a_source_that_gives_nothing_is_told_and_nothing_changes_hands(own, lab)
 
 @pytest.mark.parametrize("fields, said", [
     ({"address": "", "token": "t"}, "Type the address of the source."),
-    ({"address": "http://lab.example/refs", "token": "t"}, "Start the address with https://"),
+    ({"address": "http://lab.example/refs", "token": "t"}, "Start the service address with https://"),
     ({"address": "https://lab.example/refs", "token": ""}, "Type the token the source gave you."),
     ({"address": "https://lab.example/refs", "token": "two words"}, "is one word without spaces")])
 def test_a_source_that_was_not_filled_in_is_asked_for_again(own, fields, said):
