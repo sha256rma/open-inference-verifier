@@ -35,10 +35,13 @@ FORM = 200_000  # characters of a form, which is more than any page here sends
 # The pages in the sidebar, by the name a page gives itself: its address, its label, its icon and the step it shows.
 PLACES = {
     "sessions": ("/", "Sessions", "sessions", "Audit and prove"),
-    "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
     "live": ("/live", "Live calls", "bolt", "Pay"),
-    "attack": ("/attack", "Attack", "target", "Attack"),
     "reports": ("/reports", "Reports", "report", "Report"),
+}
+# The pages for the owner alone, which the config turns on with admin, in the same shape.
+ADMIN = {
+    "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
+    "attack": ("/attack", "Attack", "target", "Attack"),
 }
 # What a page says when the files could not be read, by the step that failed: what happened, then what to do about it.
 FAILED = {
@@ -112,7 +115,7 @@ class Studio:
         self._proxies: dict[str, ProxyDb | None] = {}
         self._templates = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True, undefined=StrictUndefined,
                                       trim_blocks=True, lstrip_blocks=True)
-        self._templates.globals.update(version=_version(), places=PLACES, words=words)
+        self._templates.globals.update(version=_version(), places=PLACES, owned=ADMIN, words=words)
 
     @property
     def home(self) -> Home:

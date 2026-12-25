@@ -72,7 +72,9 @@ main:focus, h1:focus { outline: none; }
 .side a { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--round); color: var(--ink-2); text-decoration: none; font-weight: 600; }
 .side a:hover { background: var(--hover); color: var(--ink); }
 .side a[aria-current] { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.side > ul:first-child { margin-bottom: auto; }
 .side-foot { padding-top: 10px; border-top: 1px solid var(--line); }
+.side-admin { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .side-folded { --side-width: 60px; }
 .side-folded .side-label { display: none; }
 .side-folded .side a { justify-content: center; padding: 0; }

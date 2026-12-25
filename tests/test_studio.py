@@ -20,7 +20,8 @@ from oiv.studio import core
 from oiv.studio.app import POLICY, create_app
 from studio_kit import page, session_id, start, words
 
-PLACES = ["/", "/mechanisms", "/live", "/attack", "/reports", "/settings"]
+PLACES = ["/", "/live", "/reports", "/settings"]
+ADMIN = ["/mechanisms", "/attack"]  # the owner's pages, last in the sidebar under a divider
 
 
 @pytest.fixture(scope="module")
@@ -68,10 +69,28 @@ def test_no_page_and_no_button_holds_up_the_calls_that_pass_through_at_the_same_
 def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(studio):
     side = lambda text: re.search(r'(?s)<nav class="side".*?</nav>', text)[0]
     some = session_id(studio, "audit1", "fp8_other2")
-    for path, marked in (("/", "/"), (f"/sessions/{some}", "/"), (f"/sessions/{some}/turns/0", "/"), ("/mechanisms", "/mechanisms")):
+    for path, marked in (("/", "/"), (f"/sessions/{some}", "/"), (f"/sessions/{some}/turns/0", "/"), ("/reports", "/reports")):
         links = re.findall(r'<a href="([^"]+)"( aria-current="page")?', side(page(studio, path)))
         assert [address for address, _ in links] == PLACES and [address for address, mark in links if mark] == [marked], path
     assert "aria-current" not in side(page(studio, "/nowhere", 404))
+    assert 'aria-label="Admin"' not in side(page(studio, "/"))
+
+
+def test_the_admin_sees_the_owners_pages_last_in_the_sidebar_under_a_divider(small):
+    side = lambda text: re.search(r'(?s)<nav class="side".*?</nav>', text)[0]
+    client = start(small, admin=True)
+    for path, marked in (("/", "/"), ("/mechanisms", "/mechanisms"), ("/attack", "/attack")):
+        text = side(page(client, path))
+        links = re.findall(r'<a href="([^"]+)"( aria-current="page")?', text)
+        assert [address for address, _ in links] == PLACES + ADMIN and [address for address, mark in links if mark] == [marked], path
+    admin = re.search(r'(?s)<ul class="side-admin" aria-label="Admin">(.*?)</ul>\s*</nav>', text)
+    assert admin and re.findall(r'href="([^"]+)"', admin[1]) == ADMIN, "the owner's pages form the last list"
+    assert "<h" not in admin[1] and words(admin[1]) == "Verification mechanisms Attack"
+    assert "M12 3.5 5 6v5.5" in admin[1] and 'r="4.2"' in admin[1], "both keep their icons"
+    css = (Path(core.__file__).parent / "static" / "studio.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.side-admin \{([^}]*)\}", css)
+    assert rule and "border-top" in rule[1], "a divider stands over the owner's pages"
+    assert not re.search(r"\.side-folded[^{]*\.side-admin[^{]*\{[^}]*(display: none|border)", css), "the folded sidebar keeps the divider"
 
 
 def test_the_test_studio_runs_as_admin_only_when_asked(small):
