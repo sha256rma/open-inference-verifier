@@ -65,17 +65,17 @@ def test_it_shows_the_question_the_answer_and_what_the_proof_is(client):
 
 def test_it_can_be_verified_with_its_proof_and_with_nothing_else(client):
     said = words(part(page(client, f"/sessions/{proof_of(client).id}"), "Verification"))
-    assert "Verify inference" in said and "Proof" in said and "Nothing is sent" in said and "None needed" not in said
-    assert "Compared with the fingerprints you trust They come from the model's maker or from somebody else you trust." in said
+    assert "Verify inference" in said and "Proof" in said and "sends nothing" in said and "None needed" not in said
+    assert "Compared with the model you trust Its maker, or somebody else you trust, vouches for it." in said
     assert "Token count" not in said and "authenticated" not in said and "Matches" not in said and "Holds" not in said
 
 
 def test_a_config_that_names_no_fingerprints_is_told_what_to_add_before_anything_is_pressed(tmp_path, proofs_world):  # noqa: F811
     client = made(tmp_path, trusted=None)
     said = words(part(page(client, f"/sessions/{proof_of(client).id}"), "Verification"))
-    assert "No fingerprints named yet" in said and "the fingerprints you trust" not in said
-    assert "Name the ones you trust as trusted in your config file." in said
-    assert "Until then a proof that holds reads Can\u2019t tell." in said and "Verify inference" in said
+    assert "No trusted model named yet" in said and "Compared with the model you trust" not in said
+    assert "Name it as trusted in your settings file." in said
+    assert "Until then, a proof that holds reads Can\u2019t tell." in said and "Verify inference" in said
 
 
 def test_other_sessions_are_not_offered_a_proof(client):
@@ -90,13 +90,13 @@ def test_a_proof_that_holds_against_what_is_trusted_reads_holds_and_is_told_with
     text = page(client, verified(client))
     said = words(part(text, "Verification"))
     assert "Holds" in said and "Matches" not in said and "the proof holds" in said and "exactly" not in said
-    assert f"The proof holds against the fingerprints you trust, so this answer fits what they commit to, within the limits its verifier names. {ONE_ANSWER}" in said
+    assert f"The proof holds for the model you trust. This answer fits that model, within the limits its verifier names. {ONE_ANSWER}" in said
     whole = page(client, re.search(r'href="(/reports/[\w-]+)"', text)[1])
     report = words(whole)
     assert "Holds" in report and "Matches" not in report and "the proof holds" in report and ONE_ANSWER in report and "exactly" not in report
-    held = words(part(whole, "What it was held against"))
-    assert "Held against weights and vouched from your config" in held and f"Model {WEIGHTS}" in held and "It shows how a proof is verified." in held
-    assert "A proof needs the fingerprints of what you trust in place of a reference, from the model's maker or from somebody else you trust." in held
+    held = words(part(whole, "What OIV compared with"))
+    assert "Compared with weights and vouched from your settings file" in held and f"Model {WEIGHTS}" in held and "It shows how a proof is verified." in held
+    assert "A proof needs the code of a model you trust. Get it from the model's maker or from somebody else you trust." in held
     assert "Does not hold" in report and "Differs" not in report, "how to read it is told in a proof's own words"
     (row,) = re.findall(r'(?s)<li class="report" .*?</details>', page(client, "/reports"))
     assert "Holds" in words(row) and "Matches" not in words(row)
@@ -108,9 +108,9 @@ def test_a_proof_held_against_the_hosts_own_fingerprints_does_not_count(tmp_path
     text = page(client, verified(client))
     said = words(part(text, "Verification"))
     assert "Can\u2019t tell" in said and "Holds" not in said and "the proof holds" in said
-    assert f"The proof holds, but only against the fingerprints the host sent with it, since your config names none that you trust. {ONE_ANSWER}" in said
-    held = words(part(page(client, re.search(r'href="(/reports/[\w-]+)"', text)[1]), "What it was held against"))
-    assert "Held against The fingerprints the host sent with it" in held and "your config" not in held
+    assert f"The proof holds, but only for what the host sent with it. Your settings file names no model you trust. {ONE_ANSWER}" in said
+    held = words(part(page(client, re.search(r'href="(/reports/[\w-]+)"', text)[1]), "What OIV compared with"))
+    assert "Compared with What the host sent with it" in held and "your settings file" not in held
 
 
 def test_a_proof_about_other_weights_than_the_trusted_ones_accuses_nobody(tmp_path, proofs_world):  # noqa: F811
@@ -118,7 +118,7 @@ def test_a_proof_about_other_weights_than_the_trusted_ones_accuses_nobody(tmp_pa
     client = made(tmp_path, trusted="aa00aa00aa")
     said = words(part(page(client, verified(client)), "Verification"))
     assert "Can\u2019t tell" in said and "Holds" not in said and "Does not hold" not in said and "Differs" not in said
-    assert "this answer is not proved for the weights you trust" in said and "the proof is about other weights" in said
+    assert "It proves nothing about the model you trust." in said and "the proof is about other weights" in said
 
 
 def test_a_toy_never_counts(tmp_path, proofs_world):  # noqa: F811
@@ -131,7 +131,7 @@ def test_one_answer_that_is_consistent_is_too_few_to_judge(client):
     (proof_of(client).path / "few").touch()
     said = words(part(page(client, verified(client)), "Verification"))
     assert "Can\u2019t tell" in said and "Holds" not in said and "consistent, too few to judge" in said
-    assert "The answer is consistent with what the proof commits to, but one answer is too few to judge." in said
+    assert "The answer fits what the proof commits to, but one answer is too few to judge." in said
 
 
 def test_a_verifier_that_names_no_weights_is_taken_at_its_word_that_it_used_the_trusted_ones(tmp_path, proofs_world):  # noqa: F811
@@ -148,7 +148,7 @@ def test_a_proof_that_does_not_hold_says_so(client):
     (proof_of(client).path / "answer.txt").write_text("A ripe plum")
     said = words(part(page(client, verified(client)), "Verification"))
     assert "Does not hold" in said and "Differs" not in said and "the proof does not hold" in said
-    assert f"The proof does not hold for this answer. This does not say why. {ONE_ANSWER}" in said
+    assert f"The proof does not hold for this answer. OIV cannot say why. {ONE_ANSWER}" in said
 
 
 def test_a_verifier_that_gives_no_result_leaves_no_report(client):

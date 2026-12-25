@@ -253,7 +253,7 @@
     fetch(address, { credentials: "same-origin" })
       .then(function (answer) { if (!answer.ok) { throw new Error("status " + answer.status); } return answer.text(); })
       .then(function (html) { body.innerHTML = html; })
-      .catch(function () { delete body.dataset.loaded; body.textContent = "This could not be loaded. Close it and open it again."; });
+      .catch(function () { delete body.dataset.loaded; body.textContent = "OIV could not load this. Close it and open it again."; });
   }
 
   // Finds cards by what is written on them.

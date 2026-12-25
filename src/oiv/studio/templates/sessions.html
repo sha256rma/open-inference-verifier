@@ -101,7 +101,7 @@
         {% endif %}
       {% endfor %}
       </dl>
-      {% if session.error %}<p class="trouble">This session could not be read. {{ session.error }}</p>{% endif %}
+      {% if session.error %}<p class="trouble">OIV could not read this session. {{ session.error }}</p>{% endif %}
       {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
       {% if asked %}
       <div class="for-this" data-key="asked"><h3 class="part-name">Asked for this verification</h3>{{ asked_groups(asked.groups, asked.query) }}</div>
@@ -130,7 +130,7 @@
       </details>
       {% endif %}
     {% elif total %}
-      <div class="empty"><h2>Open a session</h2><p>It shows what was asked, and you can verify it from there.</p></div>
+      <div class="empty"><h2>Open a session</h2><p>Pick one to see its messages and verify it.</p></div>
     {% else %}
       <div class="empty"><h2>No sessions yet</h2><p>{% if from_opencode %}Send a message to an open model in OpenCode, or name{% else %}Name{% endif %} a folder of past sessions in <code>{{ config }}</code>. Then reload this page.</p></div>
     {% endif %}
@@ -156,14 +156,14 @@
       {% if panel.compared %}
       <p class="soft compared">Compared with {{ panel.compared }}</p>
       {% elif session.kind == "proof" and panel.pinned %}
-      <div class="trusted"><strong>Compared with the fingerprints you trust</strong><span class="soft">They come from the model's maker or from somebody else you trust.</span></div>
+      <div class="trusted"><strong>Compared with the model you trust</strong><span class="soft">Its maker, or somebody else you trust, vouches for it.</span></div>
       {% elif session.kind == "proof" %}
-      <div class="trusted"><strong>No fingerprints named yet</strong><span class="soft">Name the ones you trust as <code>trusted</code> in your config file. Until then a proof that holds reads Can’t tell.</span></div>
+      <div class="trusted"><strong>No trusted model named yet</strong><span class="soft">Name it as <code>trusted</code> in your settings file. Until then, a proof that holds reads Can’t tell.</span></div>
       {% endif %}
       {% if panel.state == "key" %}
-      <div class="nothing"><p>{{ panel.ask.host }} has to be asked a few short questions, and that needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
+      <div class="nothing"><p>To verify {{ panel.ask.host }}, OIV asks it a few short questions. That needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
       {% elif panel.state == "none" %}
-      <div class="nothing"><p>{{ panel.why if frame.admin or panel.broken or not panel.build else "There is no verification for this model yet." }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}</div>
+      <div class="nothing"><p>{{ panel.why if frame.admin or panel.broken or not panel.build else "No verification exists for this model yet." }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}</div>
       {% elif frame.admin %}
       <h3 class="group-name">Verification mechanisms</h3>
       <ul class="mechanisms">{% for card in panel.cards %}{% if panel.state in ("ready", "failed") or card.parts %}{{ mechanism(card) }}{% endif %}{% endfor %}</ul>
@@ -173,11 +173,11 @@
       {% if panel.state in ("ready", "failed") %}
       <button class="button main wide large" type="submit">Verify inference</button>
       {% if panel.ask %}
-      <p class="under">Asks {{ panel.ask.host }} up to {{ panel.ask.requests }} short questions and stops when the evidence is enough. It costs at most {{ panel.ask.dollars }}. Nothing from this session is sent.</p>
+      <p class="under">OIV asks {{ panel.ask.host }} up to {{ panel.ask.requests }} short questions and stops once it knows enough. This costs at most {{ panel.ask.dollars }}. Nothing from this session leaves your machine.</p>
       {% elif session.proven %}
-      <p class="under">It verifies the proof on this machine. Nothing is sent.</p>
+      <p class="under">OIV verifies the proof on this machine and sends nothing.</p>
       {% else %}
-      <p class="under">It reads the answers saved in this session and stops when the evidence is enough. Nothing is sent.</p>
+      <p class="under">OIV reads the answers saved in this session and stops once it knows enough. It sends nothing.</p>
       {% endif %}
       {% elif panel.state == "done" %}
       <a class="button wide" href="/sessions/{{ session.id }}">Verify again</a>

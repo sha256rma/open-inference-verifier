@@ -37,7 +37,7 @@
 {% endif %}
   </nav>
   <main id="main" tabindex="-1" data-place="{{ frame.place }}">
-{% if frame.stale %}<p class="banner" role="status">The files changed and could not be read again, so this page shows what was read before. {{ frame.stale }}</p>{% endif %}
+{% if frame.stale %}<p class="banner" role="status">The files changed, and OIV could not read them again. This page shows what it read before. {{ frame.stale }}</p>{% endif %}
 {% block main %}{% endblock %}
   </main>
 </div>

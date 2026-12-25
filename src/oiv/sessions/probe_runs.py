@@ -409,7 +409,7 @@ def _aside(source: Source, what: str, path: Path | None, read):
     try:
         return read(path)
     except Exception as error:
-        raise SourceError(f"source {source.name!r}: the {what} file {path} could not be read ({reason(error)})") from None
+        raise SourceError(f"source {source.name!r}: the {what} file {path} is unreadable ({reason(error)})") from None
 
 
 def discover(source: Source, store=None) -> list[Session]:

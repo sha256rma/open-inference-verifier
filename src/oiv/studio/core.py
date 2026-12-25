@@ -45,11 +45,11 @@ ADMIN = {
 }
 # What a page says when the files could not be read, by the step that failed: what happened, then what to do about it.
 FAILED = {
-    "config": ("The config file could not be read.", "Fix it and reload this page."),
-    "rules": ("The rules file could not be read.", "Fix it and reload this page."),
-    "source": ("A file that a source in the config names could not be read.", "Fix it, or change the config, and reload this page."),
-    "cache": ("The cache could not be used.", "The line under this one says why and what to do."),
-    "other": ("Reading the sessions stopped with an error that names no file.", "Start the studio again."),
+    "config": ("OIV could not read the settings file.", "Fix it and reload this page."),
+    "rules": ("OIV could not read the rules file.", "Fix it and reload this page."),
+    "source": ("OIV could not read a file that the settings file names.", "Fix it, or change the settings file, and reload this page."),
+    "cache": ("OIV could not use its saved data.", "The line under this one says why and what to do."),
+    "other": ("OIV stopped reading the sessions with an error that names no file.", "Start the studio again."),
 }
 
 
@@ -235,7 +235,7 @@ class Studio:
                          notice={"title": title, "lines": lines, "detail": words.shown(detail), "live": live, "back": back})
 
     def not_found(self, request: Request, what: str = "page", back: tuple[str, str] = ("/", "Sessions")) -> HTMLResponse:
-        return self.notice(request, f"No {what} with that address", ["It may have moved since this page was opened."], status=404, back=back)
+        return self.notice(request, f"No {what} with that address", ["It may have moved since you opened this page."], status=404, back=back)
 
     def taken(self, request: Request) -> tuple[Now, HTMLResponse | None]:
         """What this request is answered from, taken once, and the page to show in place of any other
@@ -246,7 +246,7 @@ class Studio:
             return now, None
         if now.state == "failed":
             return now, self.notice(request, "The studio could not start", [" ".join(FAILED.get(now.where, FAILED["other"]))], detail=now.error)
-        return now, self.notice(request, "Reading your sessions", ["The first read takes a little while. Later ones come from the cache."], live=True)
+        return now, self.notice(request, "Reading your sessions", ["The first read takes a little while. Later reads go faster."], live=True)
 
     # raw records ------------------------------------------------------------------------
     def proxy(self, workspace: Workspace, source_name: str) -> ProxyDb | None:

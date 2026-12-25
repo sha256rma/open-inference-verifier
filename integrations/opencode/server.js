@@ -44,7 +44,7 @@ async function ask(kept) {
 
 const ONLY = { providerID: "openrouter" }
 const BACK = "run oiv disconnect opencode to have OpenCode call OpenRouter directly again."
-const APART = `This call cannot go through Open Inference Verifier as OpenCode is set up now, so it was not sent. Run oiv connect opencode again, or ${BACK}`
+const APART = `With its current settings, OpenCode would send this call past Open Inference Verifier. The plugin did not send it. Run oiv connect opencode again, or ${BACK}`
 const off = (kept) => `Open Inference Verifier is not running at ${kept.at.origin}, so this call was not sent. Start it with oiv studio, or ${BACK}`
 
 // An answer in the studio's place. With this status and this header OpenCode shows the words and does not try again.
@@ -84,7 +84,7 @@ export default Plugin.define({
       if (typeof words !== "string" || !words.includes("Open Inference Verifier") || words.includes(page)) return
       const headers = new Headers(event.response.headers)
       headers.delete("content-length")
-      event.response = new Response(JSON.stringify({ ...body, error: { ...body.error, message: `${words} That page is at ${page}` } }), { status: 422, headers })
+      event.response = new Response(JSON.stringify({ ...body, error: { ...body.error, message: `${words} Find that page at ${page}` } }), { status: 422, headers })
     }, ONLY)
   },
 })

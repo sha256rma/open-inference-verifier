@@ -68,7 +68,7 @@ def test_a_report_has_room_for_a_wider_picture_with_the_same_lines():
 def test_before_the_first_answer_there_are_two_lines_and_no_way():
     view = chart.scale(part([]))
     assert view["path"] == "" and view["dot"] is None and view["label"] is None and view["count"]["text"] == "0 answers"
-    assert view["said"] == "No answer was read yet. The lines are at +20 and \u221220 points."
+    assert view["said"] == "OIV has read no answer yet. The lines stand at +20 and \u221220 points."
 
 
 def test_a_finding_that_read_nothing_has_no_picture():
@@ -78,7 +78,7 @@ def test_a_finding_that_read_nothing_has_no_picture():
 
 
 def test_it_says_in_words_what_it_shows():
-    assert chart.scale(part([5.0, 20.4]))["said"] == "The pointer stands at +20.4 points after 2 answers. The lines are at +20 and \u221220 points."
+    assert chart.scale(part([5.0, 20.4]))["said"] == "The pointer stands at +20.4 points after 2 answers. The lines stand at +20 and \u221220 points."
 
 
 def test_the_numbers_a_page_gets_are_short():

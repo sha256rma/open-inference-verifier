@@ -24,11 +24,11 @@ DRIVER = Path(__file__).with_name("plugin_driver.mjs")
 SHIPPED = Path(__file__).resolve().parents[1] / "integrations" / "opencode"
 ONLY = {"providerID": "openrouter"}
 NONE = {"state": "none", "kind": "info", "stamp": "m|none", "said": "The next call of model-x starts its verification and waits for the result."}
-ASKED = {"state": "verifying", "kind": "info", "stamp": "m|verifying|Alpha", "said": "Verifying Alpha for model-x. A call that comes now waits for the result."}
-PASSED = {"state": "verified", "kind": "success", "stamp": "m|verified|t|r1|1", "said": "model-x through Alpha is verified. These answers look like My model X."}
-HELD = {"state": "held", "kind": "error", "stamp": "m|held|none", "said": "No host of model-x passed. Its calls are held back. Open the page to see why."}
+ASKED = {"state": "verifying", "kind": "info", "stamp": "m|verifying|Alpha", "said": "Verifying Alpha for model-x. New calls wait for the result."}
+PASSED = {"state": "verified", "kind": "success", "stamp": "m|verified|t|r1|1", "said": "OIV verified model-x through Alpha. OIV found no difference from My model X."}
+HELD = {"state": "held", "kind": "error", "stamp": "m|held|none", "said": "No host of model-x passed. OIV holds its calls back. Open the page to see why."}
 REFUSED = f"No host of model-x passed. {TAIL}"
-APART = ("This call cannot go through Open Inference Verifier as OpenCode is set up now, so it was not sent. "
+APART = ("With its current settings, OpenCode would send this call past Open Inference Verifier. The plugin did not send it. "
          "Run oiv connect opencode again, or run oiv disconnect opencode to have OpenCode call OpenRouter directly again.")
 
 
@@ -182,7 +182,7 @@ def test_a_call_that_is_held_back_gets_the_address_of_the_page(folder, home):
         page = f"http://127.0.0.1:{studio.port}/live"
         held = lambda status, words: run("server", folder, calls=0, held={"status": status, "base": studio.url, "body": {"error": {"code": status, "message": words}}})["held"]
         told = held(422, REFUSED)
-        assert told == {"status": 422, "retry": "false", "type": "application/json", "body": {"error": {"code": 422, "message": f"{REFUSED} That page is at {page}"}}}
+        assert told == {"status": 422, "retry": "false", "type": "application/json", "body": {"error": {"code": 422, "message": f"{REFUSED} Find that page at {page}"}}}
         named = REFUSED.replace("Open Inference Verifier,", f"Open Inference Verifier at {page},")
         assert held(422, named)["body"]["error"]["message"] == named, "a sentence that names the address already stays as it is"
         assert held(422, "The router does not know this setting.")["body"]["error"]["message"] == "The router does not know this setting."
@@ -246,7 +246,7 @@ def test_the_command_says_so_when_the_plugin_lost_its_settings(folder, home):
         (folder / "oiv.json").write_text(json.dumps({"address": studio.url}))
         did = run("tui", folder, events=["session.step.started"], slash="oiv", toasts=1, quiet=1200)
     assert did["toasts"] == [{"title": "Open Inference Verifier", "variant": "warning", "duration": 9000,
-                              "message": "OpenCode is not connected to the studio as it is set up now. Run oiv connect opencode again."}]
+                              "message": "With its current settings, OpenCode skips the studio. Run oiv connect opencode again."}]
     assert studio.requests == [], "without the secret it cannot tell the studio from another program, so it asks nobody"
 
 

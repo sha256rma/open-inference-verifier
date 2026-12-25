@@ -9,20 +9,20 @@
     <p class="lede" role="status">{{ v.running.said }}.</p>
     {{ ui.progress(v.running.done, v.running.total, "Answers so far") }}
     <p class="building-count"><strong>{{ words.number(v.running.done) }}</strong> of {{ words.number(v.running.total) }} answers{% if v.running.spent %}<span class="soft">{{ v.running.spent }}</span>{% endif %}</p>
-    <form class="guide-acts" method="post" action="/mechanisms/new/stop"><span class="soft">You can leave this page. The building goes on.</span><button class="button" type="submit"{% if v.running.stopping %} disabled{% endif %}>{{ "Stopping" if v.running.stopping else "Stop" }}</button></form>
+    <form class="guide-acts" method="post" action="/mechanisms/new/stop"><span class="soft">You can leave this page. OIV keeps building.</span><button class="button" type="submit"{% if v.running.stopping %} disabled{% endif %}>{{ "Stopping" if v.running.stopping else "Stop" }}</button></form>
   {% elif v.built %}
     <h2 data-heading>The verification for {{ s.model }} is ready</h2>
     <h3 class="after">Verify a session with it</h3>
     {% if v.built.sessions %}<ul class="picks">{% for one in v.built.sessions %}<li><a href="/sessions/{{ one.id }}"><span>{{ one.name }}</span><span class="soft">{{ one.at }}</span>{{ ui.icon("right", 17) }}</a></li>{% endfor %}</ul>
     {% if v.built.more %}<p class="soft">{{ words.plural(v.built.more, "more session") }} on the <a href="/">Sessions</a> page.</p>{% endif %}
-    {% else %}<p class="soft">There is no session of this model that it can verify yet.</p>{% endif %}
+    {% else %}<p class="soft">You have no session of this model to verify yet.</p>{% endif %}
     <div class="row"><a class="button" href="/live">{{ ui.icon("lock", 18) }}Open Guardrails</a></div>
   {% else %}
-    <p class="lede">The studio asks {{ s.model }} a set of short questions through your OpenRouter key. The answers stay on this computer.</p>
-    {% if v.failed %}<div class="trouble" role="alert"><strong>Nothing was built.</strong> {{ v.failed }}</div>{% endif %}
+    <p class="lede">OIV asks {{ s.model }} a set of short questions with your OpenRouter key. The answers stay on this computer.</p>
+    {% if v.failed %}<div class="trouble" role="alert"><strong>OIV built nothing.</strong> {{ v.failed }}</div>{% endif %}
     {% if v.trouble %}<p class="trouble" role="alert">{{ v.trouble }}</p>{% endif %}
     {% if not s.listed %}
-    <form class="row apart" method="post" action="/mechanisms/new/hosts"><p class="soft">First the studio reads who serves {{ s.model }} on OpenRouter. The list is public.</p><button class="button" type="submit">Show the hosts</button></form>
+    <form class="row apart" method="post" action="/mechanisms/new/hosts"><p class="soft">First OIV reads who serves {{ s.model }} on OpenRouter. Anyone can read this list.</p><button class="button" type="submit">Show the hosts</button></form>
     {% else %}
     {% if s.maker %}
     <p>Answers from {{ s.maker }}, the maker of {{ s.model }}, count as the real ones.</p>

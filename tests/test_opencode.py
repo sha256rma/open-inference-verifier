@@ -677,7 +677,7 @@ def test_a_database_another_program_holds_is_refused_in_one_sentence(pie, monkey
     for read in (lambda: discover(source(pie)), lambda: exchanges(session), lambda: charged(session)):
         with pytest.raises(SourceError) as refusal:
             read()
-        assert str(refusal.value) == (f"source 'code': the OpenCode database {pie.path} is held by another program and could not be read. "
+        assert str(refusal.value) == (f"source 'code': the OpenCode database {pie.path} is in use by another program, so OIV cannot read it now. "
                                       "Try again in a moment")
 
 
@@ -687,8 +687,8 @@ def test_a_database_of_another_version_is_refused_in_one_sentence(tmp_path, sche
     book = Database(tmp_path / "opencode.db", schema)
     with pytest.raises(SourceError) as refusal:
         discover(source(book))
-    assert str(refusal.value) == (f"source 'code': the OpenCode database {book.path} was written by a version of OpenCode this program "
-                                  "cannot read. It reads version 2")
+    assert str(refusal.value) == (f"source 'code': the OpenCode database {book.path} comes from a version of OpenCode that OIV "
+                                  "cannot read. OIV reads version 2")
 
 
 @pytest.mark.parametrize("make, said", [
@@ -698,7 +698,7 @@ def test_a_file_that_is_no_database_is_refused_in_one_sentence(tmp_path, make, s
     make(path)
     with pytest.raises(SourceError) as refusal:
         discover(Source(name="code", adapter="opencode", database=path))
-    assert str(refusal.value).startswith(f"source 'code': the OpenCode database {path} could not be read (") and said in str(refusal.value)
+    assert str(refusal.value).startswith(f"source 'code': the OpenCode database {path} is unreadable (") and said in str(refusal.value)
 
 
 def test_an_earlier_version_kept_what_came_back_inside_the_message(tmp_path):
@@ -756,10 +756,10 @@ def test_a_message_that_cannot_be_read_marks_its_session_and_leaves_the_others(p
     pie.step("ses_tart", 201)
     pie.message("ses_pie", "assistant", 50, broken)
     marked, fine = sorted(discover(source(pie), store), key=lambda session: session.started)
-    assert marked.error == "1 message of this session could not be read" and (marked.ok, fine.ok, fine.error) == (3, 1, None)
+    assert marked.error == "1 message of this session is unreadable" and (marked.ok, fine.ok, fine.error) == (3, 1, None)
     assert [len(exchange.steps) for exchange in exchanges(marked)] == [2, 1]
     pie.message("ses_pie", "user", 51, broken)
-    assert "2 messages of this session could not be read" in {session.error for session in discover(source(pie), store)}
+    assert "2 messages of this session are unreadable" in {session.error for session in discover(source(pie), store)}
 
 
 def test_a_field_that_holds_another_kind_of_value_reads_as_absent(book):

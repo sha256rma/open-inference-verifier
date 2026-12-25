@@ -504,7 +504,7 @@ def test_the_studio_says_of_a_cache_that_cannot_be_opened_what_a_command_says(wo
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 1
     said = capsys.readouterr().err.strip()
     text = notice(start(config))
-    assert said == unusable(cache, "unable to open database file") and said in text and "The cache could not be used" in text
+    assert said == unusable(cache, "unable to open database file") and said in text and "OIV could not use its saved data" in text
     assert "config file could not" not in text and "rules file" not in text and "OperationalError" not in text
 
 
@@ -531,7 +531,7 @@ def test_the_studio_says_of_a_disk_that_is_full_when_a_page_needs_the_cache_what
     client = start(config)
     alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
     text = shown(client, f"/sessions/{alpha}", 503)
-    assert unusable(cache, "database or disk is full") in text and "The cache could not be used" in text and "OperationalError" not in text
+    assert unusable(cache, "database or disk is full") in text and "OIV could not use its saved data" in text and "OperationalError" not in text
     assert press(client, alpha).status_code == 503
 
 
@@ -618,7 +618,7 @@ def test_a_changed_question_file_is_read_again_without_a_restart(world, tmp_path
 @pytest.mark.parametrize("name, what", [("routes.json", "routes"), ("questions.json", "question")])
 def test_a_side_file_that_cannot_be_read_is_refused_by_its_path(world, name, what):
     (world / name).write_text('{"cut": ', encoding="utf-8")
-    with pytest.raises(ConfigError, match=f"source 'past': the {what} file .* could not be read") as refused:
+    with pytest.raises(ConfigError, match=f"source 'past': the {what} file .* is unreadable") as refused:
         discover(past(world))
     assert str(world / name) in str(refused.value) and "\n" not in str(refused.value)
 
@@ -1539,7 +1539,7 @@ def test_the_page_of_a_file_that_could_not_be_read_says_why_and_still_shows_its_
     for route, holds in (("wl_node_bent", "5 questions, 9 answers, 1 failed"), ("wl_node_millis", "5 questions, 10 answers"),
                          ("wl_node_folder", "0 questions, 0 answers")):
         text = shown(client, f"/sessions/{sid(workspace, 'audit2', route)}")
-        assert f"This session could not be read. {UNREADABLE[route]}" in text and holds in text and DECOY_SECRETS[0] not in text, route
+        assert f"OIV could not read this session. {UNREADABLE[route]}" in text and holds in text and DECOY_SECRETS[0] not in text, route
     bent = sid(workspace, "audit2", "wl_node_bent")
     assert "Name one fruit. One word." in shown(client, f"/sessions/{bent}") and "Answer 4" in shown(client, f"/sessions/{bent}/turns/3")
     assert DECOY_SECRETS[0] not in shown(client, f"/sessions/{bent}/turns/5")
@@ -1656,7 +1656,7 @@ def test_a_proxy_database_that_is_no_database_leaves_the_prompt_page_standing(wo
     client = start(config)
     alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
     text = shown(client, f"/sessions/{alpha}/turns/0")
-    assert "The proxy's database could not be read" in text and "Every saved field" in text and "Pear" in text
+    assert "OIV could not read the recorder's database" in text and "Every saved field" in text and "Pear" in text
     (world / "state" / "proxy.db").unlink()
     make_proxy_db(world / "state" / "proxy.db")
     text = shown(client, f"/sessions/{alpha}/turns/0")  # the next page tries the database again
@@ -1675,7 +1675,7 @@ def test_a_proxy_database_its_daemon_holds_leaves_the_prompt_page_standing(world
         finally:
             busy.rollback()
             busy.close()
-        assert "The proxy's database could not be read" in text and "Pear" in text, opened_before
+        assert "OIV could not read the recorder's database" in text and "Pear" in text, opened_before
         assert "bad gateway" in shown(client, f"/sessions/{alpha}/turns/0")
 
 

@@ -100,7 +100,7 @@ def create_app(config_path: Path, background: bool | None = True, allowed_hosts:
 
     @app.exception_handler(HomeError)
     def without_the_folder(request: Request, error: HomeError):
-        return studio.notice(request, "This could not be saved", [f"{str(error)[:1].upper()}{str(error)[1:]}."], status=503, back=("/", "Sessions"))
+        return studio.notice(request, "OIV could not save this", [f"{str(error)[:1].upper()}{str(error)[1:]}."], status=503, back=("/", "Sessions"))
 
     @app.exception_handler(HTTPException)
     def refused(request: Request, error: HTTPException):

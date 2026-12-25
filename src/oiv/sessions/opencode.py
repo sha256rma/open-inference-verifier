@@ -143,11 +143,11 @@ def _refusal(name: str, path: Path, error: sqlite3.Error) -> SourceError:
     """What kept the database from being read, in one sentence that follows "In <config>, "."""
     code = (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF
     if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-        why = "is held by another program and could not be read. Try again in a moment"
+        why = "is in use by another program, so OIV cannot read it now. Try again in a moment"
     elif code == sqlite3.SQLITE_ERROR:  # a table or a column the queries name is not there
-        why = "was written by a version of OpenCode this program cannot read. It reads version 2"
+        why = "comes from a version of OpenCode that OIV cannot read. OIV reads version 2"
     else:
-        why = f"could not be read ({error})"
+        why = f"is unreadable ({error})"
     return SourceError(f"source {name!r}: the OpenCode database {path} {why}")
 
 
@@ -340,7 +340,7 @@ def _summary(source: Source, path: Path, row: sqlite3.Row, found: list[Exchange]
         reasoning=sum(step.reasoning > 0 for step in answered) > len(answered) / 2,
         kind=KIND, title=redact(_text(row["title"])) or None, key=row["id"], project=_project(row))
     if unread:
-        session.error = f"{unread} message{'s' if unread > 1 else ''} of this session could not be read"
+        session.error = f"{unread} message{'s' if unread > 1 else ''} of this session {'are' if unread > 1 else 'is'} unreadable"
     spread(session, [(step.ts, not step.error) for step in answered + failed if step.ts is not None])
     # OpenCode's own times for the session. Without them the first and the last call stand, as spread left them.
     session.created, session.updated = _moment(row["time_created"]) or session.created, _moment(row["time_updated"]) or session.updated

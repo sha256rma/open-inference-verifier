@@ -23,7 +23,7 @@ STATUS = {"key": 401, "credit": 402, "limit": 429, "timeout": 504}  # how the wa
 OWN = {"server", "date", "alt-svc", "strict-transport-security"}  # headers that hold for the router's server and not for this one
 NO_KEY = "This call came without a key. Add your OpenRouter key in the program that sent it."
 NOT_YET = "Open Inference Verifier is still reading its files. Send this again in a moment."
-TOO_LONG = "This call is too long to pass on."
+TOO_LONG = "OIV cannot pass on a call this long."
 
 
 class Passage:
@@ -61,7 +61,7 @@ class Passage:
             return await _say(send, *refusal(str(held)))
         if connection.gone:  # it left while the host was asked, so nobody waits for this answer
             if path == CALLS:
-                await self._run(lambda: self.gate.keep(call, STOPPED, dollars=0.0, why="The program hung up before this call was sent."))
+                await self._run(lambda: self.gate.keep(call, STOPPED, dollars=0.0, why="The program hung up before OIV sent this call."))
             return
         try:
             upstream = await self._run(self.gate.open, call, method, query, headers)

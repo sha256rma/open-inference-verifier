@@ -297,9 +297,9 @@ def test_a_database_another_program_holds_is_told_and_stops_no_page(world, monke
     database.db.execute("PRAGMA locking_mode = EXCLUSIVE")
     database.db.execute("BEGIN EXCLUSIVE")
     text = page(client, f"/sessions/{chosen}")
-    assert "is held by another program" in words(part(text, "Session")) and "Verify inference" not in text
+    assert "is in use by another program" in words(part(text, "Session")) and "Verify inference" not in text
     message = client.get(f"/sessions/{chosen}/messages/0")
-    assert message.status_code == 503 and "is held by another program" in message.text
+    assert message.status_code == 503 and "is in use by another program" in message.text
     assert press(client, chosen).headers["location"] == f"/sessions/{chosen}"
     database.db.execute("ROLLBACK")
     database.db.execute("PRAGMA locking_mode = NORMAL")
@@ -352,7 +352,7 @@ def test_the_price_is_shown_before_the_press(known):
     client, chosen = known
     client.app.state.studio.home.save_key("openrouter", KEY)
     said = words(part(page(client, f"/sessions/{chosen}"), "Verification"))
-    found, most = re.search(r"Asks Alpha up to (\d+) short questions and stops when the evidence is enough\. It costs at most (\$[\d.]+)\.", said), planned(client)
+    found, most = re.search(r"OIV asks Alpha up to (\d+) short questions and stops once it knows enough\. This costs at most (\$[\d.]+)\.", said), planned(client)
     assert found and int(found[1]) == len(most.jobs) > 0 and float(found[2][1:]) == pytest.approx(most.most) and most.most > 0 and "Verify inference" in said
 
 
@@ -397,9 +397,9 @@ def test_what_was_asked_and_cannot_be_opened_any_more_is_told_beside_the_result(
     file.chmod(0)
     answer, piece = client.get(led), client.get(address)
     file.chmod(0o600)
-    assert answer.status_code == 200 and "What was asked for this verification could not be read. Permission denied." in words(answer.text)
+    assert answer.status_code == 200 and "OIV could not read what it asked for this verification. Permission denied." in words(answer.text)
     assert "Matches" in words(part(answer.text, "Verification")), "the result stands in its report"
-    assert piece.status_code == 503 and "could not be read. Permission denied." in piece.text and "<html" not in piece.text
+    assert piece.status_code == 503 and "OIV could not read what it asked for this verification. Permission denied." in piece.text and "<html" not in piece.text
 
 
 def test_a_host_that_refuses_the_key_is_told_in_plain_words(known, monkeypatch):

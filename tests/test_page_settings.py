@@ -53,7 +53,7 @@ def field(text: str) -> str | None:
 
 def test_without_a_key_there_is_a_field_for_one(bare):
     text = page(bare, "/settings")
-    assert says(text) == "OpenRouter Needed to ask hosts questions and to build references through the router. API key Save"
+    assert says(text) == "OpenRouter OIV uses it to ask hosts questions and to build verifications. Key Save"
     assert field(text) and " value=" not in field(text) and 'autocomplete="off"' in field(text)
     assert re.search(r'<form method="post" action="/settings">', card(text))
 
@@ -111,7 +111,7 @@ def test_a_replacement_that_is_refused_leaves_the_old_key(bare):
 
 def test_there_is_nothing_to_replace_before_there_is_a_key(bare):
     said = says(page(bare, "/settings?replace=openrouter"))
-    assert "Cancel" not in said and said.endswith("API key Save")
+    assert "Cancel" not in said and said.endswith("Key Save")
 
 
 def test_a_key_can_be_forgotten(bare):
@@ -138,7 +138,7 @@ def test_a_key_that_cannot_be_removed_is_said_in_place(bare, monkeypatch):
 
     monkeypatch.setattr(Home, "forget_key", refused)
     answer = forget(bare)
-    assert answer.status_code == 400 and "The key could not be removed (Permission denied)." in says(answer.text)
+    assert answer.status_code == 400 and "OIV could not remove the key (Permission denied)." in says(answer.text)
 
 
 @pytest.mark.parametrize("name", ["", "nothing", "../settings.json", "<script>"])
@@ -160,8 +160,8 @@ def test_the_page_says_where_things_are_kept(bare, tmp_path):
     text = page(bare, "/settings")
     config, data = str((tmp_path / "config.toml").resolve()), str(tmp_path / "data")
     assert f"Kept in {data}. Only the studio on this machine reads them." in words(text)
-    box = part(text, "Where things are kept")
-    assert says(text, "Where things are kept") == f"Where things are kept Config file {config} Data folder {data}"
+    box = part(text, "Where OIV keeps things")
+    assert says(text, "Where OIV keeps things") == f"Where OIV keeps things Settings file {config} Data folder {data}"
     assert f'data-copy="{config}"' in box and f'data-copy="{data}"' in box
 
 

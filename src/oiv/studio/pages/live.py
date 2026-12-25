@@ -91,7 +91,7 @@ def panel(gate: Gate, now: Now, model: str, at: float) -> dict:
     if blocker:
         allowed = gate.of(model).allowed
         return {**found, "state": "Not verified" if allowed else "Held", "kind": "", "allow": not allowed,
-                "said": "You let its calls through without a verification." if allowed else f"The verification of {name} cannot run. {words.shown(blocker)}"}
+                "said": "You let its calls through without a verification." if allowed else f"OIV cannot verify {name} now. {words.shown(blocker)}"}
     if not gate.choices(model):
         return {**found, "state": "Not verified", "kind": "", "said": f"No verification exists for {name} yet.", "build": f"/mechanisms/new?model={quote(model, safe='/')}"}
     state, job, listing = gate.of(model), gate.verifying(model), gate.in_use(model)
@@ -105,7 +105,7 @@ def panel(gate: Gate, now: Now, model: str, at: float) -> dict:
                      "report": seen.report if seen else ""})
     found = {**found, "hosts": rows, "verify": job is None}
     if job is not None:
-        return {**found, "state": "Verifying", "kind": "", "host": words.shown(job.view.get("host") or ""), "said": "A call that comes now waits for the result."}
+        return {**found, "state": "Verifying", "kind": "", "host": words.shown(job.view.get("host") or ""), "said": "New calls wait for the result."}
     if state.allowed:
         return {**found, "state": "Not verified", "kind": "", "said": "You let its calls through without a verification."}
     if listing is not None:
@@ -116,7 +116,7 @@ def panel(gate: Gate, now: Now, model: str, at: float) -> dict:
             said = ""
         left = max(1, gate.every - standing.since)
         return {**found, "state": "Verified", "kind": "match", "host": words.shown(listing.host), "said": said, "report": standing.report,
-                "quiet": f"Verified {ago(at - standing.at)}. Next after {words.plural(left, 'more call')}."}
+                "quiet": f"Verified {ago(at - standing.at)}. OIV verifies again after {words.plural(left, 'more call')}."}
     if state.held:
         differs = any(one.outcome == DIFFERS and at - (one.at or 0) < DAY for one in state.hosts.values())
         return {**found, "state": "Held", "kind": "differs" if differs else "", "said": words.shown(state.held), "allow": True}
@@ -209,12 +209,12 @@ def add(app: FastAPI, studio: Studio) -> None:
             try:
                 opencode_config.connect(here(request), now.library.home)
             except OSError as error:
-                said["trouble"] = f"OpenCode's plugin folder could not be written ({words.short_path(error.strerror or error)})."
+                said["trouble"] = f"OIV could not write OpenCode's plugin folder ({words.short_path(error.strerror or error)})."
         elif act == "disconnect":
             try:
                 opencode_config.put_back(now.library.home, here(request))
             except OSError as error:
-                said["trouble"] = f"OpenCode could not be disconnected ({words.short_path(error.strerror or error)})."
+                said["trouble"] = f"OIV could not disconnect OpenCode ({words.short_path(error.strerror or error)})."
         else:
             return studio.not_found(request)
         return back()

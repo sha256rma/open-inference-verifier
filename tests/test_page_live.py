@@ -86,11 +86,11 @@ def test_before_guardrails_are_on_the_page_says_what_they_can_cost(client, setti
     guard.turn_off()
     assert call(client).status_code == 200 and not router.questions
     said = words(page(client, LIVE))
-    assert "A verification asks a host a few short questions through the key of your call. Verifying costs at most $1.00 an hour." in said
-    assert re.search(r"One verification costs at most \$0\.\d\d\. Nothing gets spent before you turn Guardrails on\.", said)
+    assert "To verify a host, OIV asks it a few short questions with the key of your call. Verifying costs at most $1.00 an hour." in said
+    assert re.search(r"One verification costs at most \$0\.\d\d\. OIV spends nothing before you turn Guardrails on\.", said)
     assert not router.questions
     guard.turn_on()
-    assert "Nothing gets spent before" not in words(page(client, LIVE))
+    assert "OIV spends nothing before" not in words(page(client, LIVE))
 
 
 # the panels ----------------------------------------------------------------------------------
@@ -100,7 +100,7 @@ def test_a_verified_model_shows_its_host_its_result_and_its_hosts(client, settin
     assert call(client).status_code == 200
     text = page(client, LIVE)
     said = words(text)
-    assert "Verified" in said and "model-x through Alpha" in said and "Next after 9 more calls." in said and re.search(r"Verified (just now|1 minute ago)\.", said)
+    assert "Verified" in said and "model-x through Alpha" in said and "OIV verifies again after 9 more calls." in said and re.search(r"Verified (just now|1 minute ago)\.", said)
     assert 'data-outcome="match"' in text and re.search(r'href="/reports/[\w-]+"', text)
     hosts_part = words(part(text, "model-x"))
     assert "Alpha $2.00 and $6.00 In use" in hosts_part and "Beta $3.00 and $9.00 Not tried" in hosts_part
@@ -109,6 +109,11 @@ def test_a_verified_model_shows_its_host_its_result_and_its_hosts(client, settin
     assert re.search(r"Calls paid 1 ", said) and "Router reported for verifying $" in said
     assert re.search(r'data-live="\d+"', text), "the page asks for itself again while it is on"
     assert re.search(r"Verify now for at most \$0\.\d\d", said), "a press that spends money says how much at most"
+    assert "Tokens in" not in row and "Tokens out" not in row and "tokens" not in said, "token counts are for the owner"
+    client.app.state.studio.owner = True
+    owner = words(part(page(client, LIVE), "Receipts"))
+    assert "Tokens in" in owner and "Tokens out" in owner and "Dollars for a million tokens" in words(page(client, LIVE))
+    client.app.state.studio.owner = False
     hosts.path(guard.home, MODEL).unlink()
     said = words(page(client, LIVE))
     assert "Verify now" in said and "Verify now for at most" not in said, "without a list nobody knows the price"
@@ -238,14 +243,14 @@ def test_neither_the_key_nor_a_word_of_a_session_is_on_the_page(client, setting)
 def test_opencode_is_connected_and_disconnected_by_a_press(client, tmp_path):
     said = words(page(client, LIVE))
     assert "Connect OpenCode" in said and not plugin(tmp_path).exists()
-    assert "This puts a small plugin into ~/.config/opencode/plugins/oiv. Your own config stays as it is, and disconnecting deletes that folder." in said
+    assert "This adds a small plugin to ~/.config/opencode/plugins/oiv. OIV leaves your own settings alone. Disconnect removes the folder." in said
     assert send(client, "connect") == LIVE
     kept = json.loads((plugin(tmp_path) / "oiv.json").read_text())
     assert kept["address"] == "http://127.0.0.1:80/v1" and re.fullmatch(r"[0-9a-f]{64}", kept["secret"])
     assert kept["secret"] == client.app.state.studio.home.key("opencode-plugin"), "the studio keeps its side of the secret"
     assert {one.name for one in plugin(tmp_path).iterdir()} == {"oiv.json", "server.js", "tui.js"} and not opencode(tmp_path).exists()
     said = words(page(client, LIVE))
-    assert "OpenCode is connected" in said and "While this studio is off, OpenCode says so and sends nothing" in said
+    assert "OpenCode is connected" in said and "When OIV stops, OpenCode tells you and sends nothing" in said
     assert kept["secret"] not in page(client, LIVE), "the secret is never shown"
     assert send(client, "disconnect") == LIVE and not plugin(tmp_path).exists() and not opencode(tmp_path).exists()
     assert client.app.state.studio.home.key("opencode-plugin") is None and "Connect OpenCode" in words(page(client, LIVE))
@@ -265,7 +270,7 @@ def test_a_plugin_folder_that_cannot_be_written_is_said_in_a_sentence(client, tm
     plugin(tmp_path).write_text("something of the person's own")
     send(client, "connect")
     said = words(page(client, LIVE))
-    assert "OpenCode's plugin folder could not be written (~/.config/opencode/plugins/oiv is there already" in said and "Connect OpenCode" in said
+    assert "OIV could not write OpenCode's plugin folder (~/.config/opencode/plugins/oiv already exists" in said and "Connect OpenCode" in said
     assert plugin(tmp_path).read_text() == "something of the person's own"
 
 

@@ -374,7 +374,7 @@ def test_the_build_takes_the_usual_choices_whatever_the_forms_said(everybody, mo
     assert (order.name, order.model, order.methods, order.questions, order.size) == ("My model-x", MODEL, tuple(ALL), None, building.SIZES["usual"])
     assert order.host.tag == "vendor/fp8"
     said = plain_words(page(everybody, where))
-    assert "Nothing was built" in said and "Stopped here." in said
+    assert "OIV built nothing" in said and "Stopped here." in said
 
 
 def test_what_is_built_leads_to_sessions_and_guardrails_and_to_no_admin_page(everybody, monkeypatch):

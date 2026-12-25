@@ -100,7 +100,7 @@ def test_a_folder_of_that_name_that_this_program_did_not_make_is_left_alone(fold
     (theirs / "server.js").write_text("export default {}\n")
     with pytest.raises(OSError) as refused:
         connect(HERE, home)
-    assert "not made by this program" in refused.value.strerror
+    assert "this program did not make it" in refused.value.strerror
     assert state(HERE).kind == "straight" and put_back(home, HERE) is False
     assert (theirs / "server.js").read_text() == "export default {}\n" and [path.name for path in theirs.iterdir()] == ["server.js"]
 
