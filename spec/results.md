@@ -54,8 +54,8 @@ token probabilities the host did not report.
 | `first-token` | the mean distance in nats between the probabilities for the first token | 3 times the largest distance an honest sample shows |
 
 You can set a line between 10 and 40 points. A farther line takes more answers, and an honest
-host reaches the lower one less often ([evidence.md](evidence.md)). A number that fits no line of
-this scale, such as a mark of the measure before it, gives way to the usual line.
+host reaches the lower one less often ([evidence.md](evidence.md)). Where a number fits no line of
+this scale, OIV uses the usual line. A mark of the measure before it is such a number.
 A note finds Same while its value stays at or under its mark, and Not the same over it.
 
 OIV keeps a line or a mark that you moved on the Attack page for that mechanism. It uses the
