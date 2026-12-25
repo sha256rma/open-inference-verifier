@@ -106,7 +106,9 @@ def test_a_verified_model_shows_its_host_its_result_and_its_hosts(client, settin
     assert "Alpha $2.00 and $6.00 In use" in hosts_part and "Beta $3.00 and $9.00 Not tried" in hosts_part
     row = words(part(text, "Receipts"))
     assert "Alpha" in row and "$0.0007" in row and "Paid" in row
-    assert re.search(r"Calls paid 1 ", said) and "Router reported for verifying $" in said
+    assert re.search(r"Calls paid 1 Cost of calls \$0\.\d+ Held back 0 Cost of verifying \$", said), "four plain figures"
+    assert re.search(r"When Host Model Session Cost Result", row) and "Router reported" not in said.replace("The cost shows what the router reported.", "")
+    assert "The cost shows what the router reported. You pay the router, and the router pays the host." in text
     assert re.search(r'data-live="\d+"', text), "the page asks for itself again while it is on"
     assert re.search(r"Verify now for at most \$0\.\d\d", said), "a press that spends money says how much at most"
     assert "Tokens in" not in row and "Tokens out" not in row and "tokens" not in said, "token counts are for the owner"

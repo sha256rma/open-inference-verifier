@@ -282,16 +282,21 @@ def test_a_reference_that_is_gone_is_named_without_a_link(bare):
     assert "Maker's service" in words(box) and "1,200 answers" in words(box) and "<a " not in box
 
 
-def test_the_page_says_which_session(pressed):
+def test_the_page_says_which_session_and_names_its_platform(pressed, monkeypatch):
     report = reports(pressed).all()[0]
     box = part(page(pressed, f"/reports/{report['id']}"), "Which session")
     assert f'href="/sessions/{report["session"]["id"]}"' in box
-    assert re.search(r"Session Other4 via Hub Source past Asked \d{1,2} \w+ \d{4}, \d\d:\d\d", words(box))
+    assert re.search(r"Session Other4 via Hub Platform Routstr Asked \d{1,2} \w+ \d{4}, \d\d:\d\d", words(box)), "the platform, and never the name a config gives a source"
+    monkeypatch.setattr(pressed.app.state.studio, "owner", True)  # the admin wrote the config, and reads the name it gives the source too
+    assert re.search(r"Session Other4 via Hub Platform Routstr Source past Asked \d", words(part(page(pressed, f"/reports/{report['id']}"), "Which session")))
 
 
 def test_a_session_that_is_gone_is_named_without_a_link(bare):
     box = part(page(bare, f"/reports/{keep(bare)}"), "Which session")
-    assert "<a " not in box and "Alpha" in words(box) and "past" in words(box) and "which is gone" in words(box)
+    assert "<a " not in box and "Alpha" in words(box) and "which is gone" in words(box)
+    assert "past" not in words(box) and "Platform" not in words(box), "no source of today's config has that name, so the page knows no platform"
+    bare.app.state.studio.owner = True  # the admin still reads the name the report kept
+    assert "Source past" in words(part(page(bare, f"/reports/{keep(bare)}"), "Which session"))
 
 
 @pytest.mark.parametrize("asked, said", [

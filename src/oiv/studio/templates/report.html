@@ -103,7 +103,8 @@
       {% if r.session %}
       <dl class="facts">
         <div><dt>Session</dt><dd>{% if r.session.there %}<a href="/sessions/{{ r.session.id }}">{{ r.host }}</a>{% else %}{{ r.host }}, which is gone{% endif %}</dd></div>
-        {% if r.session.source %}<div><dt>Source</dt><dd>{{ r.session.source }}</dd></div>{% endif %}
+        {% if r.session.platform %}<div><dt>Platform</dt><dd>{{ r.session.platform }}</dd></div>{% endif %}
+        {% if r.session.source and frame.admin %}<div><dt>Source</dt><dd>{{ r.session.source }}</dd></div>{% endif %}{# the name a config gives a source, which only its writer knows #}
         {% if r.asked or r.session.at %}<div><dt>Asked</dt><dd>{{ r.asked or r.session.at }}</dd></div>{% endif %}
       </dl>
       {% elif r.live %}

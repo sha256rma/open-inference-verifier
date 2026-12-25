@@ -148,8 +148,8 @@ def add(app: FastAPI, studio: Studio) -> None:
                          "state": name, "kind": kind, "why": words.shown(one.get("why") or ""), "report": str(one.get("report") or "")})
         spent = sum(((r.get("asked") or {}).get("dollars") or 0) for r in Reports(now.library.home).all() if r.get("kind") == KIND)
         paid = [one for one in found if one["state"] in (PAID, STOPPED) and one.get("dollars")]
-        return rows, [("Calls paid", words.number(len(paid))), ("Router reported for calls", words.dollars(sum(one["dollars"] for one in paid))),
-                      ("Held back", words.number(sum(one["state"] == HELD for one in found))), ("Router reported for verifying", words.dollars(spent))]
+        return rows, [("Calls paid", words.number(len(paid))), ("Cost of calls", words.dollars(sum(one["dollars"] for one in paid))),
+                      ("Held back", words.number(sum(one["state"] == HELD for one in found))), ("Cost of verifying", words.dollars(spent))]
 
     def back() -> RedirectResponse:
         return RedirectResponse(ADDRESS, status_code=303)

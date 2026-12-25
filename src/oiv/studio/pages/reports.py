@@ -13,6 +13,7 @@ from fastapi.responses import RedirectResponse, Response
 from oiv.evidence import LINE, LINES
 from oiv.home import HomeError
 from oiv.library import PROOF, STANDARD
+from oiv.platforms import platform_of
 from oiv.reports import FORMAT, intact
 from oiv.sessions import proofs
 from oiv.studio import chart, words
@@ -129,8 +130,14 @@ def _asked(stored) -> str:
 
 
 def _session(stored: dict) -> dict | None:
-    return {"id": _text(stored.get("id")), "source": _text(stored.get("source")), "at": words.when(_number(stored.get("started"))),
+    return {"id": _text(stored.get("id")), "source": _text(stored.get("source")), "platform": "", "at": words.when(_number(stored.get("started"))),
             "proven": stored.get("kind") == proofs.KIND} if stored else None
+
+
+def _platform(workspace, name: str) -> str:
+    """The platform of the source a report names, as today's config has it. Nothing when that source is gone or belongs to none."""
+    home = next((platform_of(source) for source in workspace.config.sources if source.name == name), None)
+    return home.name if home else ""
 
 
 def read(report: dict) -> dict:
@@ -199,6 +206,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             reference["there"] = reference["id"] in held
         if report["session"]:
             report["session"]["there"] = now.workspace.session(report["session"]["id"]) is not None
+            report["session"]["platform"] = _platform(now.workspace, report["session"]["source"])
         return studio.page(request, "report.html", place="reports", title=f"Report on {report['host']}", r=report, back=BACK)
 
     @app.post("/reports/{report_id}/forget")

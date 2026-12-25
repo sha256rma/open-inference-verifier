@@ -67,9 +67,9 @@
   {% if tiles %}
   <div class="tiles">{% for name, count in tiles %}<div class="tile"{% if name == "Held back" and count != "0" %} data-outcome="differs"{% endif %}><span class="tile-name">{{ name }}</span> <span class="tile-number">{{ count }}</span></div>{% endfor %}</div>
   <section aria-label="Receipts">
-    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. The dollars show what the router reported. You pay the router, and the router pays the host. A receipt keeps no prompt, no answer and no key.") }}</h2>
+    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. The cost shows what the router reported. You pay the router, and the router pays the host. A receipt keeps no prompt, no answer and no key.") }}</h2>
     <div class="table-wrap"><table class="receipts">
-      <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th>{% if frame.admin %}<th class="number">Tokens in</th><th class="number">Tokens out</th>{% endif %}<th class="number">Router reported</th><th>Result</th></tr></thead>
+      <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th>{% if frame.admin %}<th class="number">Tokens in</th><th class="number">Tokens out</th>{% endif %}<th class="number">Cost</th><th>Result</th></tr></thead>
       <tbody>
       {% for r in rows %}
         <tr data-key="{{ r.id }}"><td>{{ r.at }}</td><td class="cell-main">{{ r.host }}</td><td class="unbroken">{{ r.model }}</td><td>{% if r.session %}<a href="/sessions/{{ r.session }}">{{ r.title }}</a>{% endif %}</td>{% if frame.admin %}<td class="number">{{ r.in }}</td><td class="number">{{ r.out }}</td>{% endif %}<td class="number">{{ r.paid }}</td><td>{% if r.report %}<a class="pill{% if r.kind %} {{ r.kind }}{% endif %}" href="/reports/{{ r.report }}" title="Open the report behind it">{{ r.state }}</a>{% else %}<span class="pill{% if r.kind %} {{ r.kind }}{% endif %}">{{ r.state }}</span>{% endif %}{% if r.why %} <span class="small soft">{{ r.why }}</span>{% endif %}</td></tr>
