@@ -524,7 +524,12 @@ class _Run:
                 self._failed, self._in_a_row, self._last = self._failed + 1, self._in_a_row + 1, trouble
                 self._judge(trouble)
             if self._told is not None:
-                self._told(Told(self._done, self._failed, self._total, self._purse.spent, line))
+                try:
+                    self._told(Told(self._done, self._failed, self._total, self._purse.spent, line))
+                except BaseException as error:  # the run ends in this same step, so no worker takes another question first
+                    self.broken = self.broken or error
+                    self._end("failures")
+                    raise
             self._lock.notify_all()
 
     def _judge(self, trouble: WireError) -> None:

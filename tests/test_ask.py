@@ -568,6 +568,25 @@ def test_what_a_listener_raises_ends_the_run_and_reaches_the_caller(tmp_path):
     assert 4 <= len(lines(tmp_path / "answers.jsonl")) <= 4 + 8 and len(host.requests) <= 4 + 8
 
 
+def test_a_listener_that_raises_ends_the_run_before_another_question_goes_out(tmp_path, monkeypatch):
+    """The run ends in the same step as the listener's fault. So a machine that is busy elsewhere asks no more than what was on its way."""
+    end = ask._Run._end
+
+    def late(self, *given):
+        time.sleep(0.1)  # the worker that met the fault gets its next turn late
+        end(self, *given)
+
+    def hear(news):
+        if news.done == 4:
+            raise RuntimeError("the page is gone")
+
+    monkeypatch.setattr(ask._Run, "_end", late)
+    with Host(wait=0.01) as host:
+        with pytest.raises(RuntimeError, match="the page is gone"):
+            ask_all(host, ONE * 100, tmp_path / "answers.jsonl", told=hear)
+    assert len(lines(tmp_path / "answers.jsonl")) <= 4 + 8 and len(host.requests) <= 4 + 8
+
+
 def test_an_interrupt_from_the_keyboard_keeps_what_is_on_its_way(tmp_path):
     with Host(wait=0.05) as host:
         with pytest.raises(KeyboardInterrupt):
