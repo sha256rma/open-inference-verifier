@@ -16,7 +16,7 @@ local studio in your browser verifies the sessions you pick and can refuse calls
 fails. OIV is early work. [spec/threats.md](spec/threats.md) says what it leaves open.
 
 <p align="center">
-  <img src="docs/figures/studio-session.png" width="100%" alt="A session from OpenCode open in the studio after a press of Verify inference. The list on the left shows each session's name, project and first words. The middle shows the open message with its tool calls as plain lines. On the right the result reads Matches over a scale, where the pointer reached the upper line after 135 answers.">
+  <img src="docs/figures/studio-session.png" width="100%" alt="A session from OpenCode open in the studio after a press of Verify inference. The list on the left shows each session's name, project and first words. The middle shows the open message with its tool calls as plain lines. On the right the result reads Matches over a scale, where the pointer reached the upper line after 54 answers.">
 </p>
 
 <sub>A session that was verified, on made-up data.</sub>

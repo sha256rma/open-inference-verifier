@@ -225,6 +225,12 @@ def test_the_width_of_the_list_comes_from_a_variable_that_the_script_sets(studio
     assert "style=" not in page(studio, "/") and "--list-width" not in page(studio, "/"), "the page itself sets no style"
 
 
+def test_a_long_name_takes_two_lines_on_its_card_before_it_ends_in_dots():
+    """The list starts narrow, and a name cut after one line told too little."""
+    name = dict(re.findall(r"(?m)^(\.card-[a-z]+) \{ ([^}]*) \}", static("sessions.css")))[".card-name"]
+    assert "line-clamp: 2" in name and "overflow: hidden" in name and "nowrap" not in name
+
+
 def test_the_handle_keeps_what_the_script_wrote_on_it_when_a_page_changes():
     kept = re.search(r"(?s)function kept\(node, name\) \{(.*?)\n  \}", static("studio.js"))[1]
     assert '"aria-valuenow"' in kept and '"aria-valuemax"' in kept
