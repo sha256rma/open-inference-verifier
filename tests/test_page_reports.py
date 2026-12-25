@@ -163,7 +163,8 @@ def test_the_list_can_be_held_to_one_outcome(bare):
 
 
 # one report -----------------------------------------------------------------------------
-def test_a_report_has_a_page_of_its_own(pressed):
+def test_a_report_has_a_page_of_its_own(pressed, monkeypatch):
+    monkeypatch.setattr(pressed.app.state.studio, "owner", True)  # the admin, who can attack a result
     report = reports(pressed).all()[2]
     text = page(pressed, f"/reports/{report['id']}")
     said = words(text)
@@ -258,7 +259,8 @@ def test_a_report_of_the_format_before_reads_in_its_own_words(bare):
     assert re.fullmatch(r"Alpha model-x Differs 40 of 40 1[56] January 2027, \d\d:\d\d", line(rows(page(bare, "/reports"))[made]))
 
 
-def test_the_page_says_what_it_was_held_against(pressed):
+def test_the_page_says_what_it_was_held_against(pressed, monkeypatch):
+    monkeypatch.setattr(pressed.app.state.studio, "owner", True)  # the admin, who can open a reference
     report = reports(pressed).all()[0]
     box = part(page(pressed, f"/reports/{report['id']}"), "What it was held against")
     said, digest = words(box), report["reference"][0]["digest"]

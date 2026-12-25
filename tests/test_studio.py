@@ -26,16 +26,16 @@ ADMIN = ["/mechanisms", "/attack"]  # the owner's pages, last in the sidebar und
 
 @pytest.fixture(scope="module")
 def studio(tmp_path_factory):
-    """A studio in which nobody pressed anything. No test may press a button in it or change its files."""
-    return start(build_audit_world(tmp_path_factory.mktemp("studio")))
+    """A studio of the admin in which nobody pressed anything. No test may press a button in it or change its files."""
+    return start(build_audit_world(tmp_path_factory.mktemp("studio")), admin=True)
 
 
 @pytest.fixture
 def small(world):
-    """A small folder of two past sessions with its config, for tests that change or break a file."""
+    """A small folder of two past sessions with its config, for tests that change or break a file. The admin uses it."""
     (world / "rules.toml").write_text(AUDIT_RULES, encoding="utf-8")
     (world / "config.toml").write_text(
-        f'[studio]\nrules = "{world}/rules.toml"\ncache = "{world}/cache"\ndata = "{world}/made"\n\n[[source]]\nname = "past"\n'
+        f'[studio]\nadmin = true\nrules = "{world}/rules.toml"\ncache = "{world}/cache"\ndata = "{world}/made"\n\n[[source]]\nname = "past"\n'
         f'runs = "{world}/runs"\nquestions = "{world}/questions.json"\nroutes = "{world}/routes.json"\nmodel = "model-x"\n', encoding="utf-8")
     return world
 
@@ -66,9 +66,17 @@ def test_no_page_and_no_button_holds_up_the_calls_that_pass_through_at_the_same_
     assert slow == []
 
 
-def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(studio):
+def plain(small):
+    """A studio over the small folder for somebody who is no admin."""
+    config = small / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace("admin = true\n", ""), encoding="utf-8")
+    return start(small)
+
+
+def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(small):
     side = lambda text: re.search(r'(?s)<nav class="side".*?</nav>', text)[0]
-    some = session_id(studio, "audit1", "fp8_other2")
+    studio = plain(small)
+    some = session_id(studio, "audit1", "wl_node-a_alpha")
     for path, marked in (("/", "/"), (f"/sessions/{some}", "/"), (f"/sessions/{some}/turns/0", "/"), ("/reports", "/reports")):
         links = re.findall(r'<a href="([^"]+)"( aria-current="page")?', side(page(studio, path)))
         assert [address for address, _ in links] == PLACES and [address for address, mark in links if mark] == [marked], path
@@ -94,7 +102,7 @@ def test_the_admin_sees_the_owners_pages_last_in_the_sidebar_under_a_divider(sma
 
 
 def test_the_test_studio_runs_as_admin_only_when_asked(small):
-    assert start(small).app.state.studio.admin() is False
+    assert plain(small).app.state.studio.admin() is False
     assert start(small, admin=True).app.state.studio.admin() is True
     assert start(small).app.state.studio.admin() is True, "the config keeps the switch"
 
@@ -190,6 +198,11 @@ def test_a_request_addressed_to_another_host_is_refused(studio):
         assert studio.get(path, headers={"host": "evil.example"}).status_code == 400, path
 
 
+@pytest.mark.parametrize("host", ["testserver/x", "testserver:80/x", "testserver?x", "testserver#x", "x@testserver", "127.0.0.1:8740/a"])
+def test_a_host_header_that_holds_more_than_a_host_and_port_is_refused(studio, host):
+    assert studio.get("/", headers={"host": host}).status_code == 400
+
+
 @pytest.mark.parametrize("headers", [{"origin": "http://evil.example"}, {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"},
                                      {"origin": "null"}, {"origin": "http://testserver", "sec-fetch-site": "cross-site"}])
 def test_only_this_studios_own_pages_may_change_anything(studio, headers):
@@ -248,7 +261,7 @@ def test_a_config_without_sessions_says_what_to_do_and_names_the_file(tmp_path, 
 def test_the_example_config_works_as_it_stands(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))  # nothing of the reader's own machine is looked at
     (tmp_path / "config.toml").write_text((Path(__file__).parents[1] / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
-    client = start(tmp_path)
+    client = start(tmp_path, admin=True)
     assert "Send a message to an open model in OpenCode" in words(page(client, "/"))
     assert "You have built no mechanism yet" in words(page(client, "/mechanisms"))
 

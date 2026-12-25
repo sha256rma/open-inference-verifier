@@ -62,7 +62,7 @@
         </div>
       </section>
     {% else %}
-      <div class="box empty"><h2>Build a reference first</h2><p>A host is verified against answers of the real model. There are none here yet.</p><a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a></div>
+      <div class="box empty"><h2>Build a reference first</h2><p>A host is verified against answers of the real model. There are none here yet.</p>{% if frame.admin %}<a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a>{% endif %}</div>
     {% endif %}
     </div>
     <aside class="box program" aria-label="OpenCode">

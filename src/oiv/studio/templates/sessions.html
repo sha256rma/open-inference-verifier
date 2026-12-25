@@ -138,7 +138,7 @@
         {{ ui.outcome(panel.result.outcome, big=true, proof=session.kind == "proof") }}
         <p>{{ panel.result.said }}</p>
         {% if panel.result.took %}<p class="result-took">{{ panel.result.took }}</p>{% endif %}
-        <div class="result-acts"><a class="button" href="/reports/{{ panel.result.report }}">Open the report</a><a class="button" href="/attack?report={{ panel.result.report }}">Attack this result</a></div>
+        <div class="result-acts"><a class="button" href="/reports/{{ panel.result.report }}">Open the report</a>{% if frame.admin %}<a class="button" href="/attack?report={{ panel.result.report }}">Attack this result</a>{% endif %}</div>
       </div>
       {% elif panel.state == "running" %}
       <div class="working" role="status"><p><strong>{{ panel.said }}</strong>{% if panel.total %}<span>{{ words.number(panel.answers) }} of up to {{ words.number(panel.total) }}</span>{% endif %}</p></div>
@@ -146,7 +146,7 @@
       <div class="trouble" role="alert"><p>{{ panel.trouble }}</p>{% if panel.detail %}<p class="small">{{ panel.detail }}</p>{% endif %}</div>
       {% endif %}
       {% if panel.trusted %}
-      <div class="trusted"><span class="soft">Trusted source</span><strong>{{ panel.trusted }}</strong><a href="/mechanisms">Change</a></div>
+      <div class="trusted"><span class="soft">Trusted source</span><strong>{{ panel.trusted }}</strong>{% if frame.admin %}<a href="/mechanisms">Change</a>{% endif %}</div>
       {% elif panel.pinned %}
       <div class="trusted"><span class="soft">In place of a reference</span><strong>The fingerprints of what you trust</strong><span class="soft">From the model's maker or from somebody else you trust.</span></div>
       {% else %}

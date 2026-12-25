@@ -107,6 +107,7 @@ class Studio:
         self.state, self.error = "reading", ""
         self.where = ""  # the step that failed while the state is "failed", a key of FAILED
         self.stale = ""  # what could not be read again, while the pages still show an earlier read
+        self.owner: bool | None = None  # the config's admin switch, unknown until a read succeeds
         self.jobs = Jobs(threaded)
         self._watched: list[Path] = [self.config_path]
         self._seen: dict | None = None
@@ -174,7 +175,7 @@ class Studio:
         marked = [session.path for session in workspace.sessions if session.error]
         self._watched += marked
         self._seen = {**self._seen, **{str(path): _stamp(path) for path in marked}}
-        self._show(workspace=workspace, library=library, state="ready", where="", stale="")
+        self._show(workspace=workspace, library=library, owner=config.admin, state="ready", where="", stale="")
 
     def start(self) -> threading.Thread | None:
         """Reads on a thread of its own, so pages answer in the meantime. None when one is at it already."""
@@ -211,8 +212,7 @@ class Studio:
     # pages ------------------------------------------------------------------------------
     def admin(self) -> bool:
         """True when the config turns on the pages for the owner alone."""
-        workspace = self.now().workspace
-        return bool(workspace and workspace.config.admin)
+        return self.owner is True
 
     def page(self, request: Request, template: str, *, place: str = "", title: str = "", status: int = 200, **context) -> HTMLResponse:
         """One page inside the frame every page shares. `place` is the page's name in the sidebar."""

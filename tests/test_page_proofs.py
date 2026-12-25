@@ -24,7 +24,7 @@ def made(tmp_path, trusted: str | None = WEIGHTS, named: str | None = WEIGHTS, t
         config.write(f'[source.trusted]\nweights = "{trusted}"\nvouched = "Example Lab"\n' if trusted else "")
     if named:
         (tmp_path / "proofs" / "first" / "weights").write_text(named)
-    return start(root)
+    return start(root, admin=True)
 
 
 @pytest.fixture

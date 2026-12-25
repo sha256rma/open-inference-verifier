@@ -23,13 +23,13 @@ def world(tmp_path, monkeypatch):
     root = build_audit_world(tmp_path / "world")
     monkeypatch.setattr(hosts, "get_json", lambda *a, **k: pytest.fail("the list was read without being asked for"))
     monkeypatch.setattr(building, "SIZES", {"small": building.Size(6, 4, 10), "usual": building.Size(9, 6, 10), "large": building.Size(12, 8, 12)})
-    return start(root)
+    return start(root, admin=True)
 
 
 @pytest.fixture
 def wide(tmp_path):
     """The same audit over many more questions, so that a reading can reach a line."""
-    return start(build_audit_world(tmp_path / "wide", wide=True))
+    return start(build_audit_world(tmp_path / "wide", wide=True), admin=True)
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def named(tmp_path):
     write_jsonl(root / "named" / "one.jsonl", [line("t1-fruit", "Fig")])
     with (root / "config.toml").open("a", encoding="utf-8") as config:
         config.write(f'\n[[source]]\nname = "named"\nadapter = "probe-runs"\nruns = "{root}/named"\nmodel = "{MODEL}"\n')
-    return start(root)
+    return start(root, admin=True)
 
 
 def send(client, **fields):

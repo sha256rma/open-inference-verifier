@@ -1446,7 +1446,9 @@ MILLIS = 1_800_000_000_000.0  # a moment written in milliseconds
 CARD = '<a class="card"'      # what a session's place in the list starts with
 
 
-def start(config, **options):
+def start(config, admin=False, **options):
+    if admin:  # the switch for the owner's pages, which these tests open
+        config.write_text(config.read_text(encoding="utf-8").replace("[studio]\n", "[studio]\nadmin = true\n", 1), encoding="utf-8")
     return TestClient(create_app(config, background=False, allowed_hosts=["testserver"], **options))
 
 
@@ -1587,7 +1589,7 @@ def test_a_reference_that_cannot_be_loaded_is_blamed_on_the_reference_and_named(
     run = world / "runs" / "ref" / "maker.jsonl"
     good = run.read_bytes()
     add_to(run, {"ts": 10.0, "status": 200, "a": "Pear"})
-    client = start(config)
+    client = start(config, admin=True)
     assert shown(client, "/").count(CARD) == 4       # the list needs no reference
     said = f"eference 'model-x.maker': {run}, line 5: the answer has no q"
     alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}"
@@ -1619,7 +1621,7 @@ def test_a_reference_folder_that_goes_away_is_told_on_the_page_that_needs_it_unt
 
 
 def test_a_reference_folder_that_changes_under_a_running_studio_is_read_again(world):
-    client = start(tiny_with_a_folder(world))
+    client = start(tiny_with_a_folder(world), admin=True)
     alpha, card = sid(client.app.state.studio.workspace, "audit1", ALPHA), "/mechanisms/references/model-x.maker"
 
     def held_against() -> list[str]:

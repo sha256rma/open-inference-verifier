@@ -14,7 +14,7 @@ def start(root: Path, admin: bool = False, **options) -> TestClient:
     """A studio over the config in a folder. It reads and works before it answers, so nothing has to be waited for.
     `admin` writes the switch for the owner's pages into the config."""
     config = root / "config.toml"
-    if admin and "admin = true" not in (text := config.read_text(encoding="utf-8")):
+    if admin and "\nadmin = true\n" not in "\n" + (text := config.read_text(encoding="utf-8")):
         config.write_text(text.replace("[studio]\n", "[studio]\nadmin = true\n", 1) if "[studio]\n" in text else f"[studio]\nadmin = true\n{text}",
                           encoding="utf-8")
     return TestClient(create_app(root / "config.toml", allowed_hosts=["testserver"], **{"background": False, **options}))

@@ -18,12 +18,12 @@ from test_hub import COMMIT, ONE, TWO, large, listing
 
 @pytest.fixture(scope="module")
 def studio(tmp_path_factory):
-    return start(build_audit_world(tmp_path_factory.mktemp("studio")))
+    return start(build_audit_world(tmp_path_factory.mktemp("studio")), admin=True)
 
 
 @pytest.fixture
 def own(tmp_path):
-    return start(build_audit_world(tmp_path / "world"))
+    return start(build_audit_world(tmp_path / "world"), admin=True)
 
 
 def library(client):
@@ -156,7 +156,7 @@ def gpu(tmp_path):
                                     weights="sha256:" + "0" * 64, run=quiet(made.run), honest=[quiet(run) for run in made.honest]), root / "model-z")
     with (root / "config.toml").open("a", encoding="utf-8") as config:
         config.write(f'\n[[reference]]\nid = "model-z"\nmodel = "vendor/model-z"\npath = "{root}/model-z"\n')
-    return start(root)
+    return start(root, admin=True)
 
 
 def test_a_mechanism_names_only_the_models_it_can_be_used_for(gpu):
@@ -190,7 +190,7 @@ def test_a_reference_opens_whatever_its_id_is(tmp_path):
     root = build_audit_world(tmp_path / "world")
     config = root / "config.toml"
     config.write_text(config.read_text(encoding="utf-8").replace('id = "model-x.maker"', 'id = "maker/model x?#1"'), encoding="utf-8")
-    client = start(root)
+    client = start(root, admin=True)
     addresses = re.findall(r'href="(/mechanisms/references/[^"]*)"', page(client, "/mechanisms?tab=references"))
     assert addresses and all("200 answers to 5 questions" in words(page(client, html.unescape(address))) for address in addresses)
 
@@ -200,7 +200,7 @@ def test_no_name_on_the_page_shows_a_secret(tmp_path):
     config = root / "config.toml"
     config.write_text(config.read_text(encoding="utf-8").replace("Example Lab", f"Lab {DECOY_SECRETS[0]}").replace("Maker's service", f"Maker {DECOY_SECRETS[1]}"),
                       encoding="utf-8")
-    client = start(root)
+    client = start(root, admin=True)
     kept = library(client)
     mine = make_reference(seed=12)
     mine.id, mine.model, mine.label = "mine", f"vendor/model-x {DECOY_SECRETS[2]}", f"my {DECOY_SECRETS[1]}"

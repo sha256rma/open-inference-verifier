@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
@@ -18,6 +18,8 @@ from oiv.studio.pages import attack, building, live, mechanisms, reports, sessio
 HOSTS = ["127.0.0.1", "localhost"]
 POLICY = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "
           "form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
+OWNED = ("/mechanisms", "/attack")  # addresses for the admin alone
+OPEN = building.ADDRESS  # except the simple way to build a verification, once it names a model, a session or a build
 PAGES = (sessions, building, mechanisms, live, standing, attack, reports, settings)  # an address under /mechanisms/new is matched before the one of any mechanism
 
 
@@ -58,12 +60,26 @@ def _own(scope, asked: Headers) -> bool:
     return (origin is None or origin == f"{scope['scheme']}://{asked.get('host', '')}") and (site is None or site in ("same-origin", "none"))
 
 
+def owned(request: Request) -> bool:
+    """True for an address that only the admin may open. It reads the path the router matches, which no Host header bends."""
+    path = request.scope["path"]
+    if path == OPEN or path.startswith(OPEN + "/"):
+        return request.method == "GET" and path == OPEN and not any(request.query_params.get(name) for name in ("model", "session", "run"))
+    return any(path == top or path.startswith(top + "/") for top in OWNED)
+
+
 def create_app(config_path: Path, background: bool | None = True, allowed_hosts: list[str] | None = None) -> FastAPI:
     """The studio as an app. `background` True reads and works on threads of their own, False does
     both before it answers, and None leaves reading to the caller."""
     studio = Studio(Path(config_path), threaded=background is True)
     # Nothing is sent anywhere, so the telemetry FastAPI has built in stays off whatever the environment asks for.
-    app = FastAPI(title="Open Inference Verifier", docs_url=None, redoc_url=None, openapi_url=None,
+
+    async def admin_only(request: Request) -> None:
+        # Before a read succeeds every page shows a notice alone, so nothing waits for the switch.
+        if owned(request) and studio.owner is False:
+            raise HTTPException(404)
+
+    app = FastAPI(title="Open Inference Verifier", docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(admin_only)],
                   telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False})
     app.state.studio = studio
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*HOSTS, *(allowed_hosts or [])])
