@@ -166,7 +166,7 @@ def test_a_header_http_cannot_carry_is_refused_before_anything_is_sent(headers):
 KINDS = {
     400: ("refused", "refused the request (400)", "settings"), 401: ("key", "refused the key (401)", "Put in a key"),
     402: ("credit", "(402)", "Add credit"), 403: ("refused", "does not allow this request (403)", "may be used for"),
-    404: ("refused", "(404)", "name of the model"), 408: ("timeout", "(408)", "Try again"),
+    404: ("refused", "(404)", "model name"), 408: ("timeout", "(408)", "Try again"),
     413: ("refused", "too long (413)", "Send less"), 418: ("refused", "refused the request (418)", "settings"),
     422: ("refused", "refused the request (422)", "settings"), 429: ("limit", "takes no more requests for now (429)", "Wait"),
     500: ("down", "had a fault of its own (500)", "Try again later"), 502: ("down", "(502)", "Try again later"),
@@ -189,7 +189,7 @@ def test_a_refusal_reads_as_two_plain_sentences():
     with Service(lambda number, asked: refusal(401, "User not found.")) as service:
         error = refused(wire.post_json, service.url, BODY, KEY)
     assert str(error) == (f'127.0.0.1:{service.port} refused the key (401) and said "User not found". '
-                          "Put in a key that it takes, then try again.")
+                          "Put in a key that it takes. Then try again.")
 
 
 def test_a_service_that_wants_a_key_where_none_was_sent_is_said_to_ask_for_one():
@@ -201,7 +201,7 @@ def test_a_service_that_wants_a_key_where_none_was_sent_is_said_to_ask_for_one()
 def test_a_refused_address_is_not_blamed_on_a_model():
     with Service(lambda number, asked: refusal(400, "Bad path")) as service:
         error = refused(wire.get_json, service.url)
-    assert "See that the address is right" in str(error) and "model" not in str(error)
+    assert "Make sure the address is right" in str(error) and "model" not in str(error)
 
 
 SAID = {
@@ -293,7 +293,7 @@ def test_a_service_can_say_how_long_to_wait():
             assert refused(wire.post_json, service.url, BODY, KEY).retry_after == seconds, header
     with Service(lambda number, asked: refusal(429, "Slow down", {"Retry-After": formatdate(time.time() + 30, usegmt=True)})) as service:
         error = refused(wire.post_json, service.url, BODY, KEY)
-    assert 27 < error.retry_after <= 30 and "Wait 30 seconds, then try again." in str(error).replace("29", "30").replace("28", "30")
+    assert 27 < error.retry_after <= 30 and "Wait 30 seconds. Then try again." in str(error).replace("29", "30").replace("28", "30")
 
 
 # answers that are no use ------------------------------------------------------------------
@@ -424,7 +424,7 @@ def test_a_key_that_cannot_be_one_is_never_sent_and_never_shown(key):
         error = refused(wire.post_json, service.url, BODY, key)
         other = refused(wire.get_json, service.url, key)
     assert service.requests == [] and (error.kind, error.status) == (other.kind, other.status) == ("key", 0)
-    assert "not sent" in str(error)
+    assert "did not send" in str(error)
 
 
 # addresses --------------------------------------------------------------------------------
@@ -445,8 +445,8 @@ def test_a_name_that_cannot_be_looked_up_is_said_so(nothing_leaves):
     error = refused(wire.post_json, "https://service.example/v1", BODY, KEY)
     assert nothing_leaves == [("service.example", 443)]
     assert (error.kind, error.status, error.maybe_billed) == ("down", 0, False)
-    assert str(error) == ("Could not reach service.example (its name cannot be looked up). See that the address is right and that this machine "
-                          "is online, then try again.")
+    assert str(error) == ("OIV could not reach service.example (its name has no address). Make sure the address is right and this machine "
+                          "is online. Then try again.")
 
 
 def test_nothing_that_answers_on_this_machine_is_said_so():
@@ -651,7 +651,7 @@ def test_a_certificate_nobody_signed_gets_no_request(certificate, monkeypatch):
         error = refused(wire.post_json, f"https://localhost:{service.port}/v1", BODY, KEY)
         assert service.requests == []
     assert (error.kind, error.status, error.maybe_billed) == ("refused", 0, False)
-    assert "certificate this machine trusts" in str(error) and "signed by no authority" in str(error)
+    assert "certificate this machine trusts" in str(error) and "no authority" in str(error)
 
 
 def test_a_certificate_for_another_name_gets_no_request(certificate, monkeypatch):
@@ -827,7 +827,7 @@ def test_a_stream_that_is_cut_gives_what_came_and_then_says_so(how):
     with Raw(lambda connection, raw: connection.sendall(STREAM_CUTS[how])) as raw:
         upstream = wire.open_upstream("POST", raw.url, {"Authorization": f"Bearer {KEY}"}, b"{}")
         error = refused(lambda: [got.append(piece) for piece in upstream.chunks()])
-    assert b"".join(got) == b"data: one\n\n" and (error.kind, error.status) == ("down", 0) and "before its answer was whole" in str(error)
+    assert b"".join(got) == b"data: one\n\n" and (error.kind, error.status) == ("down", 0) and "before it sent its whole answer" in str(error)
 
 
 def test_a_stream_may_last_longer_than_its_time_limit_and_may_not_fall_silent_for_as_long():

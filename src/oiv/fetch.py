@@ -303,7 +303,7 @@ class _Service:
                 if timed_out():
                     raise late from None
                 # a plain ValueError is a host name that cannot be looked up, and its own words are never shown
-                why = _why(error) if isinstance(error, (OSError, http.client.HTTPException)) else "its host name cannot be looked up"
+                why = _why(error) if isinstance(error, (OSError, http.client.HTTPException)) else "its host name has no address"
                 raise FetchError(f"OIV could not reach the service at {self.where} ({why}). Make sure the address is right "
                                  "and this machine is online. Then run the command again.") from None
             if timed_out():
