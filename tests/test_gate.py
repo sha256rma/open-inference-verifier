@@ -266,7 +266,7 @@ def test_one_call_has_three_hosts_tried_at_most_and_the_next_call_goes_on_from_t
     guard, behind = setting
     lists(guard, *LADDER)
     router = behind(tastes={"alpha/us": 2, "beta": 2, "gamma": 2})
-    assert refused(guard) == f"3 hosts of model-x were tried and none passed. The next call goes on with the next host. {TAIL}"
+    assert refused(guard) == f"OIV tried 3 hosts of model-x, and none passed. The next call tries the next host. {TAIL}"
     assert behind.rounds() == 3 == TRIES and not router.calls and not router.asked("delta") and guard.of(MODEL).tag == ""
     through(guard)
     assert behind.rounds() == 4 and guard.of(MODEL).tag == "delta" and pins(router) == ["delta"]
@@ -440,7 +440,7 @@ def test_without_any_list_of_hosts_a_call_is_refused_and_says_why(setting):
     router = behind(listed=refusal(503, "Busy"))
     hosts.path(guard.home, MODEL).unlink()
     told = refused(guard)
-    assert told.startswith("The hosts of model-x could not be listed. ") and told.endswith(f" {TAIL}") and not router.questions and not router.calls
+    assert told.startswith("OIV could not get the list of hosts for model-x. ") and told.endswith(f" {TAIL}") and not router.questions and not router.calls
 
 
 # calls with tools -----------------------------------------------------------------------------
@@ -470,8 +470,8 @@ def test_once_verifying_cost_the_limit_of_the_hour_a_model_without_a_verified_ho
     guard, behind = setting
     router = behind()
     guard.paid(MODEL, "alpha/us", 1.25)
-    limit = f"Verifying cost up to $1.25 in the past hour, which reaches your limit of $1.00. The next verification starts after {minute(guard.clock.now + HOUR)}."
-    assert guard.limit() == limit and refused(guard) == f"No host of model-x is verified. {limit} {RAISE} {TAIL}"
+    limit = f"Verifying cost up to $1.25 in the past hour. That reaches your limit of $1.00. The next verification starts after {minute(guard.clock.now + HOUR)}."
+    assert guard.limit() == limit and refused(guard) == f"OIV has no verified host for model-x. {limit} {RAISE} {TAIL}"
     assert not router.requests and guard.receipts()[0]["state"] == "held"
     guard.clock.now += HOUR - 1
     refused(guard)
@@ -489,7 +489,7 @@ def test_a_host_in_use_keeps_its_calls_until_a_verification_is_due_and_then_the_
     for _ in range(2):
         through(guard)
     assert settled(guard).hosts["alpha/us"].since == 3 and behind.rounds() == 1 and pins(router) == ["alpha/us"] * 3, "no verification was due yet"
-    assert refused(guard) == f"Alpha serves model-x, and its next verification is due. {guard.limit()} {RAISE} {TAIL}", "trust never stretches by itself"
+    assert refused(guard) == f"Alpha serves model-x, and OIV must verify it again. {guard.limit()} {RAISE} {TAIL}", "trust never stretches by itself"
     assert pins(router) == ["alpha/us"] * 3 and guard.receipts()[0]["state"] == "held"
     guard.allow(MODEL)
     sent = body()
@@ -531,7 +531,7 @@ def test_a_walk_up_the_ladder_stops_once_the_hour_cost_the_limit(setting):
     router = behind(taste=2, wait=0.02)  # an answer takes a moment, as it does at a real host
     guard.choose(cap=1e-9)  # the first verification alone reaches it
     told = refused(guard)
-    assert told.startswith("No host of model-x is verified. Verifying cost up to ") and f" {RAISE} {TAIL}" in told and behind.rounds() == 1 and not router.asked("beta")
+    assert told.startswith("OIV has no verified host for model-x. Verifying cost up to ") and f" {RAISE} {TAIL}" in told and behind.rounds() == 1 and not router.asked("beta")
 
 
 def test_what_a_verification_spent_before_it_broke_counts_toward_the_hour(setting):
@@ -543,7 +543,7 @@ def test_what_a_verification_spent_before_it_broke_counts_toward_the_hour(settin
     refused(guard)
     assert router.questions and 0 < cost(guard) <= shown(guard).most, "the asking ended without one answer, and its calls may have been billed"
     guard.clock.now += HOUR - 1
-    assert "which reaches your limit" in refused(guard) and behind.rounds() == 1
+    assert "That reaches your limit" in refused(guard) and behind.rounds() == 1
     guard.clock.now += 1
     assert guard.limit() == ""
 
@@ -564,7 +564,7 @@ def test_what_a_verification_spent_before_its_reading_broke_counts_and_no_more_i
     refused(guard)
     asked = len(router.questions)
     assert 0 < asked < shown(guard).estimate.requests / 2 and cost(guard) == pytest.approx(router.billed) and router.billed > 0
-    assert "RuntimeError" in guard.of(MODEL).hosts["alpha/us"].trouble and "which reaches your limit" in guard.limit()
+    assert "RuntimeError" in guard.of(MODEL).hosts["alpha/us"].trouble and "That reaches your limit" in guard.limit()
     time.sleep(0.15)
     assert len(router.questions) == asked, "nobody reads the answers any more, so no more are paid for"
 
@@ -599,7 +599,7 @@ def test_a_verification_that_breaks_is_not_started_again_with_every_call(setting
     router = behind()
     tries = []
     monkeypatch.setattr(gate, "verify", lambda *given, **more: tries.append(given) or {}["a fault of the program"])
-    assert "The verification stopped on a fault of this program (KeyError)." in refused(guard)
+    assert "The verification stopped on a fault in OIV (KeyError)." in refused(guard)
     refused(guard)
     standing = guard.of(MODEL).hosts["alpha/us"]
     assert len(tries) == 1 and standing.troubles == 1 and "KeyError" in standing.trouble and not router.calls, "a fault of the program ends the walk"
@@ -733,7 +733,7 @@ def test_a_verification_that_exists_and_cannot_run_holds_the_calls_until_somebod
     real = library.choices
     monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no question to ask.") for c in real(*given, **more)])
     told = refused(guard)
-    assert told == f"The verification of model-x cannot run. The reference holds no question to ask. {TAIL}" and not router.requests
+    assert told == f"OIV cannot verify model-x now. The reference holds no question to ask. {TAIL}" and not router.requests
     assert guard.receipts()[0]["state"] == "held" and guard.blocker(MODEL) == "The reference holds no question to ask."
     guard.allow(MODEL)
     sent = body()
@@ -753,7 +753,7 @@ def test_a_reference_whose_questions_cannot_be_read_holds_the_calls_and_says_why
     trusted = next(held for held in library.references() if held.id != REFERENCE and held.entry.adapter != "probe-runs")
     (trusted.entry.path / "questions.json").write_text("{ damaged")
     told = refused(guard)
-    assert told.startswith("The verification of model-x cannot run. The questions of ") and told.endswith(f" cannot be read. {TAIL}")
+    assert told.startswith("OIV cannot verify model-x now. The questions of ") and told.endswith(f" cannot be read. {TAIL}")
     assert len(router.requests) == 1
 
 
@@ -766,8 +766,8 @@ def test_a_reference_for_the_model_that_cannot_be_loaded_holds_the_calls_and_say
     trusted = next(held for held in library.references() if held.id != REFERENCE)
     (trusted.entry.path / "reference.json").write_text("{ damaged")
     told = refused(guard)
-    assert told.startswith("The verification of model-x cannot run. ") and told.endswith(f" {TAIL}") and not router.requests
-    assert guard.blocker(MODEL) in told and guard.blocker(MODEL) != "None of its mechanisms can ask a host now."
+    assert told.startswith("OIV cannot verify model-x now. ") and told.endswith(f" {TAIL}") and not router.requests
+    assert guard.blocker(MODEL) in told and guard.blocker(MODEL) != "Its verification cannot ask a host now."
 
 
 def test_a_probe_runs_reference_whose_question_file_is_gone_holds_the_calls_and_says_why(tmp_path):
@@ -780,7 +780,7 @@ def test_a_probe_runs_reference_whose_question_file_is_gone_holds_the_calls_and_
     assert guard.choices(MODEL) == [] and "questions" in guard.blocker(MODEL)
     with pytest.raises(Refused) as held:
         guard.admit(CALLS, body(), HEADERS)
-    assert str(held.value) == f"The verification of model-x cannot run. {guard.blocker(MODEL)} {TAIL}"
+    assert str(held.value) == f"OIV cannot verify model-x now. {guard.blocker(MODEL)} {TAIL}"
 
 
 def test_the_standing_speaks_about_the_model_whose_call_came_last(setting, monkeypatch):
@@ -797,7 +797,7 @@ def test_the_standing_speaks_about_the_model_whose_call_came_last(setting, monke
     monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no question to ask.") for c in real(*given, **more)])
     refused(guard)
     said = told(guard, library, "the page")
-    assert guard.last == MODEL and said["state"] == "held" and "The verification of model-x cannot run." in said["said"]
+    assert guard.last == MODEL and said["state"] == "held" and "OIV cannot verify model-x now." in said["said"]
 
 
 def test_a_mechanism_whose_reference_is_gone_holds_its_own_model_and_no_other(setting):
@@ -808,7 +808,7 @@ def test_a_mechanism_whose_reference_is_gone_holds_its_own_model_and_no_other(se
     through(guard, sent)
     assert router.requests[0].raw == sent and guard.receipts()[0]["why"] == "No verification for this model yet"
     told = refused(guard)
-    assert told.startswith("The verification of model-x cannot run. ") and "is not there any more" in told and len(router.requests) == 1
+    assert told.startswith("OIV cannot verify model-x now. ") and "is not there any more" in told and len(router.requests) == 1
 
 
 def test_a_refresh_tries_two_cheaper_hosts_at_most_and_then_the_host_in_use(setting):

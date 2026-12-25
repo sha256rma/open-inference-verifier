@@ -311,7 +311,7 @@ class Gate:
                     found.append(str(error))
         if not found or self.choices(model):
             return ""
-        return next((why for why in found if why), "None of its mechanisms can ask a host now.")
+        return next((why for why in found if why), "Its verification cannot ask a host now.")
 
     def ladder(self, model: str, tools: bool = False) -> list[Listing]:
         """The hosts of a model as the kept list has them, cheapest first. Nothing is read for it."""
@@ -370,7 +370,7 @@ class Gate:
         """Why no verification can start now, or nothing when one can."""
         limit = self.limit()
         if limit:
-            return f"No host of {_short(model)} is verified. {limit} {RAISE}"
+            return f"OIV has no verified host for {_short(model)}. {limit} {RAISE}"
         kept = hosts.kept(self.home, model)
         if kept is None or self.clock() - kept.read_at > HOUR:  # a walk reads the list again, and it may name another host
             return ""
@@ -410,7 +410,7 @@ class Gate:
         if not spent or cost(spent) < cap:
             return ""
         last = next((place for place in range(len(spent)) if cost(spent[place + 1:]) < cap), len(spent) - 1)  # the oldest ones leave the hour first
-        return (f"Verifying cost up to ${cost(spent):,.2f} in the past hour, which reaches your limit of ${cap:,.2f}. "
+        return (f"Verifying cost up to ${cost(spent):,.2f} in the past hour. That reaches your limit of ${cap:,.2f}. "
                 f"The next verification starts after {_minute(spent[last]['at'] + HOUR)}.")
 
     def verify(self, model: str, key: str, by_hand: bool = False):
@@ -430,7 +430,7 @@ class Gate:
         except (asking.Stopped, WireError, ValueError) as error:
             trouble = str(error)
         except Exception as error:  # a fault of this program must not have hosts asked again with every call
-            trouble, fault = f"The verification stopped on a fault of this program ({type(error).__name__}).", error
+            trouble, fault = f"The verification stopped on a fault in OIV ({type(error).__name__}).", error
         failed = outcome not in (MATCH, DIFFERS)
         return Standing(outcome, report, self.clock(), 0, trouble, (before.troubles if before else 0) + 1 if failed else 0, fault is not None), fault
 
@@ -445,7 +445,7 @@ class Gate:
                 return
             listed, why = self._listed(model)
             if listed is None:
-                self._save(replace(state, held=f"The hosts of {_short(model)} could not be listed. {why}"))
+                self._save(replace(state, held=f"OIV could not get the list of hosts for {_short(model)}. {why}"))
                 return
             steps, tried, held, fault = ladder(listed, tools), 0, "", None
             current = self._in_use(model, state, tools, counted=False)
@@ -460,10 +460,10 @@ class Gate:
                 if not self._open(before, by_hand):
                     continue
                 if tried == TRIES:
-                    held = f"{TRIES} hosts of {_short(model)} were tried and none passed. The next call goes on with the next host."
+                    held = f"OIV tried {TRIES} hosts of {_short(model)}, and none passed. The next call tries the next host."
                     break
                 if self.limit():
-                    held = f"No host of {_short(model)} is verified. {self.limit()} {RAISE}"
+                    held = f"OIV has no verified host for {_short(model)}. {self.limit()} {RAISE}"
                     break
                 tried += 1
                 job.tell(f"Verifying {listing.host}", host=listing.host, tag=listing.tag)
@@ -528,7 +528,7 @@ class Gate:
                 return Call(path, model, session, body=body or None, why=NONE)
             if self.of(model).allowed:
                 return Call(path, model, session, body=body, let=True)
-            why = f"The verification of {_short(model)} cannot run. {blocker}"
+            why = f"OIV cannot verify {_short(model)} now. {blocker}"
             self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
             raise Refused(f"{why} {TAIL}")
         with self._lock:
@@ -542,7 +542,7 @@ class Gate:
         if listing is None:
             due = self._in_use(model, state, tools, counted=False)
             if due is not None and self.limit():  # trust never stretches by itself
-                why = f"{due.host} serves {_short(model)}, and its next verification is due. {self.limit()} {RAISE}"
+                why = f"{due.host} serves {_short(model)}, and OIV must verify it again. {self.limit()} {RAISE}"
             else:
                 why = self._settle(model, tools, key)
                 if not self.on:  # Guardrails went off while it waited

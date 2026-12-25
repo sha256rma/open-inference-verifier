@@ -9,7 +9,7 @@
   {% endcall %}
   {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
   {% if not on %}
-  <p class="box cost">A verification asks a host a few short questions through the key of your call. Verifying costs at most {{ cap }} an hour.{% if most %} One verification costs at most {{ most }}.{% endif %} Nothing gets spent before you turn Guardrails on.</p>
+  <p class="box cost">To verify a host, OIV asks it a few short questions with the key of your call. Verifying costs at most {{ cap }} an hour.{% if most %} One verification costs at most {{ most }}.{% endif %} OIV spends nothing before you turn Guardrails on.</p>
   {% endif %}
   <div class="live">
     <div class="live-main">
@@ -20,8 +20,8 @@
         {% if p.quiet %}<p class="small soft">{{ p.quiet }}</p>{% endif %}
         {% if p.sessions %}<ul class="lock-sessions">{% for s in p.sessions %}<li data-key="{{ s.id }}"><a href="/sessions/{{ s.id }}">{{ s.title }}</a>{% if s.live %} <span class="tag">Live now</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
         {% if p.hosts %}
-        <details class="lock-hosts"><summary>Hosts, cheapest first {{ ui.info("Cheapest means the lowest price for a call that sends three tokens for each token it gets back.") }}</summary>
-          <table class="hosts"><thead><tr><th>Host</th><th class="number">Dollars for a million tokens sent and received</th><th>State</th></tr></thead><tbody>
+        <details class="lock-hosts"><summary>Hosts, cheapest first {{ ui.info("Hosts charge for the text a call sends and gets back. Cheapest assumes a call sends three times as much as it gets back.") }}</summary>
+          <table class="hosts"><thead><tr><th>Host</th><th class="number">{% if frame.admin %}Dollars for a million tokens sent and received{% else %}Price for text sent and received{% endif %}</th><th>State</th></tr></thead><tbody>
           {% for h in p.hosts %}<tr data-key="{{ h.host }}"><td>{{ h.host }}</td><td class="number">{{ h.prices }}</td><td>{% if h.report %}<a href="/reports/{{ h.report }}">{{ h.state }}</a>{% else %}{{ h.state }}{% endif %}</td></tr>{% endfor %}
           </tbody></table>
         </details>
@@ -48,29 +48,29 @@
       <h2>OpenCode</h2>
       {% if connected.kind == "here" %}
       <p class="connected">{{ ui.icon("check", 18) }}<strong>OpenCode is connected</strong></p>
-      <p class="soft">Its calls come through here with its own key. While this studio is off, OpenCode says so and sends nothing.</p>
+      <p class="soft">OpenCode sends its calls through OIV with its own key. When OIV stops, OpenCode tells you and sends nothing.</p>
       {{ press("disconnect", "Disconnect") }}
       {% else %}
       {% if connected.kind == "elsewhere" %}
       <p class="soft">It sends its calls to {{ connected.address }} now.</p>
       {% else %}
-      <p class="soft">Connect it, and its calls come through here first.</p>
+      <p class="soft">Connect it to send its calls through OIV first.</p>
       {% endif %}
       {{ press("connect", "Connect OpenCode", "", "bolt", "main") }}
-      <p class="small soft">This puts a small plugin into {{ plugin }}. Your own config stays as it is, and disconnecting deletes that folder.</p>
+      <p class="small soft">This adds a small plugin to {{ plugin }}. OIV leaves your own settings alone. Disconnect removes the folder.</p>
       {% endif %}
-      <details class="other"><summary>Another program</summary><p class="small soft">Give a program that takes an OpenAI address this one and your OpenRouter key.</p>{{ ui.copied(address, "Copy the address") }}</details>
+      <details class="other"><summary>Another program</summary><p class="small soft">Give this address and your OpenRouter key to any program that accepts an OpenAI address.</p>{{ ui.copied(address, "Copy the address") }}</details>
     </aside>
   </div>
   {% if tiles %}
   <div class="tiles">{% for name, count in tiles %}<div class="tile"{% if name == "Held back" and count != "0" %} data-outcome="differs"{% endif %}><span class="tile-name">{{ name }}</span> <span class="tile-number">{{ count }}</span></div>{% endfor %}</div>
   <section aria-label="Receipts">
-    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. The dollars are what the router reported for it. You pay the router, and the router pays the host. A receipt holds no prompt, no answer and no key.") }}</h2>
+    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. The dollars show what the router reported. You pay the router, and the router pays the host. A receipt keeps no prompt, no answer and no key.") }}</h2>
     <div class="table-wrap"><table class="receipts">
-      <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th><th class="number">Tokens in</th><th class="number">Tokens out</th><th class="number">Router reported</th><th>Result</th></tr></thead>
+      <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th>{% if frame.admin %}<th class="number">Tokens in</th><th class="number">Tokens out</th>{% endif %}<th class="number">Router reported</th><th>Result</th></tr></thead>
       <tbody>
       {% for r in rows %}
-        <tr data-key="{{ r.id }}"><td>{{ r.at }}</td><td class="cell-main">{{ r.host }}</td><td>{{ r.model }}</td><td>{% if r.session %}<a href="/sessions/{{ r.session }}">{{ r.title }}</a>{% endif %}</td><td class="number">{{ r.in }}</td><td class="number">{{ r.out }}</td><td class="number">{{ r.paid }}</td><td>{% if r.report %}<a class="pill{% if r.kind %} {{ r.kind }}{% endif %}" href="/reports/{{ r.report }}" title="Open the report behind it">{{ r.state }}</a>{% else %}<span class="pill{% if r.kind %} {{ r.kind }}{% endif %}">{{ r.state }}</span>{% endif %}{% if r.why %} <span class="small soft">{{ r.why }}</span>{% endif %}</td></tr>
+        <tr data-key="{{ r.id }}"><td>{{ r.at }}</td><td class="cell-main">{{ r.host }}</td><td>{{ r.model }}</td><td>{% if r.session %}<a href="/sessions/{{ r.session }}">{{ r.title }}</a>{% endif %}</td>{% if frame.admin %}<td class="number">{{ r.in }}</td><td class="number">{{ r.out }}</td>{% endif %}<td class="number">{{ r.paid }}</td><td>{% if r.report %}<a class="pill{% if r.kind %} {{ r.kind }}{% endif %}" href="/reports/{{ r.report }}" title="Open the report behind it">{{ r.state }}</a>{% else %}<span class="pill{% if r.kind %} {{ r.kind }}{% endif %}">{{ r.state }}</span>{% endif %}{% if r.why %} <span class="small soft">{{ r.why }}</span>{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table></div>

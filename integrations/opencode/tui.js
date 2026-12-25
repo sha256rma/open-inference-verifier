@@ -46,7 +46,7 @@ const PACE = 1000 // milliseconds between two looks while a call is on its way
 const AFTER = 4000 // milliseconds of looking after the last sign of a call
 const SIGNS = ["session.execution.", "session.step.", "session.retry."] // the events that say a call is on its way
 const SHOWN = { info: 6000, success: 6000, warning: 9000, error: 12000 } // milliseconds a notice stays
-const APART = "OpenCode is not connected to the studio as it is set up now. Run oiv connect opencode again."
+const APART = "With its current settings, OpenCode skips the studio. Run oiv connect opencode again."
 const off = (kept) => `The studio is not running at ${kept.at.origin}. Start it with oiv studio.`
 
 // What a studio that proved itself says about Guardrails, or nothing.

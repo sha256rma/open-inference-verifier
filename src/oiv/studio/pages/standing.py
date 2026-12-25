@@ -31,7 +31,7 @@ STARTING = {"state": "starting", "kind": "info", "stamp": "starting", "said": "T
 def told(gate: Gate, library: Library, page: str) -> dict:
     """What Guardrails do with the next call of the last model: a state, the kind of notice it is worth, a stamp and one sentence."""
     if not gate.on:
-        return {"state": "off", "kind": "info", "stamp": "off", "said": f"Guardrails are off, so every call goes on as it is. Open {page} to turn them on."}
+        return {"state": "off", "kind": "info", "stamp": "off", "said": f"Guardrails are off, so OIV lets every call through. Open {page} to turn them on."}
     model = gate.last
     if not model:
         return {"state": "on", "kind": "info", "stamp": "on", "said": "Guardrails are on. The first call of a model starts its verification."}
@@ -40,25 +40,25 @@ def told(gate: Gate, library: Library, page: str) -> dict:
     if blocker and gate.of(model).allowed:
         return {"state": "allowed", "kind": "warning", "stamp": f"{model}|allowed", "said": f"You let the calls of {name} through without a verification."}
     if blocker:
-        held = f"The verification of {name} cannot run. {words.shown(blocker)}"
-        return {"state": "held", "kind": "error", "stamp": f"{model}|held|{held}", "said": f"{held} Its calls are held back. Open {page} to see why."}
+        held = f"OIV cannot verify {name} now. {words.shown(blocker)}"
+        return {"state": "held", "kind": "error", "stamp": f"{model}|held|{held}", "said": f"{held} OIV holds its calls back. Open {page} to see why."}
     if not gate.choices(model):
         return {"state": "unverified", "kind": "warning", "stamp": f"{model}|unverified",
-                "said": f"No verification exists for {name} yet, so its calls go on as they are. Open {page} to build one."}
+                "said": f"No verification exists for {name} yet, so OIV lets its calls through. Open {page} to build one."}
     state, job, listing = gate.of(model), gate.verifying(model), gate.in_use(model)
     if job is not None:
         host = words.shown(job.view.get("host") or "a host")
         return {"state": "verifying", "kind": "info", "stamp": f"{model}|verifying|{host}",
-                "said": f"Verifying {host} for {name}. A call that comes now waits for the result."}
+                "said": f"Verifying {host} for {name}. New calls wait for the result."}
     if state.allowed:
         return {"state": "allowed", "kind": "warning", "stamp": f"{model}|allowed", "said": f"You let the calls of {name} through without a verification."}
     if listing is not None:
         standing = state.hosts[listing.tag]
         return {"state": "verified", "kind": "success", "stamp": "|".join((model, "verified", listing.tag, standing.report, str(standing.at))),
-                "said": f"{name} through {words.shown(listing.host)} is verified.{_seen(library, standing.report)}"}
+                "said": f"OIV verified {name} through {words.shown(listing.host)}.{_seen(library, standing.report)}"}
     if state.held:
         held = words.shown(state.held)
-        return {"state": "held", "kind": "error", "stamp": f"{model}|held|{held}", "said": f"{held} Its calls are held back. Open {page} to see why."}
+        return {"state": "held", "kind": "error", "stamp": f"{model}|held|{held}", "said": f"{held} OIV holds its calls back. Open {page} to see why."}
     return {"state": "none", "kind": "info", "stamp": f"{model}|none", "said": f"The next call of {name} starts its verification and waits for the result."}
 
 

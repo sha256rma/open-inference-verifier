@@ -60,7 +60,7 @@ def matched(client, at=None, **more) -> dict:
 def test_a_studio_says_that_it_is_there_and_where_its_page_is(studio, monkeypatch):
     said = told(studio, monkeypatch, on=False)
     assert said == {"oiv": 1, "page": PAGE, "state": "off", "kind": "info", "stamp": "off",
-                    "said": f"Guardrails are off, so every call goes on as it is. Open {PAGE} to turn them on."}
+                    "said": f"Guardrails are off, so OIV lets every call through. Open {PAGE} to turn them on."}
 
 
 def test_a_studio_that_still_reads_its_files_says_so_and_does_not_fail(tmp_path):
@@ -79,20 +79,20 @@ def test_before_any_call_it_says_that_the_first_one_starts_a_verification(studio
 def test_a_model_without_a_verification_is_named_and_its_calls_go_on(studio, monkeypatch):
     said = told(studio, monkeypatch, can=False)
     assert (said["state"], said["kind"]) == ("unverified", "warning")
-    assert said["said"] == f"No verification exists for model-x yet, so its calls go on as they are. Open {PAGE} to build one."
+    assert said["said"] == f"No verification exists for model-x yet, so OIV lets its calls through. Open {PAGE} to build one."
 
 
 def test_a_verification_that_exists_and_cannot_run_holds_the_calls(studio, monkeypatch):
     said = told(studio, monkeypatch, can=False, blocker="The reference holds no question to ask.")
     assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"The verification of model-x cannot run. The reference holds no question to ask. Its calls are held back. Open {PAGE} to see why."
+    assert said["said"] == f"OIV cannot verify model-x now. The reference holds no question to ask. OIV holds its calls back. Open {PAGE} to see why."
     assert told(studio, monkeypatch, can=False, blocker="The reference holds no question to ask.", allowed=True)["state"] == "allowed"
 
 
 def test_a_verified_host_is_told_with_its_model_and_the_words_of_its_report(studio, monkeypatch):
     said = told(studio, monkeypatch, **matched(studio))
     assert (said["state"], said["kind"]) == ("verified", "success")
-    assert said["said"] == "model-x through Alpha is verified. These answers look like My model X."
+    assert said["said"] == "OIV verified model-x through Alpha. These answers look like My model X."
 
 
 def test_a_result_older_than_a_day_counts_no_more(studio, monkeypatch):
@@ -102,7 +102,7 @@ def test_a_result_older_than_a_day_counts_no_more(studio, monkeypatch):
 def test_a_model_whose_hosts_did_not_pass_is_held_and_the_page_is_named(studio, monkeypatch):
     said = told(studio, monkeypatch, hosts={"alpha/us": Standing("differs", "", time.time())}, held="No host of model-x passed.")
     assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"No host of model-x passed. Its calls are held back. Open {PAGE} to see why."
+    assert said["said"] == f"No host of model-x passed. OIV holds its calls back. Open {PAGE} to see why."
 
 
 def test_calls_that_somebody_let_through_are_named_as_such(studio, monkeypatch):
@@ -123,7 +123,7 @@ def test_while_a_host_is_verified_it_says_which_and_that_a_call_waits(studio, mo
         while not running:
             time.sleep(0.01)
         said = told(studio, monkeypatch)
-        assert (said["state"], said["said"]) == ("verifying", "Verifying Alpha for model-x. A call that comes now waits for the result.")
+        assert (said["state"], said["said"]) == ("verifying", "Verifying Alpha for model-x. New calls wait for the result.")
     finally:
         ends.set()
         while running and running[0].busy:
