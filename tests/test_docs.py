@@ -576,7 +576,7 @@ def test_the_result_spec_states_every_number_as_the_code_has_it():
     assert marks["first-token"][1].startswith(f"{first_token.FACTOR} times the largest distance") and DEFAULT_MARKS["first-token"] == first_token.FACTOR
     assert f"between {evidence.LINES[0]:g} and {evidence.LINES[1]:g} points" in text
     notes = flat(part(doc("spec/results.md"), "The notes"))
-    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "With fewer than ten answers to a question" in notes and "fewer than thirty" in notes
+    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "A question has fewer than ten answers" in notes and "fewer than thirty" in notes
     assert f"{samples.LEVEL:.0%} of {samples.FIRST_DRAWS:,} pretend sessions" in notes
     assert f"{samples.LEAST_QUESTIONS} questions or more, each with {samples.POOL} honest answers or more" in notes
     assert first_token.MIN_REQUESTS == 2 and "two answers to a question" in notes
