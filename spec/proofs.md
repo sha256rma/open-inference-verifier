@@ -27,19 +27,19 @@ weights = "the fingerprint of the weights you trust"
 kit = "the fingerprint of the verifier key you trust"
 ```
 
-`runs` names a folder with one folder in it for each answer. `verifier` names the program
+`runs` names a folder with one folder in it for each answer, and `verifier` names the program
 that OIV calls. You can leave out `model`, `toys` and `trusted`. `model` holds what you call
-the model. The studio shows it in place of the name a folder gives.
+the model, and the studio shows it in place of the name a folder gives.
 
 `trusted` is a table of the fingerprints you trust, under the names the verifier knows them
 by. Take each one from the model's maker or from somebody else you trust, and never from the
 host. A proof counts for a model only when it holds against these values. Without the table
-the verifier has nothing but what the host sent. A proof that holds then gets the result
+the verifier has nothing but what the host sent, and a proof that holds gets the result
 Can't tell.
 
-Set `toys` to `true` to let the verifier take a proof of a toy. A toy is a small model that
-people make to try a proof system out. A proof that holds with toys allowed never counts. Leave
-the setting out for a model you pay for.
+Set `toys` to `true` to let the verifier take a proof of a toy. A toy is a small model made
+to try a proof system out. A proof that holds with toys allowed never counts, so leave the setting out
+for a model you pay for.
 
 ## A folder
 
@@ -91,12 +91,12 @@ OIV calls the program with the folder.
 ```
 
 `--answer` and `--proof` name another answer or another proof to take in place of the one in
-the folder. The Attack page uses them to try a changed copy. The files in the folder stay as
-they are.
+the folder. The Attack page uses them to try a changed copy, and the files in the folder stay
+as they are.
 
 `--trusted` names a JSON file that holds the source's `trusted` table. OIV writes it anew for
 each call, in a folder of its own and never in the host's. A verifier that gets it must
-refuse a proof about other values. It says `"pins": "buyer"` in its result. OIV passes
+refuse a proof about other values, and it says `"pins": "buyer"` in its result. OIV passes
 `--toys` when the source allows toys.
 
 The verifier prints one JSON object as its last line.
@@ -130,7 +130,7 @@ OIV stops a program that takes longer than 120 seconds.
 
 The Attack page reads a result by what it changed. It catches a changed proof only when
 `verified` is `false`. With a `verified` of `true`, or with `consistent`, `not-passed` or
-`alarm`, the verifier accepted the changed bytes as a proof. The change got through. The
+`alarm`, the verifier took the changed bytes as a proof. The change got through. The
 page catches a changed answer when `verified` is `false`. It also catches one when `found` is
 `not-passed` or `alarm`, unless the unchanged answer ended in one of these two. That case and
 `other` show nothing about the change, so the page says that the attack could not run. It
@@ -140,14 +140,15 @@ turns the original down turns a changed copy down as well.
 ## FlashProve 2
 
 `verifiers/flashprove-2` calls the client of FlashProve 2, a proof system whose code lives at
-github.com/anthropics/FlashProve. Build the client once as its README says. It needs Node.
+github.com/anthropics/FlashProve. Build the client once as its README says, and install Node
+for it.
 The program looks for it in the folder the variable `FLASHPROVE_2` names, or else in
 `~/.local/share/oiv/flashprove-2`. Take the client from somebody other than the host, since
 whoever hands it out can have it say yes to anything.
 
 A folder for it also holds `kit`, which says what the proof covers, and `given`, which holds
-what the host sent. Where it exists, `requests` sits there too. The question and the answer
-come as token numbers.
+what the host sent. Some folders hold `requests` too. Its question and its answer come as
+token numbers.
 
 ### What you trust
 
@@ -166,28 +167,29 @@ from the client.
 Write a fingerprint in full, in small hex digits. The client refuses a table with a name it
 does not know.
 
-The folder's own `ids` holds the host's word. The client ignores it once the table exists.
+The folder's own `ids` holds the host's word, and the program does not read it once the table
+is there.
 Without the table the client gets `ids`, and the result says `"pins": "host"`, which never
 counts.
 
 The fingerprint the program reports as `model` is the one the client got, repeated. The
 client refuses a proof about other commitments than the ones it got. So the fingerprint says
-something only when it came from your table. With the folder's `ids` the host chooses it.
+something only when it came from your table, since with the folder's `ids` the host chooses it.
 `lines` passes on the client's lines for `verifier key`, `spec` and `model`, with the labels
 that the client's own build gives them.
 
 The verifier key that counts is the one whose digest you name as `kit`. With toys allowed the
-client also takes a key and programs that none of its own lists names. That is one reason why
-a pass with toys allowed never counts.
+client also takes a key and programs that no list of its own names. That is one reason why a
+pass with toys allowed never counts.
 
-`toys` in the config sets if the client gets `--toy`, and nothing in a folder
-switches it on. The example that comes with FlashProve 2 is a toy. OIV reads it with
+`toys` in the config decides if the client gets `--toy`, and nothing in a folder switches it
+on. The example that comes with FlashProve 2 is a toy. OIV reads it with
 `toys = true` and its two fingerprints in `trusted`, and its result is Can't tell.
 
 ### What the client says
 
-The client's last line names in brackets what it took on trust. The studio shows that line
-whole. Four of its marks keep a pass from counting, and the program names them in `weak`.
+The client's last line names in brackets what it took on trust, and the studio shows that
+line whole. Four of its marks keep a pass from counting, and the program names them in `weak`.
 They are `toys allowed`, `not shown sound`, `without the proved verifier` and
 `the commit proofs alone`. The program adds `the host chose the seed of a sampled answer`
 when the folder's `requests` has a temperature over 0, since the seed comes from the host
@@ -207,8 +209,8 @@ there.
 
 ### Limits
 
-- The question and the answer in a folder hold the host's token numbers. The program
-  does not yet tie them to a text you sent.
+- The question and the answer in a folder are the host's token numbers. The program does not
+  yet tie them to a text you sent.
 - A full pass of FlashProve 2 judges a group of 30 answers and the program judges one. So one
   answer of a model that is no toy ends as consistent at best, unless the client finds it exact.
 - The tokenizer's folder is not handed to the client yet, so a `text` in your table ends
@@ -243,5 +245,5 @@ Where the verifier reports `model` and the table has `weights`, the two must mat
 whatever the case of their letters. A report keeps the three results as `match`, `differs`
 and `unclear`.
 
-The model's name comes from the config when it gives one. The name in a folder holds the
-host's own word.
+The model's name comes from the config when it gives one. The name in a folder is the host's
+own word.
