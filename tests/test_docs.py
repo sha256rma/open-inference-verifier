@@ -477,8 +477,8 @@ def test_the_evidence_spec_states_what_follows_from_the_numbers_as_the_code_give
 
 def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_spec_says():
     text = flat(doc("spec/evidence.md"))
-    assert ("the share of the answers to that question that are less usual than it is. It adds a part of the share that are as usual as it is. "
-            "OIV counts the new answer among those answers") in text
+    assert ("the share of the answers to that question that are less usual than it is. To that OIV adds a part of the share that are as usual as it is, "
+            "with the new answer among those") in text
     # one word. Pear is held twice and Apple once, so a new word is as usual as Apple, and no answer is less usual
     assert evidence._Words(["Pear", "Pear", "Apple"]).add("Fig") == (0.0, 0.5)
     assert evidence._Words(["Pear", "Pear", "Apple"]).add(" pear.") == (0.25, 1.0) and "without case and without punctuation at its edges" in text
