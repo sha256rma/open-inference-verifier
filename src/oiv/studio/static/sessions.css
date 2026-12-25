@@ -92,16 +92,58 @@ form.inline .link { font-size: 14px; }
 .session-facts dt .info { margin-left: 3px; }
 
 /* what was said to a model and what it did */
-.message { display: grid; gap: 12px; padding: 6px 16px 18px; }
-.call { display: grid; gap: 8px; padding: 11px 13px; border-radius: var(--round); background: var(--sunk); }
-.call-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.call-line { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.aside > summary { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13.5px; list-style: none; cursor: pointer; }
-.aside > summary::-webkit-details-marker { display: none; }
-.aside > summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.aside > summary strong { font-weight: 600; color: var(--ink); }
-.aside[data-failed] > summary strong { color: var(--trouble); }
-.aside > p, .aside > pre { margin-top: 8px; padding: 9px 11px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+/* Each grid has one column that can shrink to nothing, so no line inside can make the message wider than its pane. */
+.message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 6px 16px 18px; overflow-wrap: anywhere; }
+/* Text a model wrote. A line break stays where it was written, a heading stays small, and a table scrolls inside a frame of its own. */
+.prose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.prose p, .prose li { white-space: pre-wrap; }
+.prose-head { font-size: 14px; line-height: 1.4; font-weight: 600; }
+.prose-head[data-big] { font-size: 15px; }
+.prose ul, .prose ol { padding-left: 22px; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li + li, .prose li > ul, .prose li > ol { margin-top: 3px; }
+.prose code { padding: 1px 4px; border-radius: 4px; background: var(--sunk); font-size: 12.5px; }
+.prose blockquote { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; margin: 0; padding-left: 12px; border-left: 2px solid var(--line-strong); color: var(--ink-2); }
+.prose hr { width: 100%; height: 1px; margin: 2px 0; border: 0; background: var(--line); }
+.prose-table { max-width: 100%; overflow-x: auto; }
+.prose-table table { width: auto; overflow-wrap: normal; font-size: 13.5px; }
+.prose-table th, .prose-table td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.prose-table th { font-weight: 600; }
+.message-totals { padding-top: 9px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* One thing the model did. The words of the studio keep their width, and what comes from the session is cut off at the edge. */
+.did { color: var(--ink-2); font-size: 13.5px; }
+p.did, .did > summary { display: flex; align-items: center; gap: 8px; }
+.did > summary { list-style: none; cursor: pointer; }
+.did > summary::-webkit-details-marker { display: none; }
+.did-words { flex: none; color: var(--ink); }
+.did-what, .did-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.did-what { color: var(--ink); font-size: 12.5px; }
+/* A path says most at its end, so a line too short for it cuts its start. An opened line shows all of what it holds. */
+.did-what[data-tail] { direction: rtl; text-align: left; }
+.did[open] > summary .did-what[data-whole], p.did .did-what[data-whole] { direction: ltr; overflow: visible; white-space: normal; }
+.did-fact, .did-bad, .did-note { flex: none; font-size: 12.5px; }
+.did-bad { color: var(--trouble); font-weight: 600; }
+.did > summary > .icon:last-child { margin-left: auto; color: var(--ink-3); transition: transform .15s; }
+.did[open] > summary > .icon:last-child { transform: rotate(180deg); }
+/* What stands under an opened line. Code and what came back keep their lines and scroll inside their own block. */
+.did-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 0 6px 23px; color: var(--ink); }
+.did-detail > .prose { color: var(--ink-2); }
+.did-code, .did-back, .did-diff { max-width: 100%; max-height: 340px; overflow: auto; white-space: pre; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; tab-size: 4; }
+.did-code { padding: 9px 11px; border-radius: var(--round); background: var(--sunk); }
+.did-back { padding: 1px 0 1px 11px; border-left: 2px solid var(--line-strong); color: var(--ink-2); }
+.did-cut { color: var(--ink-2); font-size: 12.5px; }
+.did-rows { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 6px 14px; align-items: baseline; }
+.did-rows dt, .did-asked dt { color: var(--ink-2); }
+.did-asked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.did-asked dd + dt { margin-top: 8px; }
+/* An edit. The signs say which lines went out and which came in, and a quiet band sets them off from the lines that stayed. */
+.did-diff { padding: 6px 0; border-radius: var(--round); background: var(--sunk); }
+.diff-lines { display: inline-block; min-width: 100%; vertical-align: top; }
+.diff-lines > div { padding: 0 11px; }
+.diff-lines > [data-way="out"] { background: var(--line); color: var(--ink-2); }
+.diff-lines > [data-way="in"] { background: var(--surface); }
+.diff-sign { display: inline-block; width: 2ch; color: var(--ink-2); user-select: none; }
 
 /* The verification. The result comes first, then the scale it rests on, then what was noted beside it. */
 .check .pane-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 18px 24px; }

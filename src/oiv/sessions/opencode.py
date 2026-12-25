@@ -78,10 +78,13 @@ class Part:
     """One piece of what came back from a call, in the order it came."""
     kind: str  # "text", "reasoning" or "tool"
     text: str
+    seconds: float | None = None  # how long the reasoning took, where its start and its end are noted
     name: str = ""  # of the tool, and the rest is about the tool too
     status: str = ""
-    input: str = ""
+    input: str = ""  # what it was given, as JSON text unless it was still being written
     output: str = ""
+    error: str = ""  # why it failed
+    metadata: str = ""  # what OpenCode noted about the run, as JSON text
 
 
 @dataclass(frozen=True)
@@ -201,17 +204,20 @@ def _part(data) -> Part | None:
     """One piece of an answer, or None for one that holds nothing to show."""
     kind = _in(data, "type")
     if kind in ("text", "reasoning"):
-        return Part(kind, _text(data.get("text"))) if _text(data.get("text")) else None
+        began, ended = (_moment(_in(data, "time", name)) for name in ("created", "completed"))
+        took = round(ended - began, 3) if began and ended and ended >= began else None
+        return Part(kind, _text(data.get("text")), seconds=took) if _text(data.get("text")) else None
     if kind != "tool":
         return None
-    given, results = _in(data, "state", "input"), _in(data, "state", "content")
-    said = [_text(_in(data, "state", "error", "message"))]
+    given, results, error, noted = (_in(data, "state", name) for name in ("input", "content", "error", "metadata"))
+    said = []
     for result in results if isinstance(results, list) else []:
         named = _text(_in(result, "name")) or _text(_in(result, "mime")) or "file"
         said.append(_text(_in(result, "text")) if _in(result, "type") == "text" else f"[{named}]")
+    written = lambda value: whole(json.dumps(value, ensure_ascii=False))
     return Part(kind, "", name=_text(data.get("name")), status=_text(_in(data, "state", "status")),
-                input=whole(json.dumps(given, ensure_ascii=False)) if isinstance(given, (dict, list)) else _text(given),
-                output="\n".join(filter(None, said)))
+                input=written(given) if isinstance(given, (dict, list)) else _text(given), output="\n".join(filter(None, said)),
+                error=_text(_in(error, "message")) or _text(_in(error, "type")), metadata=written(noted) if isinstance(noted, dict) else "")
 
 
 def _step(message: sqlite3.Row, data: dict, parts: list | None, helper: str) -> Step | None:
@@ -221,14 +227,14 @@ def _step(message: sqlite3.Row, data: dict, parts: list | None, helper: str) -> 
     if message["type"] == "assistant":
         began, answered, ended = (_moment(_in(times, name)) for name in ("created", "streamed", "completed"))
         finish = _text(data.get("finish")) or ("error" if trouble else "unknown" if ended else "")
-        more = data.get("content")  # where a version before 2.3 kept the parts
+        more = data.get("content")  # where a version before 2.3 kept the parts, and where an answer it saved still has them
     elif message["type"] == "compaction" and tokens:  # one that still runs has not noted what it used
         began, answered, ended, finish = None, None, None, "error" if trouble else "compaction"
         more = [{"type": "text", "text": data.get("summary")}]
     else:
         return None
     done = answered or ended  # between the two its tools run
-    pieces = [] if parts is None else [*parts, *(more if isinstance(more, list) else [])]
+    pieces = [] if parts is None else parts or (more if isinstance(more, list) else [])  # rows of its own come first, so nothing is told twice
     used = lambda *names: int(_amount(_in(tokens, *names)))
     return Step(index=0, ts=_moment(message["time_created"]), seconds=round(done - began, 3) if began and done and done >= began else None,
                 model=_text(_in(data, "model", "id")), router=_text(_in(data, "model", "providerID")), finish=finish,
