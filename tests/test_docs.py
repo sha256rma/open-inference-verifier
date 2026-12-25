@@ -721,15 +721,16 @@ def test_the_docs_say_what_a_hold_is_and_what_verifying_may_cost_as_the_code_has
     first, *more = (seconds // 60 for seconds in gate.WAITS)
     assert all(seconds % 60 == 0 for seconds in gate.WAITS) and gate.HOUR == 3600
     waits = f"after {first} minute, and after {', '.join(str(n) for n in more[:-1])} and {more[-1]} minutes when that happens again in a row"
-    assert waits in spec and waits in readme and f"from then on every {more[-1]} minutes" in spec
+    assert waits in spec and waits in readme and f"Later tries come every {more[-1]} minutes." in spec
     amount = lambda dollars: f"${dollars:g}"
-    assert f"{', '.join(amount(cap) for cap in gate.CAPS[:-1])} or {amount(gate.CAPS[-1])}, and {amount(gate.CAP)} unless you choose another amount" in spec
+    assert f"from {', '.join(amount(cap) for cap in gate.CAPS[:-1])} and {amount(gate.CAPS[-1])}. It stays {amount(gate.CAP)} unless you choose another amount" in spec
     assert f"which is {amount(gate.CAP)} unless you choose another amount" in readme and gate.CAP in gate.CAPS
     for text in (spec, readme):
         assert "A hold stops the next call and nothing more." in text
         assert f"{gate.PACE} unless you choose another number" in text or f"at most {gate.PACE} calls between two verifications" in text
-        assert "You pay the router" in text and "what the router reported" in text and "while the host is asked again come on top" in text
-        assert "A host can tell the questions of a verification from the calls of a program" in text or "it can tell the two apart" in text
+        assert "You pay the router" in text and "what the router reported" in text
+        assert "Calls on their way at the same moment come on top. So do calls that go out while OIV asks the host again." in text
+        assert "A host can tell the two apart." in text
     for said in (gate.__doc__, readme, spec):
         assert "paid only" not in said and "pay back" not in said, "no more is promised than a call that is not sent"
 
@@ -745,7 +746,7 @@ def test_the_file_the_live_spec_shows_is_the_one_that_connects_opencode(tmp_path
     assert re.fullmatch(r"[0-9a-f]{64}", written["secret"]) and not re.search(r"[0-9a-f]{16}", shown["secret"]), "the spec shows no secret"
     assert {**written, "secret": shown["secret"]} == shown and "`plugins/oiv`" in section
     assert sorted(path.name for path in made.iterdir()) == ["oiv.json", "server.js", "tui.js"] and all(f"`{path.name}`" in section for path in made.iterdir())
-    assert not (tmp_path / "opencode" / "opencode.json").exists() and "is not read and not changed" in " ".join(section.split())
+    assert not (tmp_path / "opencode" / "opencode.json").exists() and "OIV does not read or change your own config." in " ".join(section.split())
 
 
 def test_the_live_spec_says_how_the_plugin_knows_the_studio_as_the_code_has_it(tmp_path, monkeypatch):
@@ -754,7 +755,7 @@ def test_the_live_spec_says_how_the_plugin_knows_the_studio_as_the_code_has_it(t
     section = " ".join(part(doc("spec/live.md"), "OpenCode").split())
     assert f"`{standing.ADDRESS}`" in section and "HMAC-SHA256" in section and "hashlib.sha256" in inspect.getsource(opencode_config.proof)
     assert "32 random bytes" in section and "secrets.token_hex(32)" in inspect.getsource(opencode_config.connect)
-    assert "is never sent" in section and "only their owner can read" in section
+    assert "Neither side ever sends it." in section and "only their owner can read" in section
     assert "takes the studio's port while the studio is off" in section, "what it guards against"
     assert "the short time between that answer and the call" in section, "what stays open"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))

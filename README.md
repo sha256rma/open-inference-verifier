@@ -139,8 +139,8 @@ Guardrails stand between a program on your machine and OpenRouter.
 
 A hold stops the next call and nothing more. A call that is refused is never sent, so nothing
 is paid for it. The calls that went out before a verification failed were paid. Unless you
-choose another number, that is at most 10 calls between two verifications. Calls that are on
-their way at the same moment or go out while the host is asked again come on top.
+choose another number, that is at most 10 calls between two verifications. Calls on their way
+at the same moment come on top. So do calls that go out while OIV asks the host again.
 
 The questions of a verification cost money too, and that money goes to the host that gets
 verified. You pay the router and the router pays the host, so the dollars on a receipt and in
@@ -207,7 +207,7 @@ report keeps.
   when it holds against fingerprints you got from somebody other than the host and named in
   the config. It speaks for this one answer and says nothing about other answers of the same
   host.
-- A host can tell the questions of a verification from the calls of a program. The questions
+- A host can tell the two apart. The questions
   are short, and the reference fixes the set they are drawn from. A host can answer them with
   the real model and the other calls with another one, and no result shows that. It can also
   give an answer of the real model that it saved again and again. The scale takes every
