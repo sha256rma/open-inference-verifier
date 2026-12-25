@@ -52,7 +52,7 @@ class Rule:
 
     def __post_init__(self):
         if not (self.line > 0 and 0 < self.share < 1 and 0 < self.shape < 1 and self.question_cap > 0):
-            raise ValueError("a line and a cap are above 0, and a share and a shape lie between 0 and 1")
+            raise ValueError("The line and the cap must exceed 0. The share and the shape must fall between 0 and 1.")
 
     def points(self, place: float) -> float:
         """What an answer at this place adds. A place is above 0 and at most 1, and the least usual answers have the lowest.

@@ -50,15 +50,15 @@ RULE = '[[rule]]\nname = "x"\nmechanism = "token-count"\n'
 
 
 @pytest.mark.parametrize("text, reason", [
-    ("[result]\nlabel_at = 0\n", r"\[result\]: label_at must be a number above 0, found 0"),
-    ("[result]\nlabel_at = -3\n", r"\[result\]: label_at must be a number above 0, found -3"),
-    ('[result]\nlabel_at = "3"\n', r"\[result\]: label_at must be a number above 0, found '3'"),
-    ("[result]\nlabel_at = true\n", r"\[result\]: label_at must be a number above 0, found True"),
-    ("[result]\nlabel_at = nan\n", r"\[result\]: label_at must be a number above 0, found nan"),
-    ("[result]\ncap = -5\n", r"\[result\]: cap must be a number above 0, found -5"),
-    ("[result]\ncap = 0.0\n", r"\[result\]: cap must be a number above 0, found 0.0"),
-    ("[result]\ncap = inf\n", r"\[result\]: cap must be a number above 0, found inf"),
-    ('[result]\ncap = "high"\n', r"\[result\]: cap must be a number above 0, found 'high'"),
+    ("[result]\nlabel_at = 0\n", r"In \[result\], label_at takes a number greater than 0. OIV found 0\."),
+    ("[result]\nlabel_at = -3\n", r"In \[result\], label_at takes a number greater than 0. OIV found -3\."),
+    ('[result]\nlabel_at = "3"\n', r"In \[result\], label_at takes a number greater than 0. OIV found '3'\."),
+    ("[result]\nlabel_at = true\n", r"In \[result\], label_at takes a number greater than 0. OIV found True\."),
+    ("[result]\nlabel_at = nan\n", r"In \[result\], label_at takes a number greater than 0. OIV found nan\."),
+    ("[result]\ncap = -5\n", r"In \[result\], cap takes a number greater than 0. OIV found -5\."),
+    ("[result]\ncap = 0.0\n", r"In \[result\], cap takes a number greater than 0. OIV found 0\.0\."),
+    ("[result]\ncap = inf\n", r"In \[result\], cap takes a number greater than 0. OIV found inf\."),
+    ('[result]\ncap = "high"\n', r"In \[result\], cap takes a number greater than 0. OIV found 'high'\."),
 ])
 def test_a_label_line_or_a_cap_that_is_not_a_number_above_zero_is_refused(text, reason):
     with pytest.raises(ValueError, match=reason):
@@ -67,7 +67,7 @@ def test_a_label_line_or_a_cap_that_is_not_a_number_above_zero_is_refused(text, 
 
 @pytest.mark.parametrize("tests", ['"t1"', "[1, 2]", "true", '{ min = "t1" }'])
 def test_tests_that_are_not_a_list_of_names_are_refused(tests):
-    with pytest.raises(ValueError, match=r"rule 'x': tests must be a list of test names, as in tests = \[\"t1\"\], found "):
+    with pytest.raises(ValueError, match=r"In rule 'x', tests takes a list of test names, as in tests = \[\"t1\"\]\. OIV found "):
         parse_rules(RULE + f"[rule.when]\ntests = {tests}\n")
 
 
@@ -78,7 +78,7 @@ def test_a_list_of_test_names_is_still_read():
 
 @pytest.mark.parametrize("value", ['"yes"', "1", '["true"]'])
 def test_probabilities_that_are_not_true_or_false_are_refused(value):
-    with pytest.raises(ValueError, match=r"rule 'x': probabilities must be true or false, found "):
+    with pytest.raises(ValueError, match=r"In rule 'x', probabilities takes true or false\. OIV found "):
         parse_rules(RULE + f"[rule.when]\nprobabilities = {value}\n")
 
 
@@ -106,7 +106,7 @@ def test_a_rule_or_a_result_written_as_the_wrong_kind_of_table_is_refused(text, 
 
 @pytest.mark.parametrize("span", ['{ min = "5" }', "{ max = true }", "{ min = 1, max = [9] }", "{ min = nan }"])
 def test_a_range_whose_ends_are_not_numbers_is_refused(span):
-    with pytest.raises(ValueError, match=r"rule 'x': prompt_tokens takes min and max, as in prompt_tokens = \{ min = 1, max = 9 \}"):
+    with pytest.raises(ValueError, match=r"In rule 'x', prompt_tokens takes min and max, as in prompt_tokens = \{ min = 1, max = 9 \}"):
         parse_rules(RULE + f"[rule.when]\nprompt_tokens = {span}\n")
 
 
@@ -1424,7 +1424,7 @@ def test_a_scored_session_with_odd_lines_that_can_still_be_read_is_replayed_like
 
 # a rules file that is refused, as a command reports it --------------------------------------
 @pytest.mark.parametrize("rules, said", [
-    ('[[rule]]\nname = "x"\nmechanism = "token-count"\nevry = 2\n', "was refused. rule 'x': unknown setting 'evry'"),
+    ('[[rule]]\nname = "x"\nmechanism = "token-count"\nevry = 2\n', "was refused. Rule 'x' has an unknown setting 'evry'"),
     ('[[rule]\nname = "x"\n', "is not valid TOML"),
     ('[[rules]]\nname = "x"\nmechanism = "token-count"\n[results]\nlabel_at = 3\n', "was refused. unknown name 'results' at the top of the file"),
     (None, "could not be read"),
