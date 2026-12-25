@@ -43,16 +43,16 @@ _VISIBLE = re.compile(r"[\x21-\x7e]+")
 _HASH = re.compile(r"[0-9a-f]{64}")
 _CHUNK = 1 << 16
 _TELL = "Tell whoever runs the service"
-_AGAIN = "Run the command again, and tell whoever runs the service if it repeats"
-_PLAIN = "A plain name is at most 100 letters, digits, dots, dashes and underscores, and starts with a letter or a digit"
+_AGAIN = "Run the command again. If it repeats, tell whoever runs the service"
+_PLAIN = "A plain name has at most 100 letters, digits, dots, dashes and underscores, and starts with a letter or a digit"
 # What to do about a certificate, by the number OpenSSL gives what is wrong with it. For any other number
 # the advice is a current set of CA certificates, which mends a set that is old or missing and nothing else.
-_OTHER_NAME = "The certificate is for another name, so see that the address is the one the service gave you."
-_OUT_OF_DATE = ("A certificate holds for a set time, so see that this machine's clock is right, and tell whoever runs the "
-                "service if it is.")
+_OTHER_NAME = "The certificate belongs to another name. Make sure the address matches the one the service gave you."
+_OUT_OF_DATE = ("A certificate holds for a set time. Make sure this machine's clock shows the right time. If it does, tell "
+                "whoever runs the service.")
 _CERTIFICATE = {
     9: _OUT_OF_DATE, 10: _OUT_OF_DATE, 62: _OTHER_NAME, 64: _OTHER_NAME,
-    18: "The certificate is signed by no authority, so it does not show who answers. See that the address is right, and tell "
+    18: "The certificate has no authority behind it, so it does not show who answers. Make sure the address is right. Then tell "
         "whoever runs the service.",
 }
 HIDDEN = "[token]"      # what a message shows where the token would have been
@@ -153,10 +153,10 @@ def _token(path: Path) -> str:
         with path.open("rb") as handle:
             raw = handle.read(2 * MAX_TOKEN + 1)      # room for the line end and other space around a token of full length
     except FileNotFoundError:
-        raise FetchError(f"No token file at {path}. Save the service's token in a file and name the file with --token-file, "
-                         "or as token_file under [service] in the config.") from None
+        raise FetchError(f"No token file at {path}. Save the service's token in a file. Name the file with --token-file, "
+                         "or set token_file under [service] in the config.") from None
     except OSError as error:
-        raise FetchError(f"Could not read the token file {path} ({_shown(error.strerror or type(error).__name__)}). "
+        raise FetchError(f"OIV could not read the token file {path} ({_shown(error.strerror or type(error).__name__)}). "
                          "Name a file that holds the service's token.") from None
     try:
         token = raw.decode("ascii").strip()
@@ -165,9 +165,8 @@ def _token(path: Path) -> str:
     if token == "":
         raise FetchError(f"The token file {path} is empty. Save the service's token in it.")
     if token is None or len(raw) > 2 * MAX_TOKEN or len(token) > MAX_TOKEN or not _VISIBLE.fullmatch(token):
-        raise FetchError(f"The token file {path} holds something other than a token. A token is one line of at most "
-                         f"{MAX_TOKEN:,} characters, all of them visible ASCII with no spaces, so save the token and nothing "
-                         "else in it.")
+        raise FetchError(f"The token file {path} holds something other than a token. A token has one line of at most "
+                         f"{MAX_TOKEN:,} characters. Use visible ASCII with no spaces. Save the token and nothing else in the file.")
     return token
 
 
@@ -201,8 +200,8 @@ def _address(url) -> tuple[bool, str, int | None, str]:
     except (ValueError, TypeError, AttributeError):
         plain = False
     if not plain or not host or not (parts.scheme == "https" or (parts.scheme == "http" and host in LOCAL)):
-        raise FetchError("The service address has to start with https:// and name a host, with no user name, query or "
-                         f"fragment, and all of it in visible ASCII. Plain http:// is taken only for {' and '.join(LOCAL)}.")
+        raise FetchError("Start the service address with https:// and name a host. Leave out any user name, query or "
+                         f"fragment. Use visible ASCII only. Plain http:// works only for {' and '.join(LOCAL)}.")
     return parts.scheme == "https", host, port, parts.path
 
 
@@ -219,7 +218,7 @@ class _Service:
         at = f"[{self._host}]" if ":" in self._host else self._host
         self.where = f"{'https' if self._secure else 'http'}://{at}{'' if self._port is None else f':{self._port}'}{self._path}"
         self.token_file = _in_a_home(token_file, "No token file at {path}, because this machine has no account of that name. Save "
-                                     "the service's token in a file and name the file with --token-file, or as token_file under "
+                                     "the service's token in a file. Name the file with --token-file, or set token_file under "
                                      "[service] in the config.")
         self._token = _token(self.token_file)
         self._context = ssl.create_default_context() if self._secure else None
@@ -241,10 +240,10 @@ class _Service:
 
     def _too_slow(self, whole: bool, path: str = "") -> FetchError:
         if whole:
-            return FetchError(f"The fetch took longer than the {FETCH_LIMIT:g} s this program gives one fetch. Fetch fewer "
+            return FetchError(f"The fetch took longer than the {FETCH_LIMIT:g} s OIV gives one fetch. Fetch fewer "
                               "references at a time with --only, or run the command again.")
         return FetchError(f"The service at {self.where} took longer{f' for {path[1:]}' if path else ''} than the "
-                          f"{REQUEST_LIMIT:g} s this program gives one request. {_AGAIN}.")
+                          f"{REQUEST_LIMIT:g} s OIV gives one request. {_AGAIN}.")
 
     def get(self, path: str, write, limit: int) -> int:
         """Feeds the body of a 200 answer to write and gives its length. Reading stops one byte past the limit.
@@ -297,7 +296,7 @@ class _Service:
                     raise late from None
                 why = _shown(getattr(error, "verify_message", None) or str(error))
                 advice = _CERTIFICATE.get(getattr(error, "verify_code", None), "If the address is right, name a current set of CA "
-                                          "certificates with the SSL_CERT_FILE variable and run the command again.")
+                                          "certificates with the SSL_CERT_FILE variable. Then run the command again.")
                 raise FetchError(f"The service at {self.where} did not show a certificate this machine trusts ({why}). "
                                  f"{advice}") from None
             except (OSError, http.client.HTTPException, ValueError) as error:
@@ -305,8 +304,8 @@ class _Service:
                     raise late from None
                 # a plain ValueError is a host name that cannot be looked up, and its own words are never shown
                 why = _why(error) if isinstance(error, (OSError, http.client.HTTPException)) else "its host name cannot be looked up"
-                raise FetchError(f"Could not reach the service at {self.where} ({why}). See that the address is right "
-                                 "and that this machine is online, then run the command again.") from None
+                raise FetchError(f"OIV could not reach the service at {self.where} ({why}). Make sure the address is right "
+                                 "and this machine is online. Then run the command again.") from None
             if timed_out():
                 raise late
             if response.status != 200:
@@ -319,7 +318,7 @@ class _Service:
                 except (OSError, http.client.HTTPException, ValueError) as error:
                     if timed_out():
                         raise late from None
-                    raise FetchError(f"Could not reach the service at {self.where} to the end of "
+                    raise FetchError(f"OIV could not reach the service at {self.where} to the end of "
                                      f"{path[1:] or 'its list of references'} ({_why(error)}). Run the command again.") from None
                 if not chunk:
                     break
@@ -339,23 +338,23 @@ class _Service:
         service, file = f"The service at {self.where}", path[1:]
         about = f" for {file}" if file else ""
         if 300 <= status < 400:
-            return FetchError(f"{service} answered with a redirect ({status}) to {_shown(location or 'no address')}{about}. This "
-                              "program follows no redirect, " + (f"and a service hands out its files where its list is. {_TELL}."
-                                                                 if file else "so give it the address the service itself answers at."))
+            return FetchError(f"{service} answered with a redirect ({status}) to {_shown(location or 'no address')}{about}. OIV "
+                              "follows no redirect. " + (f"A service hands out its files where its list sits. {_TELL}."
+                                                         if file else "Use the address the service itself answers at."))
         if status == 401:
             return FetchError(f"{service} refused the token (401){about}. Save the token the service gave you in "
-                              f"{self.token_file} and run the command again.")
+                              f"{self.token_file}. Then run the command again.")
         if status == 403:
-            return FetchError(f"{service} answered 403{about}, so the token in {self.token_file} is not one that may fetch "
-                              f"{'it' if file else 'the list'}. Ask whoever runs the service what the token may fetch.")
+            return FetchError(f"{service} answered 403{about}, so it refuses the token in {self.token_file} for "
+                              f"{'this file' if file else 'the list'}. Ask whoever runs the service what the token may fetch.")
         if status == 503:
-            return FetchError(f"{service} answered 503{about}. It hands out nothing until whoever runs it sets its token, so ask "
+            return FetchError(f"{service} answered 503{about}. It hands out nothing until whoever runs it sets its token. Ask "
                               "them, or try again later.")
         if status == 404 and file:
             return FetchError(f"{service} lists {file} and answered 404 for it. {_AGAIN}.")
         if status == 404:
-            return FetchError(f"{service} answered 404. See that the address is the service's list of references.")
-        return FetchError(f"{service} answered {status}{about}. Try again later, and tell whoever runs the service if it repeats.")
+            return FetchError(f"{service} answered 404. Make sure the address leads to the service's list of references.")
+        return FetchError(f"{service} answered {status}{about}. Try again later. If it repeats, tell whoever runs the service.")
 
 
 def _files(name: str, rows, wrong) -> tuple[_File, ...]:
@@ -364,18 +363,18 @@ def _files(name: str, rows, wrong) -> tuple[_File, ...]:
     files, seen = [], set()
     for row in rows:
         if not isinstance(row, dict):
-            raise wrong(f"holds a file for {name} that is not an object")
+            raise wrong(f"holds a file for {name} as something other than an object")
         path, size, digest = row.get("path"), row.get("bytes"), row.get("sha256")
         kept = _kept_as(path)
         if kept is None:
-            raise wrong(f"names a file {_shown(path)} for {name}. A reference is reference.json, answers.jsonl and files in honest/ "
-                        f"with a plain name that ends in .jsonl, each as it is or with .gz after it, and this program takes no "
+            raise wrong(f"names a file {_shown(path)} for {name}. A reference holds reference.json, answers.jsonl and files in honest/. "
+                        f"Those files have a plain name that ends in .jsonl, with or without .gz. OIV takes no "
                         f"other file. {_PLAIN}")
         what = f"{name}/{path}"
         if type(size) is not int or size < 0:
             raise wrong(f"gives no size in bytes for {what}")
         if size > MAX_FILE:
-            raise FetchError(f"The service lists {what} as {size:,} bytes, larger than the {MAX_FILE:,} bytes this program "
+            raise FetchError(f"The service lists {what} as {size:,} bytes, larger than the {MAX_FILE:,} bytes OIV "
                              f"takes for one file. {_TELL}.")
         if not isinstance(digest, str) or not _HASH.fullmatch(digest.lower()):
             raise wrong(f"gives no sha256 of 64 hex digits for {what}")
@@ -388,7 +387,7 @@ def _files(name: str, rows, wrong) -> tuple[_File, ...]:
             raise wrong(f"names no {needed} for {name}")
     honest = sum(1 for file in files if file.name.startswith("honest/"))
     if honest > MAX_HONEST:
-        raise FetchError(f"The service lists {honest:,} honest runs for {name}, more than the {MAX_HONEST} this program takes "
+        raise FetchError(f"The service lists {honest:,} honest runs for {name}, more than the {MAX_HONEST} OIV takes "
                          f"for one reference. {_TELL}.")
     return tuple(files)
 
@@ -399,20 +398,20 @@ def _entries(listing: dict) -> list[_Entry]:
         return FetchError(f"The service's list of references {what}. {_TELL}.")
 
     if listing.get("format") != SERVICE_FORMAT:
-        raise FetchError(f"The service's list of references is in the format {_shown(listing.get('format'))} and this program "
-                         f"reads {SERVICE_FORMAT}. Use a version of this program that reads the service's format.")
+        raise FetchError(f"The service's list of references uses the format {_shown(listing.get('format'))}. OIV "
+                         f"reads {SERVICE_FORMAT}. Use a version of OIV that reads the service's format.")
     rows = listing.get("references")
     if not isinstance(rows, list):
         raise wrong("holds no list under references")
     if not rows:
-        raise FetchError("The service lists no references, so there is nothing to fetch. Ask whoever runs it what it hands out.")
+        raise FetchError("The service lists no references. Ask whoever runs it what it hands out.")
     entries, seen = [], set()
     for row in rows:
         if not isinstance(row, dict):
-            raise wrong("holds an entry that is not an object")
+            raise wrong("holds an entry other than an object")
         name = row.get("id")
         if not _plain(name):
-            raise wrong(f"names a reference {_shown(name)}, which is not a plain name. {_PLAIN}")
+            raise wrong(f"names a reference {_shown(name)} with no plain name. {_PLAIN}")
         if name.lower() in seen:
             raise wrong(f"names {name} twice")
         seen.add(name.lower())
@@ -424,19 +423,19 @@ def _listed(service: _Service) -> list[_Entry]:
     """Asks the service for its list of references."""
     body = bytearray()
     if service.get("", body.extend, MAX_LIST) > MAX_LIST:
-        raise FetchError(f"The service's list of references is longer than the {MAX_LIST:,} bytes this program reads. "
-                         "See that the address is the service's list of references.")
+        raise FetchError(f"The service's list of references runs longer than the {MAX_LIST:,} bytes OIV reads. "
+                         "Make sure the address leads to the service's list of references.")
     try:
         listing = json.loads(bytes(body).decode("utf-8"))
     except (ValueError, RecursionError):
         listing = None
     if not isinstance(listing, dict) or "format" not in listing:
         raise FetchError(f"The service at {service.where} did not answer with a list of references. "
-                         "See that the address is the service's list of references.")
+                         "Make sure the address leads to the service's list of references.")
     entries = _entries(listing)
     if any(service.has_token(name) for entry in entries for name in (entry.id, *(file.path for file in entry.files))):
-        raise FetchError("The service's list of references has the token this program sent in one of its names. A name is put "
-                         f"into requests and shown, so nothing was fetched. {_TELL}.")
+        raise FetchError("The service's list of references has the token OIV sent in one of its names. OIV puts names "
+                         f"into requests and shows them, so it fetched nothing. {_TELL}.")
     return entries
 
 
@@ -465,7 +464,7 @@ class _Tally:
     def add(self, size: int) -> None:
         self.bytes += size
         if self.bytes > MAX_FETCH:
-            raise FetchError(f"The files of this fetch unpack to more than the {MAX_FETCH:,} bytes this program takes in one fetch. "
+            raise FetchError(f"The files of this fetch unpack to more than the {MAX_FETCH:,} bytes OIV takes in one fetch. "
                              f"Fetch fewer references at a time with --only, or tell whoever runs the service.")
 
 
@@ -487,12 +486,12 @@ def _unpack(source: Path, target: Path, what: str, tally: _Tally) -> None:
             while chunk := packed.read(_CHUNK):
                 size += len(chunk)
                 if size > MAX_UNPACKED:
-                    raise FetchError(f"{what} from the service unpacks to more than the {MAX_UNPACKED:,} bytes this program "
+                    raise FetchError(f"{what} from the service unpacks to more than the {MAX_UNPACKED:,} bytes OIV "
                                      f"takes for one file. {_TELL}.")
                 tally.add(len(chunk))
                 out.write(chunk)
     except (gzip.BadGzipFile, EOFError, zlib.error):
-        raise FetchError(f"{what} from the service is named as gzip and does not unpack as gzip. {_TELL}.") from None
+        raise FetchError(f"{what} from the service claims to be gzip and does not unpack as gzip. {_TELL}.") from None
 
 
 def _own(folder: Path) -> None:
@@ -529,9 +528,9 @@ def _stage(service: _Service, listed: _Entry, staging: Path, tally: _Tally):
         reference = folder.load(home)
         names = [reference.id, reference.label, reference.kind, reference.model, *reference.same_service, reference.weights or ""]
         if not all(isinstance(name, str) and name.isprintable() for name in names):
-            raise ValueError("a name in reference.json is not text a screen can show")
+            raise ValueError("a name in reference.json holds text a screen cannot show")
         if any(service.has_token(name) for name in names):
-            raise ValueError("a name in reference.json has the token this program sent in it")
+            raise ValueError("a name in reference.json has the token OIV sent in it")
     except Exception as error:
         why = f"it has no {error.args[0]}" if isinstance(error, KeyError) and error.args else str(error) or type(error).__name__
         raise FetchError(f"{listed.id} from the service does not load as a reference ({_shown(why, 300)}). {_TELL}.") from None
@@ -571,14 +570,14 @@ def _cannot_write(into: Path, error: OSError) -> str:
     """Why a fetch could not write, with the advice that fits what went wrong."""
     where = f" at {_shown(str(error.filename), 300)}" if error.filename else ""
     if error.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", None)):
-        advice = "Free some space or name another folder with --into, then run the command again."
+        advice = "Free some space or name another folder with --into. Then run the command again."
     elif error.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
-        advice = "This account may not write there, so change who may write there or name another folder with --into."
+        advice = "This account may not write there. Change who may write there, or name another folder with --into."
     elif error.errno in (errno.EEXIST, errno.ENOTDIR, errno.EISDIR, errno.ENOTEMPTY):
         advice = "Something with a name the fetch needs is already there, so move it away or name another folder with --into."
     else:
         advice = "Name another folder with --into, or run the command again."
-    return f"Could not write under {into} ({_shown(error.strerror or type(error).__name__)}{where}). {advice}"
+    return f"OIV could not write under {into} ({_shown(error.strerror or type(error).__name__)}{where}). {advice}"
 
 
 def _swap(staging: Path, into: Path, name: str) -> Path:
@@ -686,7 +685,7 @@ def fetch(url: str, token_file: Path, into: Path, only=None) -> list[Fetched]:
 
     A refusal is a FetchError of one line. The token is in none of them, whatever the service sent.
     """
-    into = _in_a_home(into, "Could not write under {path}, because this machine has no account of that name. Name another "
+    into = _in_a_home(into, "OIV could not write under {path}, because this machine has no account of that name. Name another "
                       "folder with --into.").absolute()
     service = _Service(url, token_file)
     try:
@@ -700,15 +699,15 @@ def _fetch_from(service: _Service, into: Path, only) -> list[Fetched]:
     chosen = _chosen(_listed(service), only)
     for listed in chosen:
         if _in_the_way(into / listed.id):
-            raise FetchError(f"{into / listed.id} is in the way and is not a reference folder, so it was left alone. "
+            raise FetchError(f"{into / listed.id} is in the way and is not a reference folder, so OIV left it alone. "
                              "Move it away or name another folder with --into.")
     stated, free = sum(file.size for listed in chosen for file in listed.files), _free(into)
     if stated > MAX_FETCH:
-        raise FetchError(f"The service lists {stated:,} bytes for this fetch, more than the {MAX_FETCH:,} bytes this program takes "
+        raise FetchError(f"The service lists {stated:,} bytes for this fetch, more than the {MAX_FETCH:,} bytes OIV takes "
                          "in one fetch. Fetch fewer references at a time with --only, or tell whoever runs the service.")
     if free is not None and stated > free:
-        raise FetchError(f"This fetch needs {stated:,} bytes for the files the service lists, and {free:,} bytes are free where "
-                         f"{into} is. Free some space or name another folder with --into.")
+        raise FetchError(f"This fetch needs {stated:,} bytes for the files the service lists. Only {free:,} bytes are free where "
+                         f"{into} sits. Free some space or name another folder with --into.")
     made, staging, begun, kept, done = [], None, [], [], False
     try:
         _make(into, made)
@@ -737,14 +736,14 @@ def _fetch_from(service: _Service, into: Path, only) -> list[Fetched]:
                 aside = aside.rename(staging / KEPT_ASIDE)
             except OSError:
                 pass
-            left += (f" The earlier copy of {', '.join(sorted(kept))} could not be put back. It is kept in {aside}, so move it "
+            left += (f" OIV could not put the earlier copy of {', '.join(sorted(kept))} back. It stays in {aside}. Move it "
                      "back by hand.")
         if stayed:
-            left += f" The new folder of {', '.join(sorted(stayed))} could not be taken out again, so it stayed in {into}."
+            left += f" OIV could not take the new folder of {', '.join(sorted(stayed))} out again, so it stayed in {into}."
         if isinstance(error, OSError):
             raise FetchError(_cannot_write(into, error) + left) from None
         if left and isinstance(error, (FetchError, KeyboardInterrupt)):
-            raise FetchError((str(error) if isinstance(error, FetchError) else "The fetch was interrupted.") + left) from None
+            raise FetchError((str(error) if isinstance(error, FetchError) else "You interrupted the fetch.") + left) from None
         raise
     finally:
         if staging is not None:

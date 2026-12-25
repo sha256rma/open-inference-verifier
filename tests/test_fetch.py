@@ -544,7 +544,7 @@ def test_a_link_in_the_way_is_left_alone_even_when_it_points_at_a_reference(serv
 def test_a_place_that_cannot_be_written_is_explained(service, token_file, tmp_path):
     (tmp_path / "references").write_text("a file, where a folder was named", encoding="utf-8")
     message = refused(service.url, token_file, tmp_path / "references")
-    assert "Could not write" in message and str(tmp_path / "references") in message and "--into" in message
+    assert "OIV could not write" in message and str(tmp_path / "references") in message and "--into" in message
     assert "already there" in message and "Free some space" not in message
     assert (tmp_path / "references").read_text(encoding="utf-8") == "a file, where a folder was named"
 
@@ -577,7 +577,7 @@ def test_a_fetch_that_fails_while_folders_go_into_place_puts_back_the_ones_alrea
     locked(into / "model-y.maker")      # a folder that cannot be moved aside, so the second move fails after the first is done
     message = refused(service.url, token_file, into)
     assert snapshot(into) == before and left_in(into) == names
-    assert "Could not write" in message and "Permission denied" in message and str(into / "model-y.maker") in message
+    assert "OIV could not write" in message and "Permission denied" in message and str(into / "model-y.maker") in message
     assert "Free some space" not in message and "may not write" in message and "--into" in message
 
 
@@ -592,7 +592,7 @@ def test_a_fetch_that_cannot_put_an_earlier_copy_back_keeps_it_and_says_where(se
     message = refused(service.url, token_file, into)
     (left,) = [path for path in into.iterdir() if path.name.startswith(".")]
     assert [path.name for path in left.iterdir()] == ["kept"] and snapshot(left / "kept" / "model-x.maker") == before
-    assert "model-x.maker" in message and "could not be put back" in message and str(left / "kept") in message
+    assert "model-x.maker" in message and "put the earlier copy" in message and str(left / "kept") in message
     assert "Permission denied" in message and "stayed" not in message
 
 
@@ -688,7 +688,7 @@ def test_the_advice_for_a_place_that_cannot_be_written_follows_from_what_went_wr
     monkeypatch.setattr(fetching, "_unpack", fails)
     message = refused(service.url, token_file, tmp_path / "references")
     advice, full = CANNOT_WRITE[number]
-    assert "Could not write under" in message and os.strerror(number) in message and advice in message and "--into" in message
+    assert "OIV could not write under" in message and os.strerror(number) in message and advice in message and "--into" in message
     assert ("Free some space" in message) is full and not (tmp_path / "references").exists()
 
 
@@ -1142,7 +1142,7 @@ def test_a_token_the_service_sends_back_is_never_shown(service, token_file, tmp_
     SENT_BACK[where](service)
     into = tmp_path / "references"
     message = refused(service.url, token_file, into)
-    instead = "has the token this program sent" if where in SAID_IN_WORDS else "[token]"
+    instead = "has the token OIV sent" if where in SAID_IN_WORDS else "[token]"
     assert TOKEN[:4] + "-" not in message and instead in message and not into.exists()
     if where in ASKED_ONLY_FOR_THE_LIST:      # a name that holds the token is never put into a request either
         assert service.asked() == ["/refs"]
@@ -1280,7 +1280,7 @@ def test_an_https_address_is_reached_with_the_certificate_verified(token_file, t
     message = refused("https://service.example:8443/references/", token_file, tmp_path / "references")
     assert (seen["host"], seen["port"], seen["method"], seen["path"]) == ("service.example", 8443, "GET", "/references/")
     assert seen["context"].verify_mode is ssl.CERT_REQUIRED and seen["context"].check_hostname is True
-    assert "Could not reach" in message and "https://service.example:8443/references/ " in message
+    assert "could not reach" in message and "https://service.example:8443/references/ " in message
 
 
 def test_a_certificate_this_machine_does_not_trust_is_explained(token_file, tmp_path, monkeypatch):
@@ -1363,20 +1363,20 @@ def test_a_service_that_cannot_be_reached_is_explained(token_file, tmp_path):
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     message = refused(f"http://127.0.0.1:{port}/refs", token_file, tmp_path / "references")
-    assert "Could not reach" in message and f"http://127.0.0.1:{port}/refs" in message
+    assert "could not reach" in message and f"http://127.0.0.1:{port}/refs" in message
     assert left_in(tmp_path / "references") == []
 
 
 @pytest.mark.parametrize("host", ["service..example", "x" * 64 + ".example"])
 def test_a_host_name_that_cannot_be_looked_up_is_explained(host, token_file, tmp_path):
     message = refused(f"https://{host}/references", token_file, tmp_path / "references")
-    assert "Could not reach" in message and "host name" in message and left_in(tmp_path / "references") == []
+    assert "could not reach" in message and "host name" in message and left_in(tmp_path / "references") == []
 
 
 def test_a_service_that_goes_silent_is_given_up_on(service, token_file, tmp_path, monkeypatch):
     monkeypatch.setattr(fetching, "TIMEOUT", 0.05)
     service.wait = 0.4
-    assert "Could not reach" in refused(service.url, token_file, tmp_path / "references")
+    assert "could not reach" in refused(service.url, token_file, tmp_path / "references")
 
 
 def test_the_time_limits_are_the_ones_the_spec_states():
