@@ -256,6 +256,7 @@ def test_the_package_describes_itself_the_way_the_readme_does():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     description = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["description"]
-    assert description == "Weighs the evidence that a session with an open model was served the way a trusted reference is served."
+    assert description == "Weighs the evidence that a host serves an open model the way a trusted reference does."
     assert "the model its host claimed" not in description
-    assert "served the way a\ntrusted reference" in (root / "README.md").read_text(encoding="utf-8")
+    readme = " ".join((root / "README.md").read_text(encoding="utf-8").split())
+    assert "It weighs the evidence that the host serves that model the way the reference does." in readme
