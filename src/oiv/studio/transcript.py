@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import math
 import re
 
 from oiv.redact import redact
@@ -219,16 +220,13 @@ def _tool(part: opencode.Part) -> dict:
 
 
 def _thought(part: opencode.Part) -> dict:
-    return _line("dots", "Thinking", detail=_block("said", words.shown(part.text)))
+    """What the model thought before it answered, folded under its first words."""
+    said, took = words.shown(part.text), round(part.seconds or 0)
+    spent = f"{took} s" if took < 60 else words.duration(took)
+    return _line("dots", f"Thought for {spent}" if took else "Thinking", more=words.excerpt(said, LINE), detail=[{"kind": "said", "text": said, "cut": ""}])
 
 
 # the flow ----------------------------------------------------------------------------------
-def _tally(step: opencode.Step) -> str:
-    tokens = step.input + step.cache_read + step.cache_write
-    return ", ".join(piece for piece in (f"{words.plural(tokens, 'token')} in", f"{words.number(step.output + step.reasoning)} out",
-                                         words.money(step.cost, "usd"), words.duration(step.seconds)) if piece)
-
-
 def flow(steps: list[opencode.Step]) -> list[dict]:
     """Everything a model did for one message, in the order it happened. A call that failed says why at its place."""
     found = []
@@ -238,5 +236,15 @@ def flow(steps: list[opencode.Step]) -> list[dict]:
                          {"kind": "text", "text": words.shown(part.text)})
         if step.error:
             found.append({"kind": "trouble", "text": words.shown(step.error)})
-        found.append({"kind": "tally", "text": _tally(step)})
     return found
+
+
+def totals(steps: list[opencode.Step]) -> str:
+    """The calls a message took, with their tokens, their cost and their time added up. Nothing for a message without a call."""
+    if not steps:
+        return ""
+    tokens, out = (sum(sum(getattr(step, name) for name in names) for step in steps)
+                   for names in (("input", "cache_read", "cache_write"), ("output", "reasoning")))
+    took = [step.seconds for step in steps if step.seconds is not None]
+    return ", ".join(filter(None, (words.plural(len(steps), "call"), f"{words.plural(tokens, 'token')} in", f"{words.number(out)} out",
+                                   words.money(math.fsum(step.cost for step in steps), "usd"), words.duration(math.fsum(took) if took else None))))

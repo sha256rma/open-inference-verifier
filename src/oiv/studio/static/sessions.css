@@ -82,7 +82,7 @@ form.inline .link { font-size: 14px; }
 /* Each grid has one column that can shrink to nothing, so no line inside can make the message wider than its pane. */
 .message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 6px 16px 18px; overflow-wrap: anywhere; }
 .said-text { white-space: pre-wrap; }
-.call-line { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.message-totals { padding-top: 9px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 /* One thing the model did. The words of the studio keep their width, and what comes from the session is cut off at the edge. */
 .did { color: var(--ink-2); font-size: 13.5px; }
 p.did, .did > summary { display: flex; align-items: center; gap: 8px; }

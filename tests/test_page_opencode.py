@@ -90,7 +90,7 @@ def test_a_message_opens_with_what_the_model_did(world):
     said = words(page(client, f"/sessions/{chosen}/messages/0"))
     assert "how long each of them has to bake" in said and "Apples do, and pears." in said
     assert "Read fruits.txt" in said and "apple" in said and "They bake." in said
-    assert "200 tokens in" in said and "12 out" in said
+    assert "2 calls, 1,200 tokens in, 62 out" in said
     assert DECOY_SECRETS[1] not in said
     assert client.get(f"/sessions/{chosen}/messages/9").status_code == 404 and client.get(f"/sessions/{chosen}/messages/x").status_code == 404
 

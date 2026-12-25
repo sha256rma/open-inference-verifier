@@ -10,7 +10,7 @@ import pytest
 from conftest import DECOY_SECRETS, PLAIN_SECRETS
 from studio_kit import page, start, words
 from test_look import rules
-from test_opencode import Database, text, thought, tool
+from test_opencode import Database, ms, text, thought, tool
 
 SHEET = (Path(__file__).resolve().parent.parent / "src" / "oiv" / "studio" / "static" / "sessions.css").read_text(encoding="utf-8")
 # The part of the stylesheet that draws an opened message, as what each rule selects and what it sets.
@@ -51,6 +51,14 @@ def shown(session, *parts, **step) -> str:
     database, made, read = session
     database.step(made, 11, *parts, **step)
     return read()
+
+
+def read_message(session, place: int) -> str:
+    """Another message of the session, as the page shows it."""
+    root = session[0].path.parent
+    client = start(root)
+    (found,) = client.app.state.studio.workspace.sessions
+    return page(client, f"/sessions/{found.id}/messages/{place}")
 
 
 def lines(body: str) -> list[str]:
@@ -268,6 +276,52 @@ def test_a_long_text_is_cut_and_a_line_says_how_much_of_it_shows(session):
     body = shown(session, call("read", {"path": "/home/cook/pie.txt"}, "ab" * 6000 + "the end"))
     assert blocks(body, "did-back") == [("ab" * 6000)[:4000]] and "the end" not in body
     assert "Shows the first 4,000 of 12,007 letters." in words(body)
+
+
+# thinking, and the flow as a whole ---------------------------------------------------------
+def test_thinking_is_folded_under_its_first_words(session):
+    long = "They bake for an hour. " * 20
+    body = shown(session, thought("They bake.\n\nThen they rest."), thought(long))
+    assert lines(body) == ["Thinking They bake. Then they rest.", "Thinking " + long[:149] + "\u2026"]
+    assert "They bake.\n\nThen they rest." in body and long.strip() in body, "the whole of it stands under the line"
+    assert body.count("<details") == 2
+
+
+@pytest.mark.parametrize("seconds, said", [(8, "Thought for 8 s"), (7.6, "Thought for 8 s"), (125, "Thought for 2 min 5 s"), (0.2, "Thinking"), (-3, "Thinking")])
+def test_thinking_says_how_long_it_took_where_its_start_and_its_end_are_noted(session, seconds, said):
+    timed = dict(thought("They bake."), time={"created": ms(3), "completed": ms(3 + seconds)})
+    assert lines(shown(session, timed)) == [said + " They bake."]
+
+
+def test_one_quiet_line_at_the_end_adds_up_the_calls(session):
+    database, made, read = session
+    database.step(made, 11, text("Apples do."))
+    database.step(made, 20, text("And pears."), input=200, output=12, reasoning=30, read=100)
+    body = read()
+    assert re.findall(r'<p class="message-totals">(.*?)</p>', body) == ["2 calls, 1,300 tokens in, 92 out, $0.000316, 4.0 s"]
+    assert body.rindex("<p") == body.index('<p class="message-totals">'), "it comes last"
+    assert "tokens in" not in body[:body.index("message-totals")], "no call has a line of its own"
+
+
+def test_a_message_the_model_did_not_answer_yet_has_no_totals(session):
+    database, made, read = session
+    database.step(made, 11, text("Apples do."))
+    database.user(made, "And pears?", 30)
+    assert "1 call, 1,000 tokens in, 50 out" in read()
+    assert "message-totals" not in read_message(session, 1)
+
+
+def test_the_flow_keeps_the_order_in_which_things_happened_and_a_failed_call_says_why_at_its_place(session):
+    database, made, read = session
+    database.step(made, 11, thought("They bake."), call("read", {"path": "fruits.txt"}, "apple"), finish="tool-calls")
+    database.step(made, 20, text("Apples do."))
+    database.failed(made, 30)
+    database.step(made, 40, call("shell", {"command": "ls"}, "pie"), text("All done."))
+    body = read()
+    said = words(body)
+    order = ["Thinking They bake.", "Read fruits.txt", "Apples do.", "The host is busy.", "Ran a command ls", "All done.", "4 calls"]
+    assert [said.index(one) for one in order] == sorted(said.index(one) for one in order), said
+    assert '<p class="trouble">The host is busy.</p>' in body and 'class="call"' not in body, "the calls stand in one flow, with no box around each"
 
 
 # what never reaches the page ---------------------------------------------------------------

@@ -29,12 +29,11 @@
   <p class="said-text">{{ item.text }}</p>
   {% elif item.kind == "trouble" %}
   <p class="trouble">{{ item.text }}</p>
-  {% elif item.kind == "tally" %}
-  <p class="call-line">{{ item.text }}</p>
   {% elif item.detail %}
   <details class="did"><summary>{{ told(item) }}{{ ui.icon("down", 14) }}</summary><div class="did-detail">{% for b in item.detail %}{{ under(b) }}{% endfor %}</div></details>
   {% else %}
   <p class="did">{{ told(item) }}</p>
   {% endif %}
   {% endfor %}
+  {% if m.totals %}<p class="message-totals">{{ m.totals }}</p>{% endif %}
 </div>

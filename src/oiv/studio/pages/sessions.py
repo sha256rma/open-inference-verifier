@@ -208,7 +208,7 @@ def proof_view(proven: proofs.Proven) -> dict:
 def message_view(exchange: opencode.Exchange) -> dict:
     """One message of the user with everything the model did until the next one."""
     text = words.shown(exchange.text)
-    return {"text": text if words.excerpt(text, WHOLE) != text else "", "flow": transcript.flow(exchange.steps)}
+    return {"text": text if words.excerpt(text, WHOLE) != text else "", "flow": transcript.flow(exchange.steps), "totals": transcript.totals(exchange.steps)}
 
 
 def named_references(report: dict | None, session_id: str) -> list[dict]:
