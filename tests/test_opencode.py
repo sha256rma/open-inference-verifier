@@ -11,7 +11,7 @@ from oiv.config import Source
 from oiv.prices import listings, who_charged
 from oiv.sessions import opencode
 from oiv.sessions.opencode import charged, discover, exchanges, is_open
-from oiv.sessions.probe_runs import SourceError
+from oiv.sessions.probe_runs import SUMMARY, SourceError, pack, unpack
 from oiv.store import Store
 
 START = 1_700_000_000.0  # seconds since 1970, in November 2023. Every time below counts from here
@@ -29,6 +29,8 @@ CREATE TABLE `session_message` (`id` text PRIMARY KEY, `session_id` text NOT NUL
     `time_created` integer NOT NULL, `time_updated` integer NOT NULL, `data` text NOT NULL);
 CREATE UNIQUE INDEX `session_message_session_seq_idx` ON `session_message` (`session_id`,`seq`);
 CREATE TABLE `credential` (`id` text PRIMARY KEY, `value` text NOT NULL);
+CREATE TABLE `project` (`id` text PRIMARY KEY, `worktree` text NOT NULL, `vcs` text, `name` text, `icon_url` text, `icon_color` text,
+    `time_created` integer NOT NULL, `time_updated` integer NOT NULL, `time_initialized` integer, `sandboxes` text NOT NULL, `commands` text);
 """
 PARTS = """
 CREATE TABLE `session_part` (`message_id` text NOT NULL, `session_id` text NOT NULL, `ordinal` integer NOT NULL, `type` text NOT NULL,
@@ -70,11 +72,19 @@ class Database:
         self.db.executescript(schema)
         self.db.execute("INSERT INTO credential VALUES ('cred_1', ?)", (json.dumps({"type": "key", "key": DECOY_SECRETS[2]}),))
         self.db.commit()
+        if "`project`" in schema:
+            self.project("global", "/")  # where OpenCode puts a session that was started outside every project
 
-    def session(self, id="ses_pie", title="Fruit for a pie", at=0.0, parent=None, fork=None, version="2.6.7"):
+    def project(self, id, worktree, name=None):
+        self.db.execute("INSERT INTO project (id, worktree, name, time_created, time_updated, sandboxes, commands) VALUES (?, ?, ?, ?, ?, '[]', ?)",
+                        (id, worktree, name, ms(0), ms(0), json.dumps({"start": f"serve --key {DECOY_SECRETS[2]}"})))
+        self.db.commit()
+        return id
+
+    def session(self, id="ses_pie", title="Fruit for a pie", at=0.0, parent=None, fork=None, version="2.6.7", project="global"):
         self.db.execute("INSERT INTO session_v2 (id, project_id, parent_id, fork_session_id, slug, directory, title, version, time_created, "
-                        "time_updated) VALUES (?, 'global', ?, ?, ?, '/home/cook', ?, ?, ?, ?)",
-                        (id, parent, fork, id, title, version, ms(at), ms(at)))
+                        "time_updated) VALUES (?, ?, ?, ?, ?, '/home/cook', ?, ?, ?, ?)",
+                        (id, project, parent, fork, id, title, version, ms(at), ms(at)))
         self.db.commit()
         return id
 
@@ -344,6 +354,116 @@ def test_a_title_is_masked_before_it_is_kept_and_an_empty_one_is_none(book, tmp_
     assert DECOY_SECRETS[2].encode() not in (tmp_path / "oiv.sqlite").read_bytes()
 
 
+# what a card shows of a session ------------------------------------------------------------
+def test_a_session_has_the_name_somebody_gave_its_project(book):
+    book.session(project=book.project("prj_pie", "/home/cook/kitchen", "  Pie   shop "))
+    book.step("ses_pie", 1)
+    assert only(book).project == "Pie shop"
+
+
+@pytest.mark.parametrize("worktree", ["/home/cook/kitchen", "/home/cook/kitchen/", "C:/Users/cook/kitchen"])
+def test_a_project_without_a_name_is_called_by_the_last_part_of_its_folder(book, worktree):
+    for name in (None, "", "  "):
+        book.db.execute("DELETE FROM session_v2")
+        book.db.execute("DELETE FROM project WHERE id = 'prj_pie'")
+        book.session(project=book.project("prj_pie", worktree, name))
+        book.step("ses_pie", 1)
+        assert only(book).project == "kitchen", name
+
+
+@pytest.mark.parametrize("worktree", ["/", "", "C:/", "{home}", "{home}/"])
+def test_the_root_and_the_folder_of_the_person_name_no_project(book, tmp_path, monkeypatch, worktree):
+    """The last part of that folder is the name of an account."""
+    monkeypatch.setenv("HOME", str(tmp_path / "cook"))
+    book.session(project=book.project("prj_home", worktree.format(home=tmp_path / "cook")))
+    book.step("ses_pie", 1)
+    assert only(book).project is None
+
+
+def test_a_session_outside_every_project_and_one_in_a_scratch_folder_have_no_project(book):
+    book.session("ses_a", at=1)
+    book.session("ses_b", at=2, project=book.project("scratch-1f3a", "/home/cook/.local/share/opencode/scratch/1f3a", "Scratch"))
+    book.session("ses_c", at=3, project="prj_gone")
+    for id in ("ses_a", "ses_b", "ses_c"):
+        book.step(id, 5)
+    assert [session.project for session in discover(source(book))] == [None, None, None]
+
+
+def test_the_name_of_a_project_is_masked_before_it_is_kept(book, tmp_path):
+    book.session(project=book.project("prj_pie", "/home/cook/kitchen", f"Pie {DECOY_SECRETS[2]}"))
+    book.step("ses_pie", 1)
+    session, = discover(source(book), Store(tmp_path / "oiv.sqlite"))
+    assert session.project == "Pie [redacted]" and DECOY_SECRETS[2].encode() not in (tmp_path / "oiv.sqlite").read_bytes()
+
+
+def test_a_project_that_gets_another_name_shows_it_on_the_next_read(pie, tmp_path):
+    store = Store(tmp_path / "oiv.sqlite")
+    assert discover(source(pie), store)[0].project is None
+    pie.project("prj_pie", "/home/cook/kitchen")
+    pie.db.execute("UPDATE session_v2 SET project_id = 'prj_pie'")
+    pie.db.commit()
+    assert discover(source(pie), store)[0].project == "kitchen"
+    pie.db.execute("UPDATE project SET name = 'Pie shop' WHERE id = 'prj_pie'")
+    pie.db.commit()
+    assert discover(source(pie), store)[0].project == "Pie shop"
+
+
+def test_a_session_begins_with_the_first_message_somebody_wrote(pie):
+    assert only(pie).preview == "Which fruit goes in a pie?"
+
+
+def test_a_session_nobody_wrote_in_has_no_beginning(book):
+    book.session()
+    book.step("ses_pie", 1, text("Hello."))
+    book.message("ses_pie", "user", 2, {"text": ["Name a fruit."]})
+    book.message("ses_pie", "user", 3, '{"text": "Cut sh')
+    assert only(book).preview == ""
+    book.user("ses_pie", "  Name\n\na   fruit. ", 4)
+    assert only(book).preview == "Name a fruit."
+
+
+def test_a_long_beginning_is_cut_one_letter_past_what_a_card_shows_and_its_secrets_are_masked_first(book):
+    book.session()
+    book.user("ses_pie", f"Use {DECOY_SECRETS[2]} and then " + "peel " * 200, 1)
+    book.step("ses_pie", 2)
+    preview = only(book).preview
+    assert preview.startswith("Use [redacted] and then peel peel") and len(preview) == opencode.PREVIEW + 1
+
+
+def test_a_fork_begins_with_the_first_message_that_is_its_own(pie):
+    pie.session("ses_fork", "Fruit for a pie (fork)", at=100, fork="ses_pie")
+    pie.db.execute("INSERT INTO session_message SELECT 'copy_' || id, 'ses_fork', type, seq, time_created, time_updated, data FROM session_message")
+    pie.db.commit()
+    pie.user("ses_fork", "And a tart?", 110)
+    pie.step("ses_fork", 111, text("Plums."))
+    assert {session.key: session.preview for session in discover(source(pie))} == {"ses_pie": "Which fruit goes in a pie?", "ses_fork": "And a tart?"}
+
+
+def test_the_beginning_is_read_each_time_and_the_cache_never_holds_it(pie, tmp_path, reads):
+    store = Store(tmp_path / "oiv.sqlite")
+    first, again = discover(source(pie), store), discover(source(pie), store)
+    assert reads == ["ses_pie"] and first == again and again[0].preview == "Which fruit goes in a pie?"
+    assert "preview" not in pack(again[0]) and unpack(pack(again[0])).preview == ""
+    assert b"Which fruit" not in (tmp_path / "oiv.sqlite").read_bytes()
+
+
+def test_a_session_knows_when_opencode_made_it_and_when_it_last_changed(pie):
+    session = only(pie)
+    assert (session.created, session.updated) == (START, START + 41)
+    pie.touch("ses_pie", 500)  # a change that is no call, such as another title
+    assert (only(pie).created, only(pie).updated, only(pie).ended) == (START, START + 500, START + 41)
+
+
+def test_a_session_whose_times_no_calendar_holds_goes_by_its_calls(pie):
+    pie.db.execute("UPDATE session_v2 SET time_created = 0, time_updated = ?", (10**16,))
+    pie.db.commit()
+    assert (only(pie).created, only(pie).updated) == (START + 11, START + 41)
+
+
+def test_the_mark_of_a_summary_went_up_with_its_new_fields(pie):
+    assert SUMMARY == "6" and {"project", "created", "updated"} <= set(pack(only(pie)))
+
+
 # sessions that came from another one -------------------------------------------------------
 def test_a_session_started_by_another_one_is_part_of_it(pie):
     pie.session("ses_child", "Look for tools", at=12, parent="ses_pie")
@@ -440,7 +560,7 @@ def test_a_charge_keeps_the_time_of_its_call(pie):
 
 
 # the database as it is found ---------------------------------------------------------------
-def test_no_table_but_the_three_of_the_sessions_is_read(pie, tmp_path, monkeypatch):
+def test_no_table_but_the_three_of_the_sessions_and_the_one_of_the_projects_is_read(pie, tmp_path, monkeypatch):
     touched = set()
 
     class Watched(sqlite3.Connection):
@@ -456,7 +576,7 @@ def test_no_table_but_the_three_of_the_sessions_is_read(pie, tmp_path, monkeypat
     store = Store(tmp_path / "oiv.sqlite")
     session, = discover(source(pie), store)
     said = repr((session, exchanges(session), charged(session)))
-    assert touched == {"session_v2", "session_message", "session_part"}
+    assert touched == {"session_v2", "session_message", "session_part", "project"}
     assert DECOY_SECRETS[2] not in said and "cred_1" not in said
     assert DECOY_SECRETS[2].encode() not in (tmp_path / "oiv.sqlite").read_bytes()
 
@@ -464,12 +584,14 @@ def test_no_table_but_the_three_of_the_sessions_is_read(pie, tmp_path, monkeypat
 @pytest.mark.parametrize("query", ["SELECT value FROM credential", "SELECT COUNT(*) FROM credential", "SELECT name FROM sqlite_master",
                                    "SELECT id FROM session_v2 WHERE id IN (SELECT value FROM credential)", "DELETE FROM session_v2",
                                    "UPDATE session_v2 SET title = 'x'", "DROP TABLE session_part", "ATTACH 'other.db' AS other",
-                                   "PRAGMA user_version"])
+                                   "PRAGMA user_version", "SELECT commands FROM project", "SELECT * FROM project", "SELECT COUNT(*) FROM project",
+                                   "SELECT id FROM project WHERE sandboxes = '[]'"])
 def test_the_connection_refuses_every_other_query(pie, query):
     with opencode._reading("code", pie.path) as db:
         with pytest.raises(sqlite3.DatabaseError):
             db.execute(query)
         assert db.execute("SELECT COUNT(*) FROM session_v2").fetchone()[0] == 1
+        assert [tuple(row) for row in db.execute("SELECT id, name, worktree FROM project")] == [("global", None, "/")]
 
 
 def test_reading_changes_nothing_in_the_file(pie):
@@ -528,7 +650,8 @@ def test_a_database_another_program_holds_is_refused_in_one_sentence(pie, monkey
                                       "Try again in a moment")
 
 
-@pytest.mark.parametrize("schema", [FIRST_VERSION, SESSIONS.replace("`seq`", "`place`"), SESSIONS.replace("`parent_id` text, ", "")])
+@pytest.mark.parametrize("schema", [FIRST_VERSION, SESSIONS.replace("`seq`", "`place`"), SESSIONS.replace("`parent_id` text, ", ""),
+                                    SESSIONS.replace("TABLE `project`", "TABLE `projects`")])
 def test_a_database_of_another_version_is_refused_in_one_sentence(tmp_path, schema):
     book = Database(tmp_path / "opencode.db", schema)
     with pytest.raises(SourceError) as refusal:

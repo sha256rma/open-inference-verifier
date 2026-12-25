@@ -53,7 +53,7 @@ def listed(client) -> int:
 def some_pages(client) -> list[str]:
     """An address of each kind of page about sessions and mechanisms."""
     chosen, own = session_id(client, "audit1", "fp8_other2"), session_id(client, "ref", "wl_node_maker")
-    return ["/", "/?from=direct", f"/sessions/{chosen}", f"/sessions/{own}", f"/sessions/{session_id(client, None, 'gamma')}",
+    return ["/", "/?from=routstr", f"/sessions/{chosen}", f"/sessions/{own}", f"/sessions/{session_id(client, None, 'gamma')}",
             f"/sessions/{chosen}/questions/t1-fruit", f"/sessions/{chosen}/questions/t3-rivers", f"/sessions/{chosen}/turns/0",
             "/mechanisms", "/mechanisms?tab=references", "/mechanisms/references/model-x.maker"]
 

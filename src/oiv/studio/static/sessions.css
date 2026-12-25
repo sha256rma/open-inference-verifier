@@ -1,6 +1,7 @@
 /* Sessions. Three panes side by side: the sessions, the open one, and its verification. */
-.panes { display: grid; grid-template-columns: minmax(200px, 15%) minmax(0, 1fr) 384px; height: 100%; }
-.panes:not(:has(.check)) { grid-template-columns: minmax(200px, 15%) minmax(0, 1fr); }
+:root { --list-width: minmax(200px, 15%); }  /* the script puts a width in pixels here once somebody drags the list */
+.panes { display: grid; grid-template-columns: var(--list-width) minmax(0, 1fr) 384px; height: 100%; }
+.panes:not(:has(.check)) { grid-template-columns: var(--list-width) minmax(0, 1fr); }
 .pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); overflow: hidden; }
 .pane:last-child { border-right: 0; }
 .pane.open, .pane.check { background: var(--surface); }
@@ -9,24 +10,36 @@
 .pane-body { min-height: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
 .list-folded { grid-template-columns: 44px minmax(0, 1fr) 384px; }
 .list-folded:not(:has(.check)) { grid-template-columns: 44px minmax(0, 1fr); }
-.check-folded { grid-template-columns: minmax(200px, 15%) minmax(0, 1fr) 44px; }
+.check-folded { grid-template-columns: var(--list-width) minmax(0, 1fr) 44px; }
 .list-folded.check-folded { grid-template-columns: 44px minmax(0, 1fr) 44px; }
 .list-folded .list .pane-body, .check-folded .check .pane-body, .list-folded .list h2, .check-folded .check h2 { display: none; }
 .list-folded .list .pane-head, .check-folded .check .pane-head { justify-content: center; padding: 0; }
 .list-folded .list .icon, .check-folded .check .pane-head .icon { transform: rotate(180deg); }
 
+/* the handle that drags the list wider or narrower */
+.pane.list { position: relative; }
+.list-edge { position: absolute; top: 0; right: 0; bottom: 0; width: 5px; cursor: col-resize; touch-action: none; }
+.list-edge:hover, .list-edge:focus-visible, .widening .list-edge { background: var(--line-strong); }
+.list-edge:not([aria-valuenow]), .list-folded .list-edge { display: none; }  /* it needs the script, and a folded list has no width to give */
+.widening { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+
 /* the cards */
 .finds { display: grid; gap: 6px; margin-bottom: 14px; }
 .finds input, .finds select { min-height: 34px; padding-block: 4px; font-size: 14px; }
+.shows { display: flex; flex-wrap: wrap; gap: 6px; }  /* the two choices stand side by side where the list has the room */
+.shows select { flex: 1 1 110px; min-width: 0; }
 .cards section + section { margin-top: 18px; }
 .cards h3 { margin: 0 0 6px 2px; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
-.cards ul { display: grid; gap: 6px; }
-.card { display: grid; gap: 1px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.cards ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }  /* a long name is cut and never widens the list */
+.card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; }
 .card:hover { border-color: var(--line-strong); }
 .card[aria-current] { border-color: var(--ink); outline: 1px solid var(--ink); outline-offset: -2px; }
 .card-name { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-model, .card-at { color: var(--ink-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
-.card-at { font-size: 12.5px; }
+.card-project, .card-preview, .card-line { color: var(--ink-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.card-project { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin: 2px 0; }
+.card-line { font-size: 12.5px; }
+.card-recent { justify-self: start; margin: 4px 0 0; }  /* a plain tag in ink, so nobody reads it as an outcome */
 .card-error { color: var(--trouble); font-size: 13px; }
 
 /* the open session */
@@ -140,6 +153,7 @@ form.inline .link { font-size: 14px; }
   .pane.check { grid-column: 1 / -1; grid-row: 1; border-right: 0; border-bottom: 1px solid var(--line); }
   .pane.list { position: sticky; top: 0; align-self: start; height: calc(100dvh - 52px); }  /* the page scrolls here, and the list goes along */
   .pane-head [data-fold] { display: none; }
+  .list-edge { display: none; }
 }
 @media (max-width: 720px) {
   .panes, .panes:not(:has(.check)) { grid-template-columns: minmax(0, 1fr); }

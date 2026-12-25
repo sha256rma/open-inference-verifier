@@ -150,7 +150,7 @@ def discover(source: Source, store=None) -> list[Session]:
             session.claimed_model = str(source.model or about.get("model") or "")  # the folder is the host's word, the config its owner's
             session.providers = {redact(str(about["host"])): 1} if about.get("host") else {}
             asked = about.get("asked")
-            session.started = session.ended = float(asked) if isinstance(asked, (int, float)) and not isinstance(asked, bool) else None
+            session.started = session.ended = session.created = session.updated = float(asked) if isinstance(asked, (int, float)) and not isinstance(asked, bool) else None
             session.turns = session.ok = 1
         except (OSError, ValueError) as error:
             session.error = redact(f"{folder.name}: {error}")

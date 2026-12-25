@@ -122,6 +122,11 @@ def test_the_setting_that_named_one_fingerprint_is_gone(tmp_path):
         load_config(write(tmp_path, PROVED + "fingerprint = \"47f8dd\"\n"))
 
 
+def test_a_source_can_name_its_platform(tmp_path):
+    past, direct = load_config(write(tmp_path, EXAMPLE.replace('via = "hub"', 'via = "hub"\nplatform = "routstr"'))).sources
+    assert (past.platform, direct.platform) == (None, "routstr")
+
+
 def test_a_source_of_run_files_has_no_database(tmp_path):
     config = load_config(write(tmp_path, EXAMPLE))
     assert [(source.adapter, source.database) for source in config.sources] == [("probe-runs", None)] * 2
@@ -235,6 +240,12 @@ def test_an_adapter_the_program_does_not_have_is_refused_when_the_config_is_read
     assert words == "source 'past': unknown adapter 'opencoed'. Adapters are probe-runs, opencode and proofs"
 
 
+@pytest.mark.parametrize("named", ["routster", "Routstr", "direct-runs", ""])
+def test_a_platform_the_program_does_not_know_is_refused_with_the_ones_it_knows(tmp_path, named):
+    words = refused(tmp_path, GOOD.replace('runs = "/data/runs"\n', f'runs = "/data/runs"\nplatform = "{named}"\n'))
+    assert words == f"source 'past': unknown platform {named!r}. Platforms are opencode, routstr and openrouter"
+
+
 @pytest.mark.parametrize("gone, said", [
     ('id = "model-x.maker"\n', "the 1st reference needs id"),
     ('model = "model-x"\n', "reference 'model-x.maker' needs model"),
@@ -264,6 +275,8 @@ def test_a_folder_reference_needs_its_folder(tmp_path):
     ('runs = "/data/runs"', 'runs = "/data/runs"\nsettings = { t1 = 5 }', "source 'past': settings must be a table with one table for each test"),
     ('runs = "/data/runs"', "adapter = 5", "source 'past': adapter must be text"),
     ('runs = "/data/runs"', 'adapter = "opencode"\ndatabase = 5', "source 'past': database must be text"),
+    ('runs = "/data/runs"', 'runs = "/data/runs"\nplatform = 5', "source 'past': platform must be text"),
+    ('runs = "/data/runs"', 'runs = "/data/runs"\nplatform = ["routstr"]', "source 'past': platform must be text"),
 ])
 def test_a_setting_of_the_wrong_kind_is_refused_by_name(tmp_path, old, new, said):
     assert said in refused(tmp_path, GOOD.replace(old, new))

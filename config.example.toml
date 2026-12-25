@@ -36,6 +36,9 @@ adapter = "opencode"
 #routes = "/path/to/sessions/routes.json"
 # A local proxy's database, opened read-only, for what the proxy recorded about each response.
 #proxy_db = "/path/to/sessions/state/proxy.db"
+# The platform the studio lists these sessions under, which is opencode, routstr or openrouter.
+# Left out, the other settings of the source tell it (spec/probe-runs.md).
+#platform = "routstr"
 # Request settings per test, when they differ from the question file.
 #settings = { t1 = { temperature = 1.0, max_tokens = 16 } }
 

@@ -6,9 +6,11 @@ which host behind the router answered. The cost can tell that, see oiv.prices, a
 it is the router's own charge. OpenCode saves that charge since its version 2.2. What
 earlier ones saved is an estimate, so a session they began has no charges to go by.
 
-The same file holds the keys OpenCode signs in with. Three tables are read here, and the
-connection refuses every other one. The file is opened read-only and read as it stands at
-one moment, so OpenCode can go on writing. While OpenCode is closed, SQLite needs two
+The same file holds the keys OpenCode signs in with. Four tables are read here, and the
+connection refuses every other one. Three hold the sessions. The fourth is `project`, of
+which only the columns `id`, `name` and `worktree` are read, for the name of a session's
+project. The file is opened read-only and read as it stands at one moment, so OpenCode can
+go on writing. While OpenCode is closed, SQLite needs two
 small files of its own beside the database to read it, and OpenCode clears them away.
 
 A session is listed when it holds a call through the router to an open model.
@@ -36,7 +38,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import count
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Iterator
 
 from oiv.config import Source
@@ -51,17 +53,24 @@ ROUTER = "openrouter"  # what OpenCode calls the router
 WAIT = 5.0  # Seconds to wait for a program that holds the whole file, which OpenCode does for moments at a time.
 SETTLED = 10.0  # Seconds a session has to be left alone before its summary is kept, twice as long as OpenCode waits to write a change.
 CHARGES = (2, 2)  # The first version of OpenCode that saves what the router charged.
+PREVIEW = 240  # Letters of a session's first message that a card shows.
 
 # How the router's names for closed models start. These are families offered without their weights, and the names under which the
 # router picks a model itself.
 CLOSED = ("anthropic/", "openai/", "google/gemini", "x-ai/", "amazon/nova", "perplexity/sonar", "openrouter/")
 OPEN = ("openai/gpt-oss",)  # open models whose names start like those of a closed family
 
-_TABLES = ("session_v2", "session_message", "session_part")
-_SESSIONS = "SELECT id, parent_id, fork_session_id, title, version, time_updated FROM session_v2 ORDER BY time_created, id"
+# The tables that are read. Of the last one only these columns are, since it holds more than the name of a project.
+_TABLES = {"session_v2": None, "session_message": None, "session_part": None, "project": ("id", "name", "worktree")}
+_SESSIONS = ("SELECT s.id, s.parent_id, s.fork_session_id, s.title, s.version, s.time_updated, s.time_created, s.project_id, "
+             "p.name AS project_name, p.worktree FROM session_v2 AS s LEFT JOIN project AS p ON p.id = s.project_id ORDER BY s.time_created, s.id")
 _CHANGES = "SELECT session_id, COUNT(*), MAX(seq), MAX(time_updated) FROM session_message GROUP BY session_id"
 _MESSAGES = "SELECT id, type, seq, time_created, data FROM session_message WHERE session_id = ? ORDER BY seq"
 _PARTS = "SELECT message_id, data FROM session_part WHERE session_id = ? ORDER BY message_id, ordinal"
+# What somebody wrote in a session, in order, without the messages it was copied with when it was forked.
+_WRITTEN = ("SELECT data FROM session_message AS own WHERE session_id = ? AND type = 'user' AND NOT EXISTS (SELECT 1 FROM session_message AS copied "
+            "WHERE copied.session_id = ? AND copied.seq = own.seq AND copied.time_created = own.time_created) ORDER BY seq")
+_PREVIEWS: dict[str, dict[str, tuple[str, str]]] = {}  # How each session of a source begins, with the fingerprint it was read at. Only memory holds it.
 
 
 @dataclass(frozen=True)
@@ -116,10 +125,10 @@ def is_open(model: str) -> bool:
 
 
 # opening the database ----------------------------------------------------------------------
-def _permitted(action: int, first: str | None, *_) -> int:
-    """SQLite asks this about everything a query would do, before it runs. Reading the three tables is all that is let through."""
+def _permitted(action: int, first: str | None, second: str | None, *_) -> int:
+    """SQLite asks this about everything a query would do, before it runs. Reading the four tables is all that is let through."""
     if action == sqlite3.SQLITE_READ:
-        fine = first in _TABLES
+        fine = first in _TABLES and (_TABLES[first] is None or second in _TABLES[first])
     elif action == sqlite3.SQLITE_PRAGMA:
         fine = first == "table_info"
     else:
@@ -282,6 +291,26 @@ def _exchanges(db: sqlite3.Connection, family: list[sqlite3.Row], parts: bool) -
     return found, unread
 
 
+def _project(row: sqlite3.Row) -> str | None:
+    """The name of a session's project. Somebody gave it one, or the last part of its folder stands for it. A scratch
+    folder has none. Neither has the root or the person's own folder, whose last part would name an account."""
+    if _text(row["project_id"]).startswith("scratch-"):
+        return None
+    folder = PureWindowsPath(_text(row["worktree"]))  # this kind reads both ways of writing a path, and a root has no name in either
+    own = folder == PureWindowsPath(os.path.expanduser("~"))
+    return redact(" ".join(_text(row["project_name"]).split()) or ("" if own else folder.name)) or None
+
+
+def _preview(db: sqlite3.Connection, row: sqlite3.Row) -> str:
+    """How the first message somebody wrote in a session begins, with its secrets masked before it is cut. One letter
+    more than a card shows is kept, so the card can tell that there was more."""
+    for written in db.execute(_WRITTEN, (row["id"], row["fork_session_id"])):
+        said = " ".join(redact(_text(_in(_data(written["data"]), "text"))).split())
+        if said:
+            return said[:PREVIEW + 1]
+    return ""
+
+
 def id_of(source: str, key: str) -> str:
     """The id a session has in the studio, from the name of its source and the id OpenCode gave it."""
     return hashlib.sha1(f"{source}/{key}".encode()).hexdigest()[:12]
@@ -303,10 +332,12 @@ def _summary(source: Source, path: Path, row: sqlite3.Row, found: list[Exchange]
         prompt_tokens=sum(step.input + step.cache_read + step.cache_write for step in steps),
         completion_tokens=sum(step.output + step.reasoning for step in steps),
         reasoning=sum(step.reasoning > 0 for step in answered) > len(answered) / 2,
-        kind=KIND, title=redact(_text(row["title"])) or None, key=row["id"])
+        kind=KIND, title=redact(_text(row["title"])) or None, key=row["id"], project=_project(row))
     if unread:
         session.error = f"{unread} message{'s' if unread > 1 else ''} of this session could not be read"
     spread(session, [(step.ts, not step.error) for step in answered + failed if step.ts is not None])
+    # OpenCode's own times for the session. Without them the first and the last call stand, as spread left them.
+    session.created, session.updated = _moment(row["time_created"]) or session.created, _moment(row["time_updated"]) or session.updated
     return session
 
 
@@ -342,7 +373,7 @@ def discover(source: Source, store=None) -> list[Session]:
     if not os.path.exists(path):
         return []
     setup, now = (SUMMARY, str(path), source.via), time.time()
-    sessions = []
+    sessions, known, previews = [], _PREVIEWS.get(source.name, {}), {}
     with _reading(source.name, path) as db:
         families = _families(db)
         changes = {row["session_id"]: tuple(row) for row in db.execute(_CHANGES)}
@@ -360,7 +391,12 @@ def discover(source: Source, store=None) -> list[Session]:
             else:
                 session = unpack(kept) if kept else None
             if session:
+                # The cache holds nothing that was said, so the beginning is read here, once for each state of the session.
+                begins = known[key][1] if key in known and known[key][0] == fingerprint else _preview(db, family[0])
+                previews[key] = (fingerprint, begins)
+                session.preview = begins
                 sessions.append(session)
+    _PREVIEWS[source.name] = previews
     return sessions
 
 

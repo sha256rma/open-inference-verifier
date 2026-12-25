@@ -36,6 +36,9 @@ written as `_` and `/` written as `-`, so the key `fp8:example/fp8` belongs to t
 | `model` | The model the sessions asked for. | the model most answers reported |
 | `via` | A router every session in the source went through, used when naming hosts. | a bare provider name is shown without a router |
 | `settings` | Request settings per test, for a source whose settings differ from the question file. | the question file's settings |
+| `platform` | The platform the studio lists the sessions under, which is `opencode`, `routstr` or `openrouter`. | the adapter `opencode` gives `opencode`, a `proxy_db` gives `routstr`, `via = "openrouter"` gives `openrouter`, and any other source has no platform |
+
+The studio lists sessions by platform. A session without one shows under All platforms only.
 
 An `opencode` source needs its name and nothing else. The settings `questions`, `routes`,
 `proxy_db`, `model` and `settings` are about run files and change nothing there.

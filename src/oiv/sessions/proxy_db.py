@@ -1,4 +1,4 @@
-"""Read-only lookups in a local proxy daemon's lifecycle database.
+"""Read-only lookups in the lifecycle database a Routstr daemon keeps on this machine.
 
 Only four tables are ever read, and only the columns named here. The database also
 holds wallet material in other tables, which this module has no way to reach.

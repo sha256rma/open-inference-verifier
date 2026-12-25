@@ -71,6 +71,9 @@ A source in the config says where sessions are kept. They are read in place and 
 | `opencode` | The conversations OpenCode saves on this machine. |
 | `proofs` | Answers that came with a proof ([spec/proofs.md](spec/proofs.md)). |
 
+The list shows sessions by platform, which is OpenCode, Routstr or OpenRouter. A source can
+name its platform ([spec/probe-runs.md](spec/probe-runs.md)).
+
 A session that holds answers to a reference's questions is compared as it is, and nothing is
 sent. An OpenCode session holds none of them, so its host has to be asked, which takes an
 OpenRouter key that you add under Keys.
@@ -347,8 +350,9 @@ in these cases and no others.
   call starts or makes due, and it is kept nowhere. A verification you start on the page uses
   the key you saved.
 - OpenCode's database is opened read-only, and the place where it keeps its own keys is never
-  read. A proxy database, when the config names one, is opened read-only too, and four tables of
-  it are read by name.
+  read. Of a project only the id, the name and the folder are read. A card shows how a session
+  begins, and that text is read each time and never saved. A proxy database, when the config
+  names one, is opened read-only too, and four tables of it are read by name.
 
 ## When something is wrong
 

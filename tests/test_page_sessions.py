@@ -15,7 +15,7 @@ from helpers import Maker, turns
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Turn
 from oiv.store import CacheError
-from oiv.studio.pages.sessions import KEPT, Opened, groups
+from oiv.studio.pages.sessions import KEPT, RECENT, Opened, cards as listed_cards, groups, platforms_of
 from oiv.verifying import verify
 from studio_kit import page, part, session_id, start, words
 
@@ -102,14 +102,28 @@ def test_the_first_page_shows_no_question_and_no_answer(studio):
     assert "Name one" not in text and "Continue this" not in text and "Cherry" not in text and 'aria-label="Verification"' not in text
 
 
-def test_a_card_gives_the_host_the_model_and_the_time_under_its_day(studio):
+def test_a_card_gives_the_host_the_model_and_the_time_of_the_last_answer_under_its_day(studio):
     text = part(page(studio, "/"), "Sessions")
     for tag, route, host, model in (("audit1", "fp8_other2", "Other2", "model-x"), ("ref", "wl_node_maker", "Maker API", "model-x"), (None, "gamma", "Gamma", "model-y")):
         some = session_id(studio, tag, route)
-        began = time.localtime(studio.app.state.studio.workspace.session(some).started)
-        assert words(cards(text)[some]).split(" ", 1)[1] == f"{host} {model} {time.strftime('%H:%M', began)}", route
+        session = studio.app.state.studio.workspace.session(some)
+        ended = time.localtime(session.ended)
+        assert session.updated == session.ended > session.started == session.created
+        assert words(cards(text)[some]).split(" ", 1)[1] == f"{host} {model}, {time.strftime('%H:%M', ended)}", route
         day = re.findall(r'data-group data-key="([^"]+)"', text[:text.index(f"/sessions/{some}")])[-1]
-        assert day == f"{began.tm_mday} {time.strftime('%B %Y', began)}", route
+        assert day == f"{ended.tm_mday} {time.strftime('%B %Y', ended)}", route
+
+
+def test_the_tag_of_a_session_that_changed_lately_goes_by_the_time_that_is_passed_in(studio):
+    workspace = studio.app.state.studio.workspace
+    some = workspace.session(session_id(studio, "audit1", "fp8_other2"))
+
+    def tagged(now):
+        return {card["id"] for group in listed_cards(workspace, platforms_of(workspace), now=now) for card in group["cards"] if card["recent"]}
+
+    assert RECENT == 30 * 60 and some.id in tagged(some.updated + 29 * 60) and some.id in tagged(some.updated)
+    assert some.id not in tagged(some.updated + 31 * 60) and some.id not in tagged(some.updated - 60)
+    assert tagged(0.0) == set() and "Active recently" not in page(studio, "/")
 
 
 def test_cards_that_would_read_the_same_name_their_routes(own, tmp_path):
@@ -120,21 +134,115 @@ def test_cards_that_would_read_the_same_name_their_routes(own, tmp_path):
         assert found[session_id(own, "late", route)].endswith(f", {which}") and "route" not in found[session_id(own, "audit1", route)]
 
 
-def test_the_newest_day_comes_first(studio):
-    days = re.findall(r'data-group data-key="([^"]+)"', page(studio, "/"))
-    newest = [s.started for s in studio.app.state.studio.workspace.sessions]
-    assert newest == sorted(newest, reverse=True) and len(days) == len(set(days)) > 3
+def test_the_session_that_changed_last_comes_first(studio):
+    text = page(studio, "/")
+    days = re.findall(r'data-group data-key="([^"]+)"', text)
+    changed = [studio.app.state.studio.workspace.session(some).updated for some in cards(text)]
+    assert changed == sorted(changed, reverse=True) and len(days) == len(set(days)) > 3
 
 
-def test_only_one_source_can_be_shown(studio):
-    text = page(studio, "/?from=direct")
-    assert len(cards(text)) == 1 and '<option value="direct" selected>' in text
-    one = next(iter(cards(text)))
-    assert len(cards(page(studio, f"/sessions/{one}?from=direct"))) == 1, "the choice stays when a card is opened"
+def options(text, name):
+    """What a select of the list offers: the value and the words of each choice, and the value that is chosen."""
+    select = re.search(rf'(?s)<select name="{name}".*?</select>', text)[0]
+    return re.findall(r'<option value="([^"]*)"[^>]*>([^<]*)</option>', select), re.findall(r'<option value="([^"]*)" selected>', select)
 
 
-def test_a_source_that_is_not_there_any_more_hides_no_session(studio):
-    assert len(cards(page(studio, "/?from=an+older+name"))) == len(cards(page(studio, "/")))
+def test_the_list_offers_platforms_and_never_the_name_of_a_source(studio):
+    """The made-up audit has a source with a proxy database, which is Routstr's, and one that went through a made-up router."""
+    offered, chosen = options(page(studio, "/"), "from")
+    assert offered == [("", "All platforms"), ("routstr", "Routstr")] and chosen == []
+    assert {source.name for source in studio.app.state.studio.workspace.config.sources} == {"past", "direct"}
+
+
+def test_only_one_platform_can_be_shown(studio):
+    sessions = studio.app.state.studio.workspace.sessions
+    text = page(studio, "/?from=routstr")
+    assert set(cards(text)) == {s.id for s in sessions if s.source == "past"} and len(cards(text)) == len(sessions) - 1
+    assert options(text, "from")[1] == ["routstr"]
+
+
+def test_a_session_without_a_platform_shows_under_all_platforms_alone(studio):
+    alone = session_id(studio, None, "gamma")
+    assert alone in cards(page(studio, "/")) and alone not in cards(page(studio, "/?from=routstr"))
+
+
+@pytest.mark.parametrize("value", ["an+older+name", "direct", "past", "opencode", "openrouter", "Routstr", ""])
+def test_a_platform_that_is_unknown_or_has_no_session_hides_no_session(studio, value):
+    text = page(studio, f"/?from={value}")
+    assert len(cards(text)) == len(studio.app.state.studio.workspace.sessions) and options(text, "from")[1] == []
+
+
+def test_the_list_offers_three_orders_and_the_last_change_is_the_usual_one(studio):
+    assert options(page(studio, "/"), "sort") == ([("updated", "Last updated"), ("created", "Created"), ("name", "Name")], ["updated"])
+    assert options(page(studio, "/?sort=name"), "sort")[1] == ["name"] and options(page(studio, "/?sort=created&from=routstr"), "sort")[1] == ["created"]
+
+
+def test_the_link_of_a_card_carries_no_choice(studio):
+    for path in ("/", "/?from=routstr&sort=name", f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}?sort=created"):
+        links = re.findall(r'<a class="card" href="([^"]*)"', page(studio, path))
+        assert links and all(re.fullmatch(r"/sessions/[0-9a-f]+", link) for link in links), path
+
+
+def test_the_two_choices_are_sent_to_the_page_that_is_open(studio):
+    """An open session stays open, with the verification it shows."""
+    some = session_id(studio, "audit1", "fp8_other2")
+    for path, address, run in (("/", "/", None), (f"/sessions/{some}", f"/sessions/{some}", None), (f"/sessions/{some}?run=j1&sort=name", f"/sessions/{some}", "j1")):
+        form = re.search(r'(?s)<form class="shows" method="get" action="([^"]*)">(.*?)</form>', page(studio, path))
+        assert form[1] == address and re.findall(r'<input type="hidden" name="run" value="([^"]*)">', form[2]) == ([run] if run else []), path
+        assert re.findall(r'<select name="(\w+)"[^>]* data-sends>', form[2]) == ["from", "sort"] and "<noscript><button" in form[2], path
+
+
+# the width of the list ----------------------------------------------------------------------
+STATIC = os.path.join(os.path.dirname(__file__), "..", "src", "oiv", "studio", "static")
+
+
+def static(name):
+    with open(os.path.join(STATIC, name), encoding="utf-8") as file:
+        return file.read()
+
+
+def test_the_list_ends_in_a_handle_that_a_pointer_and_the_keys_can_move(studio):
+    """The script fills in how wide the list is and how wide it can get. Until then the handle is not shown."""
+    for path in ("/", f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}"):
+        (handle,) = re.findall(r'<div class="list-edge"([^>]*)></div>', part(page(studio, path), "Sessions"))
+        assert dict(re.findall(r' ([a-z-]+)="([^"]*)"', handle)) == {"role": "separator", "aria-orientation": "vertical", "aria-label": "Width of the list",
+                                                                   "aria-valuemin": "200", "tabindex": "0"}, path
+        assert handle.endswith(" data-widens"), path
+    script = static("studio.js")
+    assert all(f'setAttribute("{name}"' in script for name in ("aria-valuenow", "aria-valuemax"))
+    assert ".list-edge:not([aria-valuenow])" in static("sessions.css")
+
+
+def test_the_width_of_the_list_comes_from_a_variable_that_the_script_sets(studio):
+    wide, narrow = static("sessions.css").split("@media", 1)
+    columns = dict(re.findall(r"(?m)^([^{}\n]+) \{ (?:display: grid; )?grid-template-columns: ([^;]+);", wide))
+    assert columns[".panes"] == "var(--list-width) minmax(0, 1fr) 384px" and columns[".panes:not(:has(.check))"] == "var(--list-width) minmax(0, 1fr)"
+    assert columns[".check-folded"] == "var(--list-width) minmax(0, 1fr) 44px" and columns[".list-folded"].startswith("44px "), "a folded list keeps its own width"
+    assert ":root { --list-width: minmax(200px, 15%); }" in wide, "the usual width, until somebody drags"
+    assert "--list-width" not in narrow and ".list-edge { display: none; }" in narrow, "a narrow window keeps the fixed width"
+    script = static("studio.js")
+    assert 'style.setProperty("--list-width"' in script and 'style.removeProperty("--list-width")' in script and "localStorage" in script
+    assert "style=" not in page(studio, "/") and "--list-width" not in page(studio, "/"), "the page itself sets no style"
+
+
+def test_the_handle_keeps_what_the_script_wrote_on_it_when_a_page_changes():
+    kept = re.search(r"(?s)function kept\(node, name\) \{(.*?)\n  \}", static("studio.js"))[1]
+    assert '"aria-valuenow"' in kept and '"aria-valuemax"' in kept
+
+
+def test_the_search_finds_a_card_by_the_name_of_its_platform(studio):
+    found = dict(re.findall(r'<li data-key="([0-9a-f]+)" data-words="([^"]*)"', page(studio, "/")))
+    assert "routstr" in found[session_id(studio, "audit1", "fp8_other2")].split()
+    assert "routstr" not in found[session_id(studio, None, "gamma")]
+
+
+def test_a_platform_the_config_names_is_listed_in_the_order_the_program_has(tmp_path):
+    root = build_audit_world(tmp_path / "world")
+    config = root / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace('via = "hub"', 'via = "hub"\nplatform = "opencode"'), encoding="utf-8")
+    client = start(root)
+    assert options(page(client, "/"), "from")[0] == [("", "All platforms"), ("opencode", "OpenCode"), ("routstr", "Routstr")]
+    assert set(cards(page(client, "/?from=opencode"))) == {session_id(client, None, "gamma")}
 
 
 def test_only_the_card_of_the_open_session_is_marked(studio):
@@ -739,7 +847,7 @@ def test_no_page_and_no_report_shows_a_secret(studio, pressed):
         assert left in seen, left
 
 
-def test_names_from_the_config_are_masked_too_and_one_source_can_still_be_shown(tmp_path):
+def test_names_from_the_config_are_masked_too(tmp_path):
     root = build_audit_world(tmp_path / "world", wide=True)
     config = root / "config.toml"
     text = config.read_text(encoding="utf-8").replace('hub = "Hub"', f'hub = "Hub {DECOY_SECRETS[0]}"').replace('name = "direct"', f'name = "direct {DECOY_SECRETS[2]}"')
@@ -749,8 +857,6 @@ def test_names_from_the_config_are_masked_too_and_one_source_can_still_be_shown(
     pages = [page(client, path) for path in ("/", f"/sessions/{some}", press(client, some).headers["location"])]
     assert not any(secret in text for text in pages for secret in DECOY_SECRETS) and "Hub [redacted]" in pages[1]
     assert "do not look like [redacted]" in words(pages[2])
-    chosen = re.search(r'<option value="(direct [^"]*)"', pages[0])[1]
-    assert len(cards(client.get("/", params={"from": chosen}).text)) == 1
 
 
 def test_an_answer_with_a_secret_shows_no_token_list(tmp_path):
@@ -771,6 +877,6 @@ def test_a_session_whose_maker_named_the_host_is_called_by_it_even_when_nothing_
     (root / "named.json").write_text(json.dumps({"alpha_fast": {"tag": "alpha/fast", "model": "vendor/model-x", "host": "Alpha"},
                                                  "gamma": {"tag": "gamma", "model": "vendor/model-x", "host": "Gamma"}}), encoding="utf-8")
     with (root / "config.toml").open("a", encoding="utf-8") as config:
-        config.write(f'\n[[source]]\nname = "named"\nruns = "{root}/named"\nroutes = "{root}/named.json"\nmodel = "model-x"\nvia = "hub"\n')
-    text = words(page(start(root), "/?from=named"))
+        config.write(f'\n[[source]]\nname = "named"\nruns = "{root}/named"\nroutes = "{root}/named.json"\nmodel = "model-x"\nvia = "hub"\nplatform = "openrouter"\n')
+    text = words(part(page(start(root), "/?from=openrouter"), "Sessions"))
     assert "Alpha, fast" in text and "Gamma" in text and "Unknown host" not in text

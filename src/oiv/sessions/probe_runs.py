@@ -104,6 +104,10 @@ class Session:
     kind: str = "probe-run"  # what keeps it: a run file, or "opencode" for OpenCode's database
     title: str | None = None  # the name the program that kept it gave it
     key: str = ""  # what a store of many sessions knows it by
+    project: str | None = None  # the name of the project it belongs to, where the program that kept it knows of projects
+    created: float | None = None  # when it was made. For a run file this is the time of its first answer
+    updated: float | None = None  # when it last changed. For a run file this is the time of its last answer
+    preview: str = ""  # how the first message somebody wrote in it begins. It is read each time and never kept in the cache
 
     @property
     def provider(self) -> str | None:
@@ -301,10 +305,12 @@ def masked(counts: Counter) -> dict[str, int]:
 
 def spread(session: Session, stamps: list[tuple[float, bool]]) -> None:
     """Notes when a session began and ended, and how its answers and its failures are spread over that time.
-    Each stamp is the time of one prompt, with True for one that was answered."""
+    Each stamp is the time of one prompt, with True for one that was answered. The two times also
+    say when it was made and when it last changed, until a reader knows better."""
     session.activity, session.failures = [0] * BUCKETS, [0] * BUCKETS
     if stamps:
         session.started, session.ended = min(t for t, _ in stamps), max(t for t, _ in stamps)
+        session.created, session.updated = session.started, session.ended
         span = (session.ended - session.started) or 1.0
         for t, ok in stamps:
             bucket = min(BUCKETS - 1, int((t - session.started) / span * BUCKETS))
@@ -357,7 +363,7 @@ def _summarise(session: Session) -> None:
         session.error += f" ({odd - 1} more line{'s' if odd > 2 else ''} with something unexpected)"
 
 
-SUMMARY = "5"  # Another one makes every reader work its summaries out again. It changes with their fields and with how they are filled.
+SUMMARY = "6"  # Another one makes every reader work its summaries out again. It changes with their fields and with how they are filled.
 
 
 def _stamp(path: Path | None) -> str:
@@ -369,8 +375,9 @@ def _stamp(path: Path | None) -> str:
 
 
 def pack(session: Session) -> dict:
-    """A summary in the form the cache keeps it."""
+    """A summary in the form the cache keeps it, which holds nothing that was said in the session."""
     data = dataclasses.asdict(session)
+    del data["preview"]
     data["path"], data["questions"] = str(session.path), str(session.questions) if session.questions else None
     return data
 
