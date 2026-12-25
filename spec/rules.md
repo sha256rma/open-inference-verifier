@@ -2,12 +2,11 @@
 
 A rules file says which mechanism runs on which answers of a session, and how often. It
 serves `oiv replay`, which still measures with the older reading ([reading.md](reading.md)).
-The studio does not use it. The studio reads answers on the scale of
-[evidence.md](evidence.md). The file uses TOML, with one `[[rule]]` table per rule and an
-optional `[result]` table.
+The studio does not use it and reads answers on the scale of [evidence.md](evidence.md). The
+file is TOML, with one `[[rule]]` table per rule and an optional `[result]` table.
 
-The config names the file as `rules` under `[studio]`. Without a name, the rules in
-`src/oiv/rules/default.toml` run. OIV caches replays under a fingerprint of the file's text.
+The config names the file as `rules` under `[studio]`. When the config names none, the rules
+in `src/oiv/rules/default.toml` run. OIV caches replays under a fingerprint of the file's text.
 After a change, `oiv replay` replays every session again on its next run. While the file
 stays the same, it replays no session twice.
 
@@ -38,7 +37,7 @@ every answer.
 | `session_turns` | the number of prompts the session has sent so far, this one included, falls inside the range |
 | `session_tokens` | the prompt and answer tokens of the session so far, this answer included, fall inside the range |
 
-Write a range as `{ min = 1, max = 9 }`. You can leave out either end. Both ends count as
+Write a range as `{ min = 1, max = 9 }`. You can leave out either end, and both ends count as
 inside. An answer whose host reported no count does not meet a range on that count.
 
 ## Result settings
@@ -53,32 +52,35 @@ decibans and how a session gets its result.
 
 ## How rules run
 
-- OIV replays a session in the order of the lines in its file. That is the order the
+- OIV replays a session in the order of the lines in its file, which is the order the
   answers arrived.
 - A failed prompt has no answer to measure. It counts toward `session_turns`. OIV passes
   over it otherwise.
 - Each rule counts the answers that met its conditions. It fires when that count reaches a
   multiple of `every`.
-- When a session ends, a rule that took in answers since it last fired fires one more
-  time. OIV marks that reading as final.
+- At the end of a session, a rule that took in answers since it last fired fires once more.
+  OIV marks that reading as final.
 - When a rule gives the same outcome, value and mark several times in a row, OIV keeps the
   readings as one. It records the number of firings and the first and last prompt they
   span.
 - OIV skips a rule for a session when the session's reference holds nothing the rule's
-  mechanism can compare. An example is a reference without token probabilities under a
-  `first-token` rule. OIV records the skipped rule with the reason.
+  mechanism can compare. A reference without token probabilities under a `first-token` rule
+  is one such case. OIV records the skipped rule with the reason.
 
-OIV refuses a file and names the problem when the file holds any of these. An unknown
-setting. An unknown condition. An unknown mechanism. A rule without a name. A name used
-twice. An `every` under 1. A `window` that matches none of the three forms.
+OIV refuses a file, with a message that names the problem, when the file holds one of these.
+
+- an unknown setting, an unknown condition or an unknown mechanism
+- a rule without a name, or a name used twice
+- an `every` under 1
+- a `window` that is none of the three forms
 
 ## Examples
 
 ### `src/oiv/rules/default.toml`
 
-The rules that ship with the program run the token count on every prompt. They run
-first-token probabilities on every 10th answer that came with probabilities. They run the
-text audit on every 200th answer.
+The rules that ship with the program run the token count on every prompt. They also run
+first-token probabilities on every 10th answer that came with probabilities, and the text audit
+on every 200th answer.
 
 ```toml
 [result]
@@ -108,8 +110,8 @@ window = "all"
 
 ### A rule over the latest answers
 
-This rule fires on every 10th answer that came with probabilities. It reads the latest 100
-of them. An early stretch of a long session stops counting once the session moves on.
+This rule fires on every 10th answer that came with probabilities and reads the latest 100 of
+them. So an early stretch of a long session stops counting once the session moves on.
 
 ```toml
 [[rule]]
@@ -124,8 +126,8 @@ probabilities = true
 ### One mechanism for short prompts and another for long tasks
 
 The first rule compares the token count of each short prompt of test `t1` on its own. The
-second rule takes in answers of 20 tokens or more. It starts at the session's 100th prompt.
-It takes an answer only while the session's tokens so far lie between 5000 and 90000. It
+second rule takes in answers of 20 tokens or more, from the session's 100th prompt on. It takes
+an answer only while the session's tokens so far lie between 5000 and 90000. It
 fires on every 50th such answer and reads the latest 400 of them. The session needs 5 dB
 before OIV calls it a match or a difference.
 
