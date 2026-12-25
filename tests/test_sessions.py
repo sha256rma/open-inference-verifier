@@ -49,6 +49,7 @@ def test_summary_counts_answers_failures_cost_and_hosts(world):
     assert s.providers == {"hub:Alpha": 3}
     assert s.models == {"vendor/model-x": 3}
     assert (s.started, s.ended) == (1000.0, 1003.0)
+    assert (s.created, s.updated) == (1000.0, 1003.0) and (s.project, s.preview) == (None, "")  # the first answer and the last
     assert s.cost == pytest.approx(120.0) and s.cost_unit == "msat"
     assert s.with_probabilities == 2
     assert s.claimed_model == "model-x"

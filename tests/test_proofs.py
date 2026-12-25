@@ -74,6 +74,7 @@ def source(world, **changes):
 def test_each_folder_is_a_session(world):
     (session,) = discover(source(world))
     assert (session.kind, session.title, session.claimed_model, session.started) == ("proof", "One answer with a proof", "vendor/model-x", 1000.0)
+    assert (session.created, session.updated) == (1000.0, 1000.0)
     assert (session.turns, session.ok, session.error) == (1, 1, None) and session.provider == "Alpha"
     kept = load(session)
     assert (kept.question, kept.answer) == ("Name one fruit.", "A ripe pear") and kept.made_with == "Example Prover 1.0"

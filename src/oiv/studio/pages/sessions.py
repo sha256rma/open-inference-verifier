@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 from collections import Counter, OrderedDict
 
 from fastapi import Depends, FastAPI, Request
@@ -36,6 +37,7 @@ ANSWERS = 3  # how many answers to a question are shown before somebody asks for
 LINE, WHOLE = 150, 70  # letters of a question on its line, and how many are sure to fit on it
 KEPT = 6  # sessions whose lines stay in memory
 TOLD = 4000  # letters of what a tool was given or gave back that are shown
+RECENT = 30 * 60  # seconds after its last change in which a card says that its session was active
 # What a test's questions are called, by the way its answers are compared.
 KINDS = (("one-word", "One-word questions"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
 STOPPED = {
@@ -111,6 +113,8 @@ def name_of(workspace: Workspace, session: Session) -> tuple[str, str]:
     """What a session is called, and the router it went through."""
     if session.title:
         return words.shown(session.title), ""
+    if session.kind == opencode.KIND:  # OpenCode gives a session its title a while after the first message
+        return "Untitled session", ""
     route = session.route_info or {}  # whoever made the session can have named the host and which of its services was asked
     host, _, router = host_label(session.provider or route.get("host"), session.via, workspace.config.display).partition(" via ")
     service = str(route.get("tag") or "").partition("/")[2]
@@ -123,22 +127,32 @@ def platforms_of(workspace: Workspace) -> dict[str, Platform | None]:
     return {s.id: by_source.get(s.source) for s in workspace.sessions}
 
 
-def cards(workspace: Workspace, homes: dict, platform: str = "") -> list[dict]:
-    """The sessions of one platform, or of all, as cards, newest first, by the day they started."""
+def cards(workspace: Workspace, homes: dict, platform: str = "", sort: str = "updated", now: float = 0.0) -> list[dict]:
+    """The sessions of one platform, or of all, as cards. They stand under the day they last changed or were made, newest
+    first. Sorted by name they make one list from A to Z. A card is tagged when its session changed shortly before `now`."""
     titles = {s.id: name_of(workspace, s)[0] for s in workspace.sessions}
     routes = route_numbers(workspace.sessions, titles)
-    reads = {s.id: (titles[s.id], s.claimed_model, words.when(s.started)) for s in workspace.sessions}
-    alike, days = Counter(reads.values()), OrderedDict()
-    for s in workspace.sessions:
+    at = {s.id: s.created if sort == "created" else s.updated for s in workspace.sessions}
+    reads = {s.id: (titles[s.id], s.claimed_model, words.when(at[s.id])) for s in workspace.sessions}
+    alike, groups = Counter(reads.values()), OrderedDict()
+    if sort == "name":
+        order = sorted(workspace.sessions, key=lambda s: titles[s.id].casefold())
+    else:
+        order = sorted(workspace.sessions, key=lambda s: (at[s.id] is None, -(at[s.id] or 0.0), s.id))
+    for s in order:
         home = homes[s.id]
         if platform and (home is None or home.id != platform):
             continue
-        model = words.short_model(s.claimed_model)
-        card = {"id": s.id, "name": titles[s.id], "model": model, "at": words.clock(s.started), "unreadable": bool(s.error),
-                "route": routes[s.id] if alike[reads[s.id]] > 1 else ""}
-        card["words"] = " ".join([card["name"], model, words.shown(s.source), home.name if home else "", words.day(s.started)]).lower()
-        days.setdefault(words.day(s.started), []).append(card)
-    return [{"day": day, "cards": found} for day, found in days.items()]
+        model, day = words.short_model(s.claimed_model), "" if sort == "name" else words.day(at[s.id])
+        card = {"id": s.id, "name": titles[s.id], "project": words.shown(s.project or ""), "unreadable": bool(s.error),
+                "preview": words.excerpt(words.shown(s.preview), opencode.PREVIEW),
+                # A card under a day gives the time alone. Cards that would read the same also name their routes.
+                "line": ", ".join(filter(None, [model, words.clock(at[s.id]) if day else words.minute(at[s.id]), routes[s.id] if alike[reads[s.id]] > 1 else ""])),
+                "recent": s.updated is not None and 0 <= now - s.updated <= RECENT}
+        card["words"] = " ".join([card["name"], card["project"], card["preview"], model, words.shown(s.source), home.name if home else "",
+                                  words.day(at[s.id])]).lower()
+        groups.setdefault(day, []).append(card)
+    return [{"day": day, "cards": found} for day, found in groups.items()]
 
 
 # one session ----------------------------------------------------------------------------
@@ -363,7 +377,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         homes = platforms_of(now.workspace)
         listed = [one for one in PLATFORMS if one in homes.values()]  # the platforms that have a session, in the program's order
         platform = next((one.id for one in listed if one.id == request.query_params.get("from")), "")
-        context = {"days": cards(now.workspace, homes, platform), "platforms": listed, "platform": platform,
+        context = {"days": cards(now.workspace, homes, platform, now=time.time()), "platforms": listed, "platform": platform,
                    "total": len(now.workspace.sessions), "config": words.shown(str(now.workspace.config_path)), "session": None, "panel": None, "opened": "",
                    "from_opencode": any(source.adapter == opencode.KIND for source in now.workspace.config.sources), "asked": None, "trouble": ""}
         title = "Sessions"

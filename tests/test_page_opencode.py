@@ -5,6 +5,7 @@ import os
 import random
 import re
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +14,7 @@ from helpers import Maker
 from made_up_host import KEY, Host, shown_of, token
 from oiv import ask, asking, hosts, wire
 from oiv.sessions import opencode
-from studio_kit import page, part, start, words
+from studio_kit import page, part, session_id, start, words
 from test_asking import NAMED, wide_folder
 from test_hosts import entry
 from test_opencode import ANSWER, PROMPT, Database, text, thought, tool
@@ -93,6 +94,74 @@ def test_a_message_opens_with_what_the_model_did(world):
     assert "200 tokens in" in said and "12 out" in said
     assert DECOY_SECRETS[1] not in said
     assert client.get(f"/sessions/{chosen}/messages/9").status_code == 404 and client.get(f"/sessions/{chosen}/messages/x").status_code == 404
+
+
+# its card ----------------------------------------------------------------------------------
+def spans(card):
+    """The lines of a card in the order they stand, each with the name of its kind."""
+    return [(kind, html.unescape(said)) for kind, said in re.findall(r'<span class="(?:tag )?card-([a-z]+)">([^<]*)</span>', card)]
+
+
+def card_of(client, chosen):
+    return re.search(rf'(?s)<a class="card" href="/sessions/{chosen}"[^>]*>(.*?)</a>', page(client, "/"))[1]
+
+
+def test_its_card_shows_the_name_the_project_how_it_begins_and_one_line_with_the_model_and_the_time(world):
+    client, chosen, database = world
+    database.project("prj_pie", "/home/cook/kitchen", "Pie shop")
+    database.db.execute("UPDATE session_v2 SET project_id = 'prj_pie'")
+    database.db.commit()
+    changed = re.compile(r"model-x, \d\d:\d\d")
+    (name, title), (project, shop), (preview, begins), (line, facts) = spans(card_of(client, chosen))
+    assert (name, title, project, shop, preview, line) == ("name", "Fruit for a pie", "project", "Pie shop", "preview", "line")
+    assert begins == "Which fruit goes in a pie? I like them sour, and I would like to know how long each of them has to bake in there."
+    assert changed.fullmatch(facts)
+
+
+def test_a_card_without_a_project_and_without_a_message_leaves_both_lines_out(world):
+    client, chosen, database = world
+    assert [kind for kind, _ in spans(card_of(client, chosen))] == ["name", "preview", "line"], "it lies outside every project"
+    database.db.execute("DELETE FROM session_message WHERE type = 'user'")
+    database.db.commit()
+    assert [kind for kind, _ in spans(card_of(client, chosen))] == ["name", "line"]
+    run = card_of(client, session_id(client, "audit1", "fp8_other2"))
+    assert [kind for kind, _ in spans(run)] == ["name", "line"], "a run file holds no message of a person"
+
+
+def test_how_a_session_begins_is_cut_on_its_card_and_shows_no_secret(world):
+    client, chosen, database = world
+    database.db.execute("UPDATE session_message SET data = ? WHERE type = 'user' AND seq = 10",
+                        (json.dumps({"text": f"Use {DECOY_SECRETS[2]} for it. " + "Peel the pears. " * 40}),))
+    database.touch("ses_pie", 60)  # OpenCode notes each change in the row of the session
+    begins = dict(spans(card_of(client, chosen)))["preview"]
+    assert begins.startswith("Use [redacted] for it. Peel the pears.") and begins.endswith("\u2026") and len(begins) == opencode.PREVIEW
+    assert DECOY_SECRETS[2] not in page(client, "/")
+
+
+def test_a_session_opencode_gave_no_title_is_called_untitled(world):
+    client, chosen, database = world
+    database.db.execute("UPDATE session_v2 SET title = NULL")
+    database.db.commit()
+    assert spans(card_of(client, chosen))[0] == ("name", "Untitled session")
+
+
+@pytest.mark.parametrize("minutes, tagged", [(0, True), (29, True), (31, False), (-1, False)])
+def test_a_card_is_tagged_while_its_session_changed_in_the_past_half_hour(world, monkeypatch, minutes, tagged):
+    client, chosen, _ = world
+    changed = client.app.state.studio.workspace.session(chosen).updated
+    monkeypatch.setattr("oiv.studio.pages.sessions.time", SimpleNamespace(time=lambda: changed + minutes * 60))  # the clock of this page alone
+    text = page(client, "/")
+    assert ("recent", "Active recently") in spans(card_of(client, chosen)) if tagged else "Active recently" not in text
+    assert text.count("Active recently") == (1 if tagged else 0), "the run files of the made-up audit are older"
+
+
+def test_the_search_finds_its_card_by_the_platform_the_project_and_how_it_begins(world):
+    client, chosen, database = world
+    database.project("prj_pie", "/home/cook/kitchen")
+    database.db.execute("UPDATE session_v2 SET project_id = 'prj_pie'")
+    database.db.commit()
+    found = html.unescape(re.search(rf'<li data-key="{chosen}" data-words="([^"]*)"', page(client, "/"))[1])
+    assert all(word in found for word in ("fruit for a pie", "kitchen", "opencode", "model-x", "which fruit goes in a pie?"))
 
 
 # which host answered ----------------------------------------------------------------------

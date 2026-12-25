@@ -20,13 +20,16 @@
 .finds input, .finds select { min-height: 34px; padding-block: 4px; font-size: 14px; }
 .cards section + section { margin-top: 18px; }
 .cards h3 { margin: 0 0 6px 2px; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
-.cards ul { display: grid; gap: 6px; }
-.card { display: grid; gap: 1px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.cards ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }  /* a long name is cut and never widens the list */
+.card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; }
 .card:hover { border-color: var(--line-strong); }
 .card[aria-current] { border-color: var(--ink); outline: 1px solid var(--ink); outline-offset: -2px; }
 .card-name { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-model, .card-at { color: var(--ink-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
-.card-at { font-size: 12.5px; }
+.card-project, .card-preview, .card-line { color: var(--ink-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.card-project { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin: 2px 0; }
+.card-line { font-size: 12.5px; }
+.card-recent { justify-self: start; margin: 4px 0 0; }  /* a plain tag in ink, so nobody reads it as an outcome */
 .card-error { color: var(--trouble); font-size: 13px; }
 
 /* the open session */

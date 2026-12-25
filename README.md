@@ -350,8 +350,9 @@ in these cases and no others.
   call starts or makes due, and it is kept nowhere. A verification you start on the page uses
   the key you saved.
 - OpenCode's database is opened read-only, and the place where it keeps its own keys is never
-  read. A proxy database, when the config names one, is opened read-only too, and four tables of
-  it are read by name.
+  read. Of a project only the id, the name and the folder are read. A card shows how a session
+  begins, and that text is read each time and never saved. A proxy database, when the config
+  names one, is opened read-only too, and four tables of it are read by name.
 
 ## When something is wrong
 

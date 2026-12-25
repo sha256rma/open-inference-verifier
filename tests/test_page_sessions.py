@@ -15,7 +15,7 @@ from helpers import Maker, turns
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Turn
 from oiv.store import CacheError
-from oiv.studio.pages.sessions import KEPT, Opened, groups
+from oiv.studio.pages.sessions import KEPT, RECENT, Opened, cards as listed_cards, groups, platforms_of
 from oiv.verifying import verify
 from studio_kit import page, part, session_id, start, words
 
@@ -102,14 +102,28 @@ def test_the_first_page_shows_no_question_and_no_answer(studio):
     assert "Name one" not in text and "Continue this" not in text and "Cherry" not in text and 'aria-label="Verification"' not in text
 
 
-def test_a_card_gives_the_host_the_model_and_the_time_under_its_day(studio):
+def test_a_card_gives_the_host_the_model_and_the_time_of_the_last_answer_under_its_day(studio):
     text = part(page(studio, "/"), "Sessions")
     for tag, route, host, model in (("audit1", "fp8_other2", "Other2", "model-x"), ("ref", "wl_node_maker", "Maker API", "model-x"), (None, "gamma", "Gamma", "model-y")):
         some = session_id(studio, tag, route)
-        began = time.localtime(studio.app.state.studio.workspace.session(some).started)
-        assert words(cards(text)[some]).split(" ", 1)[1] == f"{host} {model} {time.strftime('%H:%M', began)}", route
+        session = studio.app.state.studio.workspace.session(some)
+        ended = time.localtime(session.ended)
+        assert session.updated == session.ended > session.started == session.created
+        assert words(cards(text)[some]).split(" ", 1)[1] == f"{host} {model}, {time.strftime('%H:%M', ended)}", route
         day = re.findall(r'data-group data-key="([^"]+)"', text[:text.index(f"/sessions/{some}")])[-1]
-        assert day == f"{began.tm_mday} {time.strftime('%B %Y', began)}", route
+        assert day == f"{ended.tm_mday} {time.strftime('%B %Y', ended)}", route
+
+
+def test_the_tag_of_a_session_that_changed_lately_goes_by_the_time_that_is_passed_in(studio):
+    workspace = studio.app.state.studio.workspace
+    some = workspace.session(session_id(studio, "audit1", "fp8_other2"))
+
+    def tagged(now):
+        return {card["id"] for group in listed_cards(workspace, platforms_of(workspace), now=now) for card in group["cards"] if card["recent"]}
+
+    assert RECENT == 30 * 60 and some.id in tagged(some.updated + 29 * 60) and some.id in tagged(some.updated)
+    assert some.id not in tagged(some.updated + 31 * 60) and some.id not in tagged(some.updated - 60)
+    assert tagged(0.0) == set() and "Active recently" not in page(studio, "/")
 
 
 def test_cards_that_would_read_the_same_name_their_routes(own, tmp_path):
@@ -120,10 +134,11 @@ def test_cards_that_would_read_the_same_name_their_routes(own, tmp_path):
         assert found[session_id(own, "late", route)].endswith(f", {which}") and "route" not in found[session_id(own, "audit1", route)]
 
 
-def test_the_newest_day_comes_first(studio):
-    days = re.findall(r'data-group data-key="([^"]+)"', page(studio, "/"))
-    newest = [s.started for s in studio.app.state.studio.workspace.sessions]
-    assert newest == sorted(newest, reverse=True) and len(days) == len(set(days)) > 3
+def test_the_session_that_changed_last_comes_first(studio):
+    text = page(studio, "/")
+    days = re.findall(r'data-group data-key="([^"]+)"', text)
+    changed = [studio.app.state.studio.workspace.session(some).updated for some in cards(text)]
+    assert changed == sorted(changed, reverse=True) and len(days) == len(set(days)) > 3
 
 
 def options(text, name):

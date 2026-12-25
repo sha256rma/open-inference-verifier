@@ -62,14 +62,16 @@
       {% endif %}
       <div class="cards">
       {% for group in days %}
-        <section data-group data-key="{{ group.day }}">
-          <h3>{{ group.day }}</h3>
+        <section data-group data-key="{{ group.day or "all" }}">
+          {% if group.day %}<h3>{{ group.day }}</h3>{% endif %}
           <ul>
           {% for card in group.cards %}
             <li data-key="{{ card.id }}" data-words="{{ card.words }}"><a class="card" href="/sessions/{{ card.id }}{% if platform %}?from={{ platform }}{% endif %}"{% if card.id == opened %} aria-current="page"{% endif %}>
               <span class="card-name">{{ card.name }}</span>
-              <span class="card-model">{{ card.model }}</span>
-              <span class="card-at">{{ card.at }}{% if card.route %}, {{ card.route }}{% endif %}</span>
+              {% if card.project %}<span class="card-project">{{ card.project }}</span>{% endif %}
+              {% if card.preview %}<span class="card-preview">{{ card.preview }}</span>{% endif %}
+              <span class="card-line">{{ card.line }}</span>
+              {% if card.recent %}<span class="tag card-recent">Active recently</span>{% endif %}
               {% if card.unreadable %}<span class="card-error">Could not be read</span>{% endif %}
             </a></li>
           {% endfor %}
