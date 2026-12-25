@@ -80,18 +80,38 @@ form.inline .link { font-size: 14px; }
 
 /* what was said to a model and what it did */
 /* Each grid has one column that can shrink to nothing, so no line inside can make the message wider than its pane. */
-.message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 6px 16px 18px; overflow-wrap: anywhere; }
-.call { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 11px 13px; border-radius: var(--round); background: var(--sunk); }
-.call-text { white-space: pre-wrap; }
+.message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 6px 16px 18px; overflow-wrap: anywhere; }
+.said-text { white-space: pre-wrap; }
 .call-line { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.aside > summary { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13.5px; list-style: none; cursor: pointer; }
-.aside > summary::-webkit-details-marker { display: none; }
-.aside > summary span, .aside > summary strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.aside > summary strong { max-width: 50%; font-weight: 600; color: var(--ink); }
-.aside[data-failed] > summary strong { color: var(--trouble); }
-.aside > p, .aside > pre { margin-top: 8px; padding: 9px 11px; max-width: 100%; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); font-size: 13px; }
-.aside > p { white-space: pre-wrap; }
-.aside > pre { white-space: pre; }
+/* One thing the model did. The words of the studio keep their width, and what comes from the session is cut off at the edge. */
+.did { color: var(--ink-2); font-size: 13.5px; }
+p.did, .did > summary { display: flex; align-items: center; gap: 8px; }
+.did > summary { list-style: none; cursor: pointer; }
+.did > summary::-webkit-details-marker { display: none; }
+.did-words { flex: none; color: var(--ink); }
+.did-what, .did-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.did-what { color: var(--ink); font-size: 12.5px; }
+.did-bad, .did-note { flex: none; font-size: 12.5px; }
+.did-bad { color: var(--trouble); font-weight: 600; }
+.did > summary > .icon:last-child { margin-left: auto; color: var(--ink-3); transition: transform .15s; }
+.did[open] > summary > .icon:last-child { transform: rotate(180deg); }
+/* What stands under an opened line. Code and what came back keep their lines and scroll inside their own block. */
+.did-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 0 6px 23px; color: var(--ink); }
+.did-code, .did-back, .did-diff { max-width: 100%; max-height: 340px; overflow: auto; white-space: pre; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; tab-size: 4; }
+.did-code { padding: 9px 11px; border-radius: var(--round); background: var(--sunk); }
+.did-back { padding: 1px 0 1px 11px; border-left: 2px solid var(--line-strong); color: var(--ink-2); }
+.did-cut { color: var(--ink-2); font-size: 12.5px; }
+.did-rows { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 6px 14px; align-items: baseline; }
+.did-rows dt, .did-asked dt { color: var(--ink-2); }
+.did-asked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.did-asked dd + dt { margin-top: 8px; }
+/* An edit. The signs say which lines went out and which came in, and a quiet band sets them off from the lines that stayed. */
+.did-diff { padding: 6px 0; border-radius: var(--round); background: var(--sunk); }
+.diff-lines { display: inline-block; min-width: 100%; vertical-align: top; }
+.diff-lines > div { padding: 0 11px; }
+.diff-lines > [data-way="out"] { background: var(--line); color: var(--ink-2); }
+.diff-lines > [data-way="in"] { background: var(--surface); }
+.diff-sign { display: inline-block; width: 2ch; color: var(--ink-2); user-select: none; }
 
 /* The verification. The result comes first, then the scale it rests on, then what was noted beside it. */
 .check .pane-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 18px 24px; }

@@ -1,19 +1,40 @@
 {% import "parts.html" as ui with context %}
+{# What stands under a line once somebody opens it. #}
+{% macro under(b) %}
+{% if b.kind == "rows" %}
+<dl class="did-rows">{% for row in b.rows %}<dt>{{ row.name }}</dt><dd>{% if row.long %}<pre class="did-code">{{ row.text }}</pre>{% else %}{{ row.text }}{% endif %}{% if row.cut %}<p class="did-cut">{{ row.cut }}</p>{% endif %}</dd>{% endfor %}</dl>
+{% elif b.kind == "asked" %}
+<dl class="did-asked">{% for one in b.asked %}<dt>{{ one.text }}</dt><dd>{% if one.answer %}{{ one.answer }}{% else %}<span class="soft">No answer</span>{% endif %}{% if one.cut %}<p class="did-cut">{{ one.cut }}</p>{% endif %}</dd>{% endfor %}</dl>
+{% elif b.kind == "note" %}
+<p class="did-cut">{{ b.text }}</p>
+{% else %}
+{% if b.kind == "diff" %}
+<div class="did-diff"><div class="diff-lines">{% for line in b.lines %}<div data-way="{{ line.way }}"><span class="diff-sign">{{ line.sign }}</span><span class="diff-text">{{ line.text }}</span></div>{% endfor %}</div></div>
+{% elif b.kind == "trouble" %}
+<p class="trouble">{{ b.text }}</p>
+{% elif b.kind == "said" %}
+<p class="said-text">{{ b.text }}</p>
+{% else %}
+<pre class="did-{{ b.kind }}">{{ b.text }}</pre>
+{% endif %}
+{% if b.cut %}<p class="did-cut">{{ b.cut }}</p>{% endif %}
+{% endif %}
+{% endmacro %}
+{# One thing the model did, in a line. #}
+{% macro told(d) %}{{ ui.icon(d.icon, 15) }}<span class="did-words">{{ d.did }}</span>{% if d.what %}<code class="did-what">{{ d.what }}</code>{% endif %}{% if d.more %}<span class="did-more">{{ d.more }}</span>{% endif %}{% if d.bad %}<span class="did-bad">{{ d.bad }}</span>{% endif %}{% if d.note %}<span class="did-note">{{ d.note }}</span>{% endif %}{% endmacro %}
 <div class="message">
   {% if m.text %}<p class="question-text">{{ m.text }}</p>{% endif %}
-  {% for step in m.steps %}
-  <div class="call">
-    {% for piece in step.pieces %}
-    {% if piece.kind == "text" %}
-    <p class="call-text">{{ piece.text }}</p>
-    {% elif piece.kind == "reasoning" %}
-    <details class="aside"><summary>Thinking</summary><p>{{ piece.text }}</p></details>
-    {% else %}
-    <details class="aside tool"{% if piece.failed %} data-failed{% endif %}><summary>{{ ui.icon("tool", 15) }}<strong>{{ piece.name }}</strong><span>{{ piece.line }}</span></summary><pre>{{ piece.given }}</pre>{% if piece.gave %}<pre>{{ piece.gave }}</pre>{% endif %}</details>
-    {% endif %}
-    {% endfor %}
-    {% if step.error %}<p class="trouble">{{ step.error }}</p>{% endif %}
-    <p class="call-line">{{ step.line }}</p>
-  </div>
+  {% for item in m.flow %}
+  {% if item.kind == "text" %}
+  <p class="said-text">{{ item.text }}</p>
+  {% elif item.kind == "trouble" %}
+  <p class="trouble">{{ item.text }}</p>
+  {% elif item.kind == "tally" %}
+  <p class="call-line">{{ item.text }}</p>
+  {% elif item.detail %}
+  <details class="did"><summary>{{ told(item) }}{{ ui.icon("down", 14) }}</summary><div class="did-detail">{% for b in item.detail %}{{ under(b) }}{% endfor %}</div></details>
+  {% else %}
+  <p class="did">{{ told(item) }}</p>
+  {% endif %}
   {% endfor %}
 </div>

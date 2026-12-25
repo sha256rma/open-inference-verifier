@@ -1,12 +1,72 @@
-"""An opened message of an OpenCode session. It stays inside its column whatever a model wrote."""
+"""An opened message of an OpenCode session. It stays inside its column whatever a model wrote, and it reads the way a person
+would write it down."""
+import html
+import json
 import re
 from pathlib import Path
 
+import pytest
+
+from conftest import DECOY_SECRETS, PLAIN_SECRETS
+from studio_kit import page, start, words
 from test_look import rules
+from test_opencode import Database, text, thought, tool
 
 SHEET = (Path(__file__).resolve().parent.parent / "src" / "oiv" / "studio" / "static" / "sessions.css").read_text(encoding="utf-8")
 # The part of the stylesheet that draws an opened message, as what each rule selects and what it sets.
 DRAWN = rules(SHEET[SHEET.index("/* what was said to a model and what it did */"):SHEET.index("/* The verification.")])
+COMMAND = "python3 - <<'EOF'\nimport json\nprint(json.dumps({'pies': 2}))\nEOF"  # as a model sends it to a shell, with its line breaks
+MARKUP = "<b>bold</b><script>alert(1)</script>"
+
+
+@pytest.fixture
+def session(tmp_path):
+    """A made-up OpenCode session with one message. A test adds what the model did, then reads the message as the page shows it."""
+    root = tmp_path / "world"
+    root.mkdir()
+    (root / "config.toml").write_text(f'[studio]\ncache = "{root}/cache"\ndata = "{root}/data"\n\n[[source]]\nname = "code"\n'
+                                      f'adapter = "opencode"\ndatabase = "{root}/code.db"\n', encoding="utf-8")
+    database = Database(root / "code.db")
+    made = database.session()
+    database.user(made, "Bake a pie.", 10)
+
+    def read() -> str:
+        client = start(root)
+        (found,) = client.app.state.studio.workspace.sessions
+        return page(client, f"/sessions/{found.id}/messages/0")
+
+    return database, made, read
+
+
+def call(name, given, back="", status="completed", noted=None):
+    """One call of a tool as OpenCode stores it. `back` is what the tool gave back, or why it failed."""
+    made = tool(name, given, back, status)
+    if noted is not None:
+        made["state"]["metadata"] = noted
+    return made
+
+
+def shown(session, *parts, **step) -> str:
+    """The opened message after one call of the model that held these parts."""
+    database, made, read = session
+    database.step(made, 11, *parts, **step)
+    return read()
+
+
+def lines(body: str) -> list[str]:
+    """What each thing the model did says on its line, before anybody opens it."""
+    return [words(found) for found in re.findall(r'<(?:summary|p class="did")>(.*?)</(?:summary|p)>', body, re.S)]
+
+
+def blocks(body: str, name: str) -> list[str]:
+    """The texts of one kind of block under the lines, as a reader gets them."""
+    return [html.unescape(found) for found in re.findall(rf'<pre class="{name}">(.*?)</pre>', body, re.S)]
+
+
+def changed(body: str) -> list[tuple[str, str]]:
+    """The lines of an edit, each with its sign."""
+    found = re.findall(r'<span class="diff-sign">(.)</span><span class="diff-text">(.*?)</span>', body, re.S)
+    return [(sign, html.unescape(line)) for sign, line in found]
 
 
 def sets(selects: str) -> str:
@@ -25,9 +85,9 @@ def test_every_grid_in_an_opened_message_has_one_column_that_can_shrink():
 
 def test_words_break_anywhere_and_code_scrolls_inside_its_own_block():
     assert "overflow-wrap: anywhere" in sets(".message"), "a word of 5,000 letters has to break"
-    blocks = [(names.strip(), found) for names, found in DRAWN if "white-space: pre;" in found]
-    assert blocks, "code keeps its lines"
-    for names, _ in blocks:
+    kept = [(names.strip(), found) for names, found in DRAWN if "white-space: pre;" in found]
+    assert kept, "code keeps its lines"
+    for names, _ in kept:
         for one in names.split(","):
             assert "overflow: auto" in sets(one.strip()) and "max-width: 100%" in sets(one.strip()), one
 
@@ -38,3 +98,204 @@ def test_a_line_that_may_not_wrap_is_cut_off_at_the_edge_or_holds_a_few_words_of
     for names, found in kept:
         cut = all(rule in found for rule in ("min-width: 0", "overflow: hidden", "text-overflow: ellipsis"))
         assert cut or "flex: none" in found, names
+
+
+# a line for each tool ----------------------------------------------------------------------
+def test_a_command_shows_its_first_line_and_opens_to_all_of_it_and_what_it_printed(session):
+    body = shown(session, call("shell", {"command": COMMAND, "timeout": 120000}, '{"pies": 2}', noted={"exit": 0, "truncated": False}))
+    assert lines(body) == ["Ran a command python3 - <<'EOF'"]
+    assert blocks(body, "did-code") == [COMMAND] and blocks(body, "did-back") == ['{"pies": 2}']
+    assert '{"command"' not in html.unescape(body) and "\\n" not in body, "no input shows the way it was stored"
+    assert "<details" in body and "<script" not in body, "a line opens without any script"
+
+
+@pytest.mark.parametrize("noted, said", [({"exit": 1}, "Ran a command make pie Exit 1"), ({"exit": 0}, "Ran a command make pie"),
+                                         ({"exit": None}, "Ran a command make pie"), ({}, "Ran a command make pie")])
+def test_a_command_that_ended_badly_says_its_exit_code(session, noted, said):
+    assert lines(shown(session, call("shell", {"command": "make pie"}, "no flour", noted=noted))) == [said]
+
+
+@pytest.mark.parametrize("cut", [True, False])
+def test_output_that_opencode_cut_short_says_so(session, cut):
+    body = shown(session, call("shell", {"command": "make pie"}, "flour\nsugar", noted={"exit": 0, "truncated": cut}))
+    assert ("OpenCode cut this output short." in words(body)) is cut
+
+
+def test_the_colors_of_a_terminal_never_reach_the_page(session):
+    printed = "\x1b[1;31mburnt\x1b[0m crust\x1b]0;oven\x07\r\nwarm \x1b[2Kpie\x1b"
+    body = shown(session, call("shell", {"command": "ls"}, printed))
+    assert blocks(body, "did-back") == ["burnt crust\nwarm pie"] and "\x1b" not in body and "\x07" not in body
+
+
+def test_code_that_ran_shows_the_code_and_what_came_back(session):
+    code = "const pies = await bake(2)\nreturn pies.length"
+    body = shown(session, call("execute", {"code": code}, "2", noted={"toolCalls": [{"name": "bake"}]}))
+    assert lines(body) == ["Ran code"] and blocks(body, "did-code") == [code] and blocks(body, "did-back") == ["2"]
+
+
+@pytest.mark.parametrize("more, said", [({}, "Read ~/notes/pie.txt"), ({"offset": 1}, "Read ~/notes/pie.txt"),
+                                        ({"offset": 40, "limit": 20}, "Read ~/notes/pie.txt from line 40")])
+def test_a_file_that_was_read_is_named_the_short_way_with_the_line_it_started_at(session, more, said):
+    body = shown(session, call("read", {"path": str(Path.home() / "notes" / "pie.txt"), **more}, "flour\nsugar"))
+    assert lines(body) == [said] and blocks(body, "did-back") == ["flour\nsugar"] and str(Path.home()) not in body
+
+
+def test_a_long_path_keeps_its_end_on_the_line_and_shows_whole_once_opened(session):
+    path = "/home/cook/" + "deep/" * 80 + "pie.txt"
+    body = shown(session, call("read", {"path": path}, "flour"))
+    (line,) = lines(body)
+    assert line.endswith("deep/pie.txt") and len(line) < 80 and blocks(body, "did-code") == [path]
+
+
+def test_a_file_that_was_written_shows_what_went_into_it(session):
+    body = shown(session, call("write", {"path": "/home/cook/pie.txt", "content": "flour\n  sugar\n"}, "Wrote file successfully."))
+    assert lines(body) == ["Wrote /home/cook/pie.txt"] and blocks(body, "did-code") == ["flour\n  sugar\n"]
+    assert "Wrote file successfully." not in words(body), "the line says it already"
+
+
+def test_an_edit_marks_the_lines_that_went_out_and_the_lines_that_came_in(session):
+    given = {"path": "/home/cook/pie.txt", "oldString": "flour\nsugar\nsalt", "newString": "flour\nhoney\nsalt\nbutter"}
+    body = shown(session, call("edit", given, "Edit applied."))
+    assert lines(body) == ["Edited /home/cook/pie.txt"]
+    assert changed(body) == [(" ", "flour"), ("\u2212", "sugar"), ("+", "honey"), (" ", "salt"), ("+", "butter")]
+    assert "Edit applied." not in words(body)
+
+
+def test_a_page_that_was_fetched_is_named_by_its_address_and_no_link_leads_there(session):
+    body = shown(session, call("webfetch", {"url": "https://example.org/pie", "format": "markdown"}, "# Pie\n\nBake it."))
+    assert lines(body) == ["Fetched https://example.org/pie"] and blocks(body, "did-back") == ["# Pie\n\nBake it."]
+    assert "<a " not in body and "href" not in body
+
+
+def test_a_question_to_the_reader_shows_each_question_with_the_answer_it_got(session):
+    asked = {"questions": [{"question": "Which fruit?", "header": "Fruit", "multiple": True,
+                            "options": [{"label": "Apple", "description": "Sour"}, {"label": "Pear", "description": "Sweet"}]},
+                           {"question": "How many pies?", "header": "Count", "multiple": False, "options": [{"label": "One", "description": ""}]},
+                           {"question": "Which oven?", "header": "Oven", "multiple": False, "options": []}]}
+    body = shown(session, call("question", asked, "The reader answered.", noted={"answers": [["Apple", "Pear"], ["One"]]}))
+    assert lines(body) == ["Asked you 3 questions"]
+    assert "Which fruit? Apple, Pear How many pies? One Which oven? No answer" in words(body) and "The reader answered." not in words(body)
+
+
+def test_one_question_is_called_a_question(session):
+    assert lines(shown(session, call("question", {"questions": [{"question": "Which fruit?"}]}, noted={"answers": [["Apple"]]}))) == ["Asked you a question"]
+
+
+@pytest.mark.parametrize("name, given, noted, said", [
+    ("grep", {"pattern": "sug[a]r", "path": "notes"}, {"matches": 12, "truncated": False}, "Searched for sug[a]r 12 matches"),
+    ("grep", {"pattern": "sugar"}, {"matches": 1}, "Searched for sugar 1 match"),
+    ("glob", {"pattern": "**/*.txt"}, {"count": 3}, "Looked for files **/*.txt 3 files"),
+    ("glob", {"pattern": "**/*.txt"}, {}, "Looked for files **/*.txt"),
+])
+def test_a_search_says_what_it_looked_for_and_how_much_it_found(session, name, given, noted, said):
+    body = shown(session, call(name, given, "notes/pie.txt", noted=noted))
+    assert lines(body) == [said] and blocks(body, "did-back") == ["notes/pie.txt"]
+
+
+def test_a_to_do_list_says_how_much_of_it_is_done(session):
+    todos = [{"content": "Peel the apples", "status": "completed"}, {"content": "Make the dough", "status": "in_progress"},
+             {"content": "Heat the oven", "status": "pending"}, {"content": "Buy pears", "status": "cancelled"}]
+    body = shown(session, call("todowrite", {"todos": todos}, "Todos updated: 1/4 completed", noted={"todos": todos}))
+    assert lines(body) == ["Updated the to-do list 1 of 4 done"]
+    assert "Done Peel the apples In progress Make the dough Open Heat the oven Dropped Buy pears" in words(body)
+    assert "Todos updated" not in words(body)
+
+
+def test_a_to_do_list_without_a_to_do_was_cleared(session):
+    assert lines(shown(session, call("todowrite", {"todos": []}, "Todos cleared"))) == ["Cleared the to-do list"]
+
+
+def test_any_other_tool_shows_its_name_and_each_input_on_a_row_of_its_own(session):
+    given = {"query": "sour apples", "limit": 5, "fresh": True, "notes": "one\ntwo", "where": {"shop": "Alder", "aisles": [3, 4]}}
+    body = shown(session, call("hub_search", given, "Two shops sell them."))
+    said = words(body)
+    assert lines(body) == ["Used hub_search sour apples"]
+    assert "query sour apples" in said and "limit 5" in said and "fresh yes" in said
+    assert blocks(body, "did-code") == ["one\ntwo", json.dumps(given["where"], indent=2)] and blocks(body, "did-back") == ["Two shops sell them."]
+    assert '{"query"' not in html.unescape(body), "a flat input never shows as JSON"
+
+
+def test_a_call_that_failed_says_so_and_opens_to_the_reason(session):
+    body = shown(session, call("read", {"path": "/home/cook/gone.txt"}, "No such file.", "error"))
+    assert lines(body) == ["Read /home/cook/gone.txt Failed"] and '<p class="trouble">No such file.</p>' in body
+
+
+def test_a_call_that_still_runs_says_so(session):
+    database, made, read = session
+    database.running(made, 11, call("shell", {"command": "sleep 60"}, status="running"))
+    assert lines(read()) == ["Ran a command sleep 60 Running"]
+
+
+@pytest.mark.parametrize("name, given, noted, said", [
+    ("shell", {}, None, "Ran a command"),
+    ("shell", {"command": ["ls", "-l"]}, {"exit": "one", "truncated": "yes"}, "Ran a command"),
+    ("shell", {"command": "ls"}, {"exit": 10 ** 40}, "Ran a command ls"),
+    ("shell", {"command": "ls"}, {"exit": True}, "Ran a command ls"),
+    ("bash", {"command": "ls", "description": "Lists the files"}, None, "Ran a command ls"),
+    ("execute", {"code": 7}, None, "Ran code"),
+    ("read", {"path": 7, "offset": "40"}, None, "Read a file"),
+    ("read", {"filePath": "/home/cook/pie.txt", "offset": True}, None, "Read /home/cook/pie.txt"),
+    ("write", {"content": None}, None, "Wrote a file"),
+    ("write", {"path": "/home/cook/pie.txt"}, None, "Wrote /home/cook/pie.txt"),
+    ("edit", {"path": "/home/cook/pie.txt", "oldString": None, "newString": 7}, None, "Edited /home/cook/pie.txt"),
+    ("edit", {"oldString": "a", "newString": "b"}, None, "Edited a file"),
+    ("webfetch", {"url": {"to": "nowhere"}}, None, "Fetched a page"),
+    ("question", {"questions": "Which fruit?"}, {"answers": "Apple"}, "Asked you a question"),
+    ("question", {"questions": [7, {"question": 7}, {"question": "Which fruit?"}]}, {"answers": [7, [7], 7]}, "Asked you a question"),
+    ("grep", {"pattern": 7}, {"matches": "many"}, "Searched"),
+    ("glob", {}, {"count": [3]}, "Looked for files"),
+    ("todowrite", {"todos": 7}, None, "Updated the to-do list"),
+    ("todowrite", {"todos": [7, {"content": 7, "status": 7}, {"content": "Peel", "status": ["done"]}]}, None, "Updated the to-do list 0 of 1 done"),
+    ("", {"query": 7}, None, "Used a tool"),
+    ("hub_search", ["sour", "apples"], None, "Used hub_search"),
+    ("hub_search", '{"query": "sour app', None, "Used hub_search"),
+    ("hub_search", None, None, "Used hub_search"),
+    ("hub_search", {"query": "sour"}, ["found", 3], "Used hub_search sour"),
+])
+def test_inputs_that_are_missing_or_of_another_kind_stop_no_line(session, name, given, noted, said):
+    assert lines(shown(session, call(name, given, "done", noted=noted))) == [said]
+
+
+def test_an_input_of_another_kind_still_shows_once_its_line_is_opened(session):
+    body = shown(session, call("shell", {"command": ["ls", "-l"], "timeout": 5}), call("hub_search", ["sour", "apples"]),
+                 call("hub_search", '{"query": "sour app', status="streaming"))
+    said = words(body)
+    assert "command" in said and "timeout 5" in said and '{"query": "sour app' in html.unescape(body)
+    assert blocks(body, "did-code") == [json.dumps(["ls", "-l"], indent=2), json.dumps(["sour", "apples"], indent=2), '{"query": "sour app']
+
+
+def test_a_long_text_is_cut_and_a_line_says_how_much_of_it_shows(session):
+    body = shown(session, call("read", {"path": "/home/cook/pie.txt"}, "ab" * 6000 + "the end"))
+    assert blocks(body, "did-back") == [("ab" * 6000)[:4000]] and "the end" not in body
+    assert "Shows the first 4,000 of 12,007 letters." in words(body)
+
+
+# what never reaches the page ---------------------------------------------------------------
+def test_secrets_in_what_a_model_did_never_reach_the_page(session):
+    nsec, cashu, key = DECOY_SECRETS
+    body = shown(
+        session,
+        call("shell", {"command": f"curl -H 'Authorization: Bearer {key}' https://example.org\necho {nsec}"}, f"paid with {cashu}", noted={"note": nsec}),
+        call("read", {"path": f"/home/cook/{nsec}/wallet.txt"}, f"token {cashu}"),
+        call("write", {"path": "/home/cook/keys.env", "content": f"KEY={key}\nPASSWORD={PLAIN_SECRETS[0]}\n"}, "Wrote file successfully."),
+        call("edit", {"path": f"/home/cook/{cashu}.env", "oldString": f"KEY={key}", "newString": f"KEY={cashu}"}, "Edit applied."),
+        call("webfetch", {"url": f"https://example.org/pay?token={PLAIN_SECRETS[1]}&to={nsec}"}, f"sent {cashu}"),
+        call("question", {"questions": [{"question": f"Is {nsec} yours?"}]}, noted={"answers": [[f"No, {key} is"]]}),
+        call("hub_pay", {"apiKey": PLAIN_SECRETS[1], "note": f"send {cashu}", "deep": {"password": PLAIN_SECRETS[2], "list": [nsec]}}, f"sent {nsec}"),
+        call("hub_pay", {"token": PLAIN_SECRETS[0]}, f"refused {key}", "error"),
+        call(f"hub_{nsec}", {cashu: "sour"}, "done"),
+        call("hub_pay", f'{{"apiKey": "{PLAIN_SECRETS[1]}", "note": "{nsec}', status="streaming"),
+    )
+    for secret in (*DECOY_SECRETS, *PLAIN_SECRETS):
+        assert secret not in body, secret
+    assert len(lines(body)) == 10 and body.count("[redacted]") >= 20
+
+
+def test_nothing_a_model_wrote_becomes_markup(session):
+    body = shown(
+        session, text(MARKUP), thought(MARKUP), call("shell", {"command": MARKUP}, MARKUP), call(MARKUP, {MARKUP: MARKUP}, MARKUP, "error"),
+        call("write", {"path": MARKUP, "content": MARKUP}), call("edit", {"path": "pie.txt", "oldString": MARKUP, "newString": "plain"}),
+        call("question", {"questions": [{"question": MARKUP}]}, noted={"answers": [[MARKUP]]}),
+        call("todowrite", {"todos": [{"content": MARKUP, "status": MARKUP}]}), call("grep", {"pattern": MARKUP}, MARKUP),
+    )
+    assert "<b>" not in body and "<script" not in body and html.unescape(body).count(MARKUP) >= 14

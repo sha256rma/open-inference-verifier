@@ -25,7 +25,7 @@ from oiv.pipeline import Workspace
 from oiv.references.probe_runs import DEFAULT_STATISTICS
 from oiv.sessions import opencode, proofs
 from oiv.sessions.probe_runs import Session, SourceError, load_turns, question_tests, read_page, reason
-from oiv.studio import chart, records, words
+from oiv.studio import chart, records, transcript, words
 from oiv.studio.core import Now, Studio, failure, form, whole
 from oiv.verify import DECIDES, NO_QUESTION
 from oiv.verifying import Subject, prove, verify
@@ -34,7 +34,6 @@ from oiv.wire import WireError
 ANSWERS = 3  # how many answers to a question are shown before somebody asks for all
 LINE, WHOLE = 150, 70  # letters of a question on its line, and how many are sure to fit on it
 KEPT = 6  # sessions whose lines stay in memory
-TOLD = 4000  # letters of what a tool was given or gave back that are shown
 # What a test's questions are called, by the way its answers are compared.
 KINDS = (("one-word", "One-word questions"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
 STOPPED = {
@@ -206,25 +205,10 @@ def proof_view(proven: proofs.Proven) -> dict:
             "facts": [(name, value) for name, value in facts if value]}
 
 
-def _piece(part: opencode.Part) -> dict:
-    """One piece of a model's answer. A tool is told in one line, with what it was given and what it gave back under it."""
-    if part.kind != "tool":
-        return {"kind": part.kind, "text": words.shown(part.text)}
-    given, gave = words.shown(part.input), words.shown("\n".join(filter(None, (part.error, part.output))))
-    return {"kind": "tool", "name": words.shown(part.name), "line": words.excerpt(given, LINE), "given": given[:TOLD], "gave": gave[:TOLD],
-            "failed": part.status == "error"}
-
-
 def message_view(exchange: opencode.Exchange) -> dict:
     """One message of the user with everything the model did until the next one."""
-    steps = []
-    for step in exchange.steps:
-        tokens = step.input + step.cache_read + step.cache_write
-        line = ", ".join(piece for piece in (f"{words.plural(tokens, 'token')} in", f"{words.number(step.output + step.reasoning)} out",
-                                            words.money(step.cost, "usd"), words.duration(step.seconds)) if piece)
-        steps.append({"pieces": [_piece(part) for part in step.parts], "line": line, "error": words.shown(step.error)})
     text = words.shown(exchange.text)
-    return {"text": text if words.excerpt(text, WHOLE) != text else "", "steps": steps}
+    return {"text": text if words.excerpt(text, WHOLE) != text else "", "flow": transcript.flow(exchange.steps)}
 
 
 def named_references(report: dict | None, session_id: str) -> list[dict]:
