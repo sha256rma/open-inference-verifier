@@ -37,13 +37,13 @@ KEPT_JUDGES = 3
 # For each method, its name, what it does and what a host has to send for it. The text audit reads the answers themselves and
 # is what decides. The other two are notes on what a host reports about itself, and a host can report any number it likes.
 STANDARD = {
-    "token-count": ("Token count", "Compares the token count the host reports for each question with the real model's. It is a note and decides nothing.",
+    "token-count": ("Token count", "Compares the token count the host reports for each question with the real model's. It gives a note and decides nothing.",
                     "Token counts, which every host reports"),
     "first-token": ("First-token probabilities",
                     "Compares the token probabilities the host reports for the first word of each answer with the real model's. "
-                    "It is a note and decides nothing.", "Token probabilities, which some hosts report"),
-    "text-audit": ("Text audit", "Places each answer of the host among the real model's answers to the same question. It is what decides.",
-                   "Answers to many of the questions the real model was asked"),
+                    "It gives a note and decides nothing.", "Token probabilities, which some hosts report"),
+    "text-audit": ("Text audit", "Places each answer of the host among the real model's answers to the same question. This mechanism decides.",
+                   "Answers to many questions of the reference"),
 }
 
 
@@ -141,7 +141,7 @@ class Library:
 
     def trust(self, source_id: str) -> None:
         if source_id not in {source.id for source in self.sources()}:
-            raise ValueError(f"there is no trusted source {source_id!r}")
+            raise ValueError(f"no trusted source {source_id!r} exists")
         self.home.set("trusted", source_id)
 
     def add_source(self, name: str, url: str) -> Trusted:
@@ -174,7 +174,7 @@ class Library:
         """Deletes a reference that was made here, with its answers."""
         held = next((h for h in self.references() if h.id == reference_id and h.source.kind == OWN), None)
         if held is None:
-            raise ValueError(f"there is no reference {reference_id!r} that was made here")
+            raise ValueError(f"no reference {reference_id!r} made here exists")
         self.home.remove(held.entry.path)
 
     def reference_for(self, session: Session, source: Trusted | None = None) -> ReferenceInfo | None:
@@ -196,14 +196,14 @@ class Library:
                 continue
             if info.reasoning == reasoning:
                 return info, ""
-            why = (f"The reference for this model was made with reasoning {'on' if info.reasoning else 'off'}, "
-                   f"and this session ran with reasoning {'on' if session.reasoning else 'off'}.")
+            why = (f"The reference for this model has reasoning {'on' if info.reasoning else 'off'}. "
+                   f"This session ran with reasoning {'on' if session.reasoning else 'off'}.")
         return None, why
 
     def _entry(self, reference_id: str) -> ReferenceConfig:
         held = next((h for h in self.references() if h.id == reference_id), None)
         if held is None:
-            raise Unloadable(f"the reference {reference_id!r} is not there any more")
+            raise Unloadable(f"the reference {reference_id!r} no longer exists")
         return held.entry
 
     def info(self, reference_id: str) -> ReferenceInfo:
@@ -225,14 +225,14 @@ class Library:
         path = Path(held.entry.questions if held.entry.adapter == "probe-runs" else held.entry.path / "questions.json")
         if not path.is_file():  # a run of probes names its question file, while a folder may hold none
             if held.entry.adapter == "probe-runs":
-                raise ValueError(f"The questions of {reference.label} cannot be read.")
+                raise ValueError(f"OIV cannot read the questions of {reference.label}.")
             return {}
         try:
             tests = json.loads(path.read_text(encoding="utf-8"))["tests"]
             return {q["id"]: (test, q["text"], {k: v for k, v in spec.items() if k != "questions"})
                     for test, spec in tests.items() for q in spec.get("questions", []) if q["id"] in set(reference.questions)}
         except (OSError, TypeError, ValueError, KeyError, AttributeError) as error:
-            raise ValueError(f"The questions of {reference.label} cannot be read.") from error
+            raise ValueError(f"OIV cannot read the questions of {reference.label}.") from error
 
     def judge(self, reference: ReferenceInfo, methods=METHODS) -> Judge:
         """The reference with its methods made ready. The last few stay in memory, since a large one takes seconds."""
@@ -282,7 +282,7 @@ class Library:
 
     def _known(self, mechanism_id: str) -> None:
         if mechanism_id not in {*STANDARD, *(proof_id(source.name) for source in self._proof_sources()), *(m["id"] for m in self._chosen()["mechanisms"])}:
-            raise ValueError(f"there is no mechanism {mechanism_id!r}")
+            raise ValueError(f"no mechanism {mechanism_id!r} exists")
 
     def switch(self, mechanism_id: str, on: bool) -> None:
         self._known(mechanism_id)
@@ -296,7 +296,7 @@ class Library:
         """
         self._known(mechanism_id)
         if method == "text-audit" and mark is not None and not _a_line(mark):
-            raise NotALine(f"The line can be set between {LINES[0]:g} and {LINES[1]:g} points.")
+            raise NotALine(f"Set the line between {LINES[0]:g} and {LINES[1]:g} points.")
         marks = dict(self._chosen()["marks"])
         mine = {**marks.get(mechanism_id, {}), method: mark}
         marks[mechanism_id] = {name: value for name, value in mine.items() if value is not None}
@@ -309,7 +309,7 @@ class Library:
         if not methods or not set(methods) <= set(METHODS):
             raise ValueError("choose at least one thing to compare")
         if reference_id not in {held.id for held in self.references()}:
-            raise ValueError(f"there is no reference {reference_id!r}")
+            raise ValueError(f"no reference {reference_id!r} exists")
         model = next(held.model for held in self.references() if held.id == reference_id)  # kept, so the mechanism keeps its model once the reference is gone
         made = {"id": f"own-{secrets.token_hex(3)}", "name": name.strip(), "methods": list(methods), "reference": reference_id, "made": time.time(), "model": model}
         self.home.set("mechanisms", [*self._chosen()["mechanisms"], made])
@@ -354,13 +354,13 @@ class Library:
         if reference is None:
             return cannot(why)
         if session.ok and session.digest == reference.run_digest:
-            return cannot("These are the reference's own answers, so there is nothing to compare them with.")
+            return cannot("These answers come from the reference itself. OIV has nothing to compare them with.")
         if not any(reference.usable.get(method) for method in mechanism.methods):
             return cannot(REFERENCE_LACKS[mechanism.methods[0]] if len(mechanism.methods) == 1 else "The reference holds nothing this can compare.")
         shared = questions & set(reference.questions)
         if shared:
             if session.error:
-                return cannot("This session could not be read in full, so its answers are not compared.")
+                return cannot("OIV could not read this session in full. It compares none of its answers.")
             if mechanism.methods == ("first-token",) and not session.with_probabilities:
                 return cannot("The host sent no token probabilities.")
             if mechanism.methods == ("token-count",) and not session.prompt_tokens:

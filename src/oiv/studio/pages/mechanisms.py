@@ -169,7 +169,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             now.library.home.save_key(source.id, given["token"])
         except HomeError:
             now.library.remove_source(source.id)
-            return show(request, given, "That does not look like a token. A token is one word without spaces.", 400)
+            return show(request, given, "That does not look like a token. Type one word with no spaces.", 400)
         bring(now.library, source)
         return RedirectResponse("/mechanisms", status_code=303)
 
@@ -187,7 +187,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             return RedirectResponse("/mechanisms", status_code=303)
         used = [m.name for m in now.library.mechanisms() if (m.reference or "").startswith(f"{source.id}/")]
         if used:
-            return studio.notice(request, "This source is in use", [f"{' and '.join(used)} rests on a reference of it. Remove that first."], back=back,
+            return studio.notice(request, "You still use this source", [f"{' and '.join(used)} rests on a reference of it. Remove that first."], back=back,
                                  status=409, place="mechanisms")
         now.library.remove_source(source.id)
         return RedirectResponse("/mechanisms", status_code=303)
@@ -224,7 +224,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         try:
             card = _card(now.library, held)
         except ConfigError as error:
-            return studio.notice(request, "This reference could not be loaded", ["Mend it and reload this page."], detail=str(error), back=back,
+            return studio.notice(request, "OIV could not load this reference", ["Mend it and reload this page."], detail=str(error), back=back,
                                  place="mechanisms", status=503)
         return studio.page(request, "reference.html", place="mechanisms", title=card["model"], status=502 if trouble else 200, card=card, back=back, trouble=trouble)
 
@@ -238,7 +238,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             return studio.not_found(request, "reference made here", back)
         used = [m.name for m in now.library.mechanisms() if m.reference == reference_id]
         if used:
-            return studio.notice(request, "This reference is in use", [f"{' and '.join(used)} rests on it. Remove that first."], back=back, status=409,
+            return studio.notice(request, "You still use this reference", [f"{' and '.join(used)} rests on it. Remove that first."], back=back, status=409,
                                  place="mechanisms")
         now.library.remove_reference(reference_id)
         return RedirectResponse("/mechanisms?tab=references", status_code=303)

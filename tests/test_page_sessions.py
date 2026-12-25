@@ -300,7 +300,7 @@ def test_a_session_of_a_model_without_a_reference(studio):
 
 def test_a_session_in_the_other_reasoning_mode_is_told_so(studio):
     said = verification(studio, f"/sessions/{session_id(studio, 'audit_thinking', 'wl_node_same0')}")
-    assert "made with reasoning off, and this session ran with reasoning on" in said and "Verify inference" not in said
+    assert "has reasoning off. This session ran with reasoning on" in said and "Verify inference" not in said
 
 
 def test_a_session_that_names_no_model_opens_and_offers_no_verification(tmp_path):
@@ -408,7 +408,7 @@ def test_a_question_file_that_names_statistics_nobody_knows_stops_no_page_and_is
 
 def test_the_reference_is_not_held_against_itself(studio):
     text = words(part(page(studio, f"/sessions/{session_id(studio, 'ref', 'wl_node_maker')}"), "Verification"))
-    assert "the reference's own answers" in text and "Verify inference" not in text and "Build a mechanism" not in text
+    assert "These answers come from the reference itself" in text and "Verify inference" not in text and "Build a mechanism" not in text
 
 
 # after the press ---------------------------------------------------------------------------

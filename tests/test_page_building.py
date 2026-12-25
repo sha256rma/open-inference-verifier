@@ -71,7 +71,7 @@ def test_the_first_step_says_what_can_be_compared_and_what_it_needs(world):
     text = page(world, NEW)
     said = words(text)
     assert "Add a mechanism" in said and "Step 1 of 4" in said and "Needs token probabilities, which some hosts report." in said
-    assert said.count("It is a note and decides nothing.") == 2 and said.count("It is what decides.") == 1 and "two answers" not in said
+    assert said.count("It gives a note and decides nothing.") == 2 and said.count("This mechanism decides.") == 1 and "two answers" not in said
     assert "The text audit reads a host's answers. The other two compare what a host reports about itself." in said
     assert '<option value="model-x">' in text and 'name="name"' in text and len(re.findall(r'name="method"', text)) == 3
     assert 'aria-current="step"' in text

@@ -52,9 +52,9 @@ def test_the_table_says_what_each_mechanism_compares_and_needs(studio):
 
 def test_the_table_says_that_the_text_audit_decides_and_the_other_two_are_notes(studio):
     count, first, text = rows(page(studio, "/mechanisms"))
-    assert "It is what decides." in text and "decides nothing" not in text
-    assert all("It is a note and decides nothing." in note and "is what decides" not in note for note in (count, first))
-    assert "Answers to many of the questions the real model was asked" in text and "two answers" not in text
+    assert "This mechanism decides." in text and "decides nothing" not in text
+    assert all("It gives a note and decides nothing." in note and "is what decides" not in note for note in (count, first))
+    assert "Answers to many questions of the reference" in text and "two answers" not in text
 
 
 def test_the_trusted_source_is_on_top_and_can_be_changed(own):
@@ -102,7 +102,7 @@ def test_a_mechanism_built_here_stands_in_the_table_and_can_be_removed(own):
 def test_another_line_is_told_in_points_and_can_be_put_back(own):
     library(own).set_mark("text-audit", "text-audit", 30)
     count, first, text = rows(page(own, "/mechanisms"))
-    assert text.startswith("Text audit Line at 30 points") and "The usual line is 20 points." in text and "Back to the usual line" in text and "mark" not in text
+    assert text.startswith("Text audit Line at 30 points") and "The usual line lies at 20 points." in text and "Back to the usual line" in text and "mark" not in text
     assert "Line at" not in count + first and "Back to" not in count + first
     send(own, "/mechanisms/text-audit/usual")
     assert "Line at" not in words(page(own, "/mechanisms")) and "marks" not in library(own).home.settings()
@@ -181,7 +181,7 @@ def test_a_reference_has_a_card(studio):
     said = words(page(studio, "/mechanisms/references/model-x.maker"))
     assert "model-x" in said and "200 answers" in said and "5 questions" in said and "5 honest runs with 200 answers" in said
     assert "Also holds" in said and "Marks come from" not in said, "the line of the text audit comes from no honest run"
-    assert "What it can be used for" in said and "What it can verify" not in said, "a note verifies nothing"
+    assert "What you can use it for" in said and "What it can verify" not in said, "a note verifies nothing"
     assert "Token count" in said and "Text audit" in said
     assert "Fingerprint" in said
     page(studio, "/mechanisms/references/nothing", status=404)
@@ -322,7 +322,7 @@ def test_a_source_that_gives_nothing_is_told_and_nothing_changes_hands(own, lab)
     send(own, "/mechanisms/sources", name="Second Lab", address=lab.url, token="a-wrong-token")
     box = part(page(own, "/mechanisms"), "Reference source")
     (source,) = [s for s in library(own).sources() if s.kind == "other"]
-    assert library(own).trusted().id == "service" and "Nothing was fetched from Second Lab." in words(box) and "a-wrong-token" not in box
+    assert library(own).trusted().id == "service" and "OIV fetched nothing from Second Lab." in words(box) and "a-wrong-token" not in box
     assert "command" not in words(box), "a page speaks of no command"
     library(own).home.save_key(source.id, TOKEN)
     send(own, f"/mechanisms/sources/{source.id}/fetch")
@@ -336,7 +336,7 @@ def test_a_source_that_gives_nothing_is_told_and_nothing_changes_hands(own, lab)
     ({"address": "", "token": "t"}, "Type the address of the source."),
     ({"address": "http://lab.example/refs", "token": "t"}, "Start the service address with https://"),
     ({"address": "https://lab.example/refs", "token": ""}, "Type the token the source gave you."),
-    ({"address": "https://lab.example/refs", "token": "two words"}, "is one word without spaces")])
+    ({"address": "https://lab.example/refs", "token": "two words"}, "Type one word with no spaces.")])
 def test_a_source_that_was_not_filled_in_is_asked_for_again(own, fields, said):
     answer = own.post("/mechanisms/sources", data={"name": "Lab", **fields}, follow_redirects=False)
     # the form that kept what was typed waits in a comment for the public call for sources

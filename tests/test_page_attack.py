@@ -16,7 +16,7 @@ from studio_kit import page, session_id, start, words
 TEXT, TOKENS, FIRST = "text-audit:text-audit", "token-count:token-count", "first-token:first-token"
 LINES = ["10", "15", "20", "25", "30", "40"]
 NOTE = "What a host reports about itself decides nothing, so this mark changes no outcome."
-NO_LINE = "The line can be set between 10 and 40 points."
+NO_LINE = "Set the line between 10 and 40 points."
 PARTS = "No honest run could be used for these sessions, so they are parts of the reference itself, each held against the rest of it."
 
 

@@ -753,7 +753,7 @@ def test_a_reference_whose_questions_cannot_be_read_holds_the_calls_and_says_why
     trusted = next(held for held in library.references() if held.id != REFERENCE and held.entry.adapter != "probe-runs")
     (trusted.entry.path / "questions.json").write_text("{ damaged")
     told = refused(guard)
-    assert told.startswith("The verification of model-x cannot run. The questions of ") and told.endswith(f" cannot be read. {TAIL}")
+    assert told.startswith("The verification of model-x cannot run. OIV cannot read the questions of ") and told.endswith(f". {TAIL}")
     assert len(router.requests) == 1
 
 
@@ -808,7 +808,7 @@ def test_a_mechanism_whose_reference_is_gone_holds_its_own_model_and_no_other(se
     through(guard, sent)
     assert router.requests[0].raw == sent and guard.receipts()[0]["why"] == "No verification for this model yet"
     told = refused(guard)
-    assert told.startswith("The verification of model-x cannot run. ") and "is not there any more" in told and len(router.requests) == 1
+    assert told.startswith("The verification of model-x cannot run. ") and "no longer exists" in told and len(router.requests) == 1
 
 
 def test_a_refresh_tries_two_cheaper_hosts_at_most_and_then_the_host_in_use(setting):
