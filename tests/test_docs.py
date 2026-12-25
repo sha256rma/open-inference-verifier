@@ -710,6 +710,7 @@ def test_the_live_spec_says_how_the_one_rule_picks_a_host_as_the_code_has_it():
     from oiv.prices import Listing
     text = " ".join(doc("spec/live.md").split())
     assert "cheapest first" in text and "(3 x prompt + completion) / 4" in text and gate.blended(Listing("a", "A", 1.0, 5.0)) == 2.0
+    assert f"at most {gate.TRIES - 1} cheaper hosts, then the host in use" in text
     assert f"at most {gate.TRIES} hosts" in text and gate.DAY == 86400 and "younger than one day" in text and "older than one hour" in text
     assert gate.NAMELESS in text and gate.RAISE in text and all(f"`{field}`" in text for field in gate.AWAY)
     assert f"{gate.NONE}." in text and "Let calls through" in text and "survives a restart" in text

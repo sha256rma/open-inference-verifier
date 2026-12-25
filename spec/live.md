@@ -31,6 +31,8 @@ change keeps what was verified.
    not be verified while its wait runs. Matches makes a host the host in use, and the call goes
    to it. Anything else moves on to the next host. One waiting call has at most 3 hosts
    verified. Then it gets refused, and the next call goes on from there.
+   A walk that starts while a host is in use tries at most 2 cheaper hosts, then the host in use,
+   then the dearer ones.
 6. When no host on the ladder passed, the call gets refused before it is sent.
 
 A verification asks a host questions of the reference and judges its answers as any other
