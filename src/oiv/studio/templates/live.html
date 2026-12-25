@@ -20,7 +20,7 @@
         {% if p.quiet %}<p class="small soft">{{ p.quiet }}</p>{% endif %}
         {% if p.sessions %}<ul class="lock-sessions">{% for s in p.sessions %}<li data-key="{{ s.id }}"><a href="/sessions/{{ s.id }}">{{ s.title }}</a>{% if s.live %} <span class="tag">Live now</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
         {% if p.hosts %}
-        <details class="lock-hosts"><summary>Hosts, cheapest first {{ ui.info("Hosts charge for the text a call sends and gets back. Cheapest assumes a call sends three times as much as it gets back.") }}</summary>
+        <details class="lock-hosts"><summary>Hosts, cheapest first {{ ui.info("Hosts charge for the text a call sends and receives. Cheapest assumes a call sends three times what it receives.") }}</summary>
           <table class="hosts"><thead><tr><th>Host</th><th class="number">{% if frame.admin %}Dollars for a million tokens sent and received{% else %}Price for text sent and received{% endif %}</th><th>State</th></tr></thead><tbody>
           {% for h in p.hosts %}<tr data-key="{{ h.host }}"><td>{{ h.host }}</td><td class="number">{{ h.prices }}</td><td>{% if h.report %}<a href="/reports/{{ h.report }}">{{ h.state }}</a>{% else %}{{ h.state }}{% endif %}</td></tr>{% endfor %}
           </tbody></table>

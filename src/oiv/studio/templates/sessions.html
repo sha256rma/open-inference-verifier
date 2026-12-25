@@ -173,7 +173,7 @@
       {% if panel.state in ("ready", "failed") %}
       <button class="button main wide large" type="submit">Verify inference</button>
       {% if panel.ask %}
-      <p class="under">OIV asks {{ panel.ask.host }} up to {{ panel.ask.requests }} short questions and stops once it knows enough. This costs at most {{ panel.ask.dollars }}. OIV sends nothing from this session.</p>
+      <p class="under">OIV asks {{ panel.ask.host }} up to {{ panel.ask.requests }} short questions and stops once it knows enough. This costs at most {{ panel.ask.dollars }}. Nothing from this session leaves your machine.</p>
       {% elif session.proven %}
       <p class="under">OIV verifies the proof on this machine and sends nothing.</p>
       {% else %}
