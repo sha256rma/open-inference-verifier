@@ -81,7 +81,22 @@ form.inline .link { font-size: 14px; }
 /* what was said to a model and what it did */
 /* Each grid has one column that can shrink to nothing, so no line inside can make the message wider than its pane. */
 .message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 6px 16px 18px; overflow-wrap: anywhere; }
-.said-text { white-space: pre-wrap; }
+/* Text a model wrote. A line break stays where it was written, a heading stays small, and a table scrolls inside a frame of its own. */
+.prose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.prose p, .prose li { white-space: pre-wrap; }
+.prose-head { font-size: 14px; line-height: 1.4; font-weight: 600; }
+.prose-head[data-big] { font-size: 15px; }
+.prose ul, .prose ol { padding-left: 22px; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li + li, .prose li > ul, .prose li > ol { margin-top: 3px; }
+.prose code { padding: 1px 4px; border-radius: 4px; background: var(--sunk); font-size: 12.5px; }
+.prose blockquote { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; margin: 0; padding-left: 12px; border-left: 2px solid var(--line-strong); color: var(--ink-2); }
+.prose hr { width: 100%; height: 1px; margin: 2px 0; border: 0; background: var(--line); }
+.prose-table { max-width: 100%; overflow-x: auto; }
+.prose-table table { width: auto; overflow-wrap: normal; font-size: 13.5px; }
+.prose-table th, .prose-table td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.prose-table th { font-weight: 600; }
 .message-totals { padding-top: 9px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 /* One thing the model did. The words of the studio keep their width, and what comes from the session is cut off at the edge. */
 .did { color: var(--ink-2); font-size: 13.5px; }

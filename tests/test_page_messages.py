@@ -281,9 +281,9 @@ def test_a_long_text_is_cut_and_a_line_says_how_much_of_it_shows(session):
 # thinking, and the flow as a whole ---------------------------------------------------------
 def test_thinking_is_folded_under_its_first_words(session):
     long = "They bake for an hour. " * 20
-    body = shown(session, thought("They bake.\n\nThen they rest."), thought(long))
-    assert lines(body) == ["Thinking They bake. Then they rest.", "Thinking " + long[:149] + "\u2026"]
-    assert "They bake.\n\nThen they rest." in body and long.strip() in body, "the whole of it stands under the line"
+    body = shown(session, thought("**They bake.**\n\nThen they rest."), thought(long))
+    assert lines(body) == ["Thinking They bake.", "Thinking " + long[:149] + "\u2026"]
+    assert "<p><strong>They bake.</strong></p>" in body and "<p>Then they rest.</p>" in body and long.strip() in body, "all of it stands under the line"
     assert body.count("<details") == 2
 
 
@@ -324,6 +324,63 @@ def test_the_flow_keeps_the_order_in_which_things_happened_and_a_failed_call_say
     assert '<p class="trouble">The host is busy.</p>' in body and 'class="call"' not in body, "the calls stand in one flow, with no box around each"
 
 
+# text the model wrote ----------------------------------------------------------------------
+ANSWER = """## Two fruits
+
+Pears are **ripe** and *sweet*, see `notes/pie.txt`.
+
+1. Peel them.
+2. Core them.
+   - with a knife
+
+```sh
+bake --hot <pie>
+```
+
+| Fruit | Price |
+|---|---|
+| pear | 2 |
+
+> Eat it warm.
+
+---
+"""
+
+
+def test_text_of_the_model_reads_as_markdown(session):
+    body = shown(session, text(ANSWER))
+    for piece in ('<h4 class="prose-head" data-big>Two fruits</h4>', "<p>Pears are <strong>ripe</strong> and <em>sweet</em>, see <code>notes/pie.txt</code>.</p>",
+                  '<ol start="1"><li>Peel them.</li><li>Core them.<ul><li>with a knife</li></ul></li></ol>', '<pre class="did-code">bake --hot &lt;pie&gt;</pre>',
+                  '<div class="prose-table"><table><thead><tr><th>Fruit</th><th>Price</th></tr></thead><tbody><tr><td>pear</td><td>2</td></tr></tbody></table></div>',
+                  "<blockquote>", "<p>Eat it warm.</p>", "<hr>"):
+        assert piece in body, piece
+    assert not re.search(r"<h[123]\b", body), "a heading in a message is never larger than the page's own"
+    assert "##" not in body and "**" not in body and "```" not in body and "|" not in body
+
+
+def test_markup_in_text_of_the_model_comes_out_escaped(session):
+    body = shown(session, text(f"# {MARKUP}\n\n{MARKUP} and **{MARKUP}**\n\n- {MARKUP}\n\n> {MARKUP}\n\n| {MARKUP} |\n|---|\n| {MARKUP} |\n\n"
+                               f"```\n{MARKUP}\n```\n\n[{MARKUP}](https://example.org/{MARKUP})"))
+    assert "<b>" not in body and "<script" not in body and html.unescape(body).count(MARKUP) == 10
+
+
+def test_a_link_shows_its_words_and_its_address_and_leads_nowhere(session):
+    body = shown(session, text("See [the docs](https://docs.example/pears), [this](javascript:alert(1)) and ![a pear](https://docs.example/pear.png)."))
+    assert "See the docs (https://docs.example/pears), [this](javascript:alert(1)) and a pear (https://docs.example/pear.png)." in words(body)
+    assert "<a" not in body and "href" not in body and "<img" not in body and "src=" not in body
+
+
+def test_text_that_is_no_markdown_shows_as_it_stands(session):
+    said = "2 * 3 * 4 is 24, and snake_case_name stays.\n  x**2 + y**2 on a line of its own\n\n#hashtag and a lone ` tick"
+    body = html.unescape(shown(session, text(said)))
+    assert "<p>2 * 3 * 4 is 24, and snake_case_name stays.\n  x**2 + y**2 on a line of its own</p>" in body and "<p>#hashtag and a lone ` tick</p>" in body
+
+
+def test_a_table_scrolls_inside_a_frame_of_its_own_and_its_words_stay_whole():
+    assert "overflow-x: auto" in sets(".prose-table") and "max-width: 100%" in sets(".prose-table")
+    assert "overflow-wrap: normal" in sets(".prose-table table")
+
+
 # what never reaches the page ---------------------------------------------------------------
 def test_secrets_in_what_a_model_did_never_reach_the_page(session):
     nsec, cashu, key = DECOY_SECRETS
@@ -339,10 +396,11 @@ def test_secrets_in_what_a_model_did_never_reach_the_page(session):
         call("hub_pay", {"token": PLAIN_SECRETS[0]}, f"refused {key}", "error"),
         call(f"hub_{nsec}", {cashu: "sour"}, "done"),
         call("hub_pay", f'{{"apiKey": "{PLAIN_SECRETS[1]}", "note": "{nsec}', status="streaming"),
+        thought(f"The key is **{key}**, and `{nsec}` signs."), text(f"I paid with {cashu}.\n\n- {key}\n\n| {nsec} |\n|---|\n| {cashu} |\n\n```\n{key}\n```"),
     )
     for secret in (*DECOY_SECRETS, *PLAIN_SECRETS):
         assert secret not in body, secret
-    assert len(lines(body)) == 10 and body.count("[redacted]") >= 20
+    assert len(lines(body)) == 11 and body.count("[redacted]") >= 28
 
 
 def test_nothing_a_model_wrote_becomes_markup(session):

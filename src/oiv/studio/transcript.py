@@ -13,7 +13,7 @@ import re
 
 from oiv.redact import redact
 from oiv.sessions import opencode
-from oiv.studio import words
+from oiv.studio import prose, words
 
 LINE = 150  # letters of a command, an address or a pattern on its line
 FITS = 60  # letters of a path on its line, which is about what a narrow pane has room for
@@ -220,10 +220,11 @@ def _tool(part: opencode.Part) -> dict:
 
 
 def _thought(part: opencode.Part) -> dict:
-    """What the model thought before it answered, folded under its first words."""
-    said, took = words.shown(part.text), round(part.seconds or 0)
+    """What the model thought before it answered, folded under the first words of it."""
+    blocks, took = prose.blocks(words.shown(part.text)), round(part.seconds or 0)
+    first = next(("".join(run["text"] for run in block["runs"]) for block in blocks if "runs" in block), "")
     spent = f"{took} s" if took < 60 else words.duration(took)
-    return _line("dots", f"Thought for {spent}" if took else "Thinking", more=words.excerpt(said, LINE), detail=[{"kind": "said", "text": said, "cut": ""}])
+    return _line("dots", f"Thought for {spent}" if took else "Thinking", more=words.excerpt(first, LINE), detail=[{"kind": "prose", "blocks": blocks}])
 
 
 # the flow ----------------------------------------------------------------------------------
@@ -233,7 +234,7 @@ def flow(steps: list[opencode.Step]) -> list[dict]:
     for step in steps:
         for part in step.parts:
             found.append(_tool(part) if part.kind == "tool" else _thought(part) if part.kind == "reasoning" else
-                         {"kind": "text", "text": words.shown(part.text)})
+                         {"kind": "text", "blocks": prose.blocks(words.shown(part.text))})
         if step.error:
             found.append({"kind": "trouble", "text": words.shown(step.error)})
     return found
