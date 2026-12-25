@@ -176,7 +176,7 @@ def test_an_honest_run_that_stopped_at_its_start_is_left_out_and_the_source_says
 
 def test_a_run_too_short_for_any_question_makes_no_reference(tmp_path):
     path = run_file(tmp_path / "run.jsonl", replies(Maker(), SMALL, 7, seed=1))
-    with pytest.raises(BuildError, match="None of the 4 questions has 8 answers"):
+    with pytest.raises(BuildError, match="No question of the 4 has 8 answers"):
         build(tmp_path / "references" / "x", questions=SMALL, runs=[path], **ABOUT)
     assert not (tmp_path / "references").exists()
 
@@ -188,7 +188,7 @@ def test_a_folder_that_exists_is_left_alone(runs, tmp_path):
     before = {path: path.read_bytes() for path in into.rglob("*") if path.is_file()}
     with pytest.raises(BuildError) as refused:
         build(into, questions=SMALL, runs=runs[:1], **dict(ABOUT, label="Another label"))
-    assert str(into) in str(refused.value) and "left alone" in str(refused.value) and "another name" in str(refused.value)
+    assert str(into) in str(refused.value) and "left it alone" in str(refused.value) and "another name" in str(refused.value)
     assert {path: path.read_bytes() for path in into.rglob("*") if path.is_file()} == before
     assert beside(into) == ["model-x.alpha"]
 
@@ -198,7 +198,7 @@ def test_a_file_or_a_link_in_its_place_is_left_alone_too(runs, tmp_path, what):
     into = tmp_path / "references" / "x"
     into.parent.mkdir()
     into.write_text("a note", encoding="utf-8") if what == "file" else into.symlink_to(tmp_path / "nowhere")
-    with pytest.raises(BuildError, match="left alone"):
+    with pytest.raises(BuildError, match="left it alone"):
         build(into, questions=SMALL, runs=runs, **ABOUT)
     assert beside(into) == ["x"] and (into.is_symlink() or into.read_text(encoding="utf-8") == "a note")
 
@@ -219,7 +219,7 @@ def test_a_folder_that_cannot_be_written_is_refused_in_a_sentence(runs, tmp_path
         for into in (home / "x", home / "deeper" / "x"):
             with pytest.raises(BuildError) as refused:
                 build(into, questions=SMALL, runs=runs, **ABOUT)
-            assert str(refused.value).startswith(f"Could not write under {into.parent} (") and "\n" not in str(refused.value)
+            assert str(refused.value).startswith(f"OIV could not write under {into.parent} (") and "\n" not in str(refused.value)
             assert "Choose another folder" in str(refused.value) and refused.value.__cause__ is None
     finally:
         home.chmod(0o755)
@@ -228,7 +228,7 @@ def test_a_folder_that_cannot_be_written_is_refused_in_a_sentence(runs, tmp_path
 
 def test_a_place_below_a_file_is_refused_in_a_sentence(runs, tmp_path):
     (tmp_path / "note").write_text("a note", encoding="utf-8")
-    with pytest.raises(BuildError, match="Could not write under"):
+    with pytest.raises(BuildError, match="OIV could not write under"):
         build(tmp_path / "note" / "x", questions=SMALL, runs=runs, **ABOUT)
     assert (tmp_path / "note").read_text(encoding="utf-8") == "a note"
 
@@ -278,7 +278,7 @@ def test_what_cannot_make_a_reference_is_refused_in_a_sentence(runs, tmp_path, c
 
 
 def test_a_run_named_twice_is_refused_since_it_is_no_second_sample(runs, tmp_path):
-    with pytest.raises(BuildError, match="named twice"):
+    with pytest.raises(BuildError, match="appears twice"):
         build(tmp_path / "x", questions=SMALL, runs=[runs[0], runs[1], runs[0].parent / ".." / "ref" / "answers.jsonl"], **ABOUT)
 
 

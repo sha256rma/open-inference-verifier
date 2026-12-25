@@ -86,7 +86,7 @@ def _number(value, least: float) -> bool:
 def _held(tests, where: str) -> dict[str, dict]:
     """The tests of a set, held to what asking and comparing needs. A refusal names the place and what is wrong there."""
     def wrong(what: str) -> QuestionError:
-        return QuestionError(f"{where} cannot be used as a question set, because {what}.")
+        return QuestionError(f"OIV cannot use {where} as a question set, because {what}.")
 
     if not isinstance(tests, dict):
         raise wrong("it holds no table of tests")
@@ -117,7 +117,7 @@ def _held(tests, where: str) -> dict[str, dict]:
             questions.append({"id": whole(name), "text": whole(text)})
         out[test] = {"temperature": float(temperature), "max_tokens": int(longest), "statistics": list(statistics), "questions": questions}
     if not seen:
-        raise wrong("there is no question in it")
+        raise wrong("it holds no question")
     return out
 
 
@@ -125,9 +125,9 @@ def _read(path: Path) -> dict:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except OSError as error:
-        raise QuestionError(f"The question file {path} could not be read ({reason(error)}).") from None
+        raise QuestionError(f"OIV could not read the question file {path} ({reason(error)}).") from None
     except (ValueError, RecursionError):
-        raise QuestionError(f"The question file {path} is not JSON in UTF-8.") from None
+        raise QuestionError(f"The question file {path} holds no JSON in UTF-8.") from None
     if not isinstance(data, dict):
         raise QuestionError(f"The question file {path} holds no table of tests.")
     return data
@@ -169,7 +169,7 @@ def of_session(session: Session, limit: int | None = None) -> QuestionSet:
     With a limit, the questions are taken from the session's tests in turns, so that a short set holds something of each.
     """
     if session.questions is None:
-        raise QuestionError("This session keeps no text of its questions, because its source names no question file, so they cannot be asked "
+        raise QuestionError("This session keeps no text of its questions, because its source names no question file. OIV cannot ask them "
                             "again. Name the file as questions under the source in the config.")
     declared = _read(session.questions).get("tests")
     tests: dict[str, dict] = {}
@@ -184,7 +184,7 @@ def of_session(session: Session, limit: int | None = None) -> QuestionSet:
             tests[test] = {**turn.settings, "statistics": spec.get("statistics") if isinstance(spec, dict) else None, "questions": []}
         tests[test]["questions"].append({"id": turn.question, "text": turn.prompt})
     if not tests:
-        raise QuestionError(f"None of the questions this session asked is in the question file {session.questions}, so they cannot be asked again.")
+        raise QuestionError(f"The question file {session.questions} holds none of the questions this session asked, so OIV cannot ask them again.")
     held = _held(tests, "This session")
     return QuestionSet(getattr(session, "title", None) or session.route, held if limit is None else _in_turns(held, limit))
 
@@ -265,7 +265,7 @@ def _combined(rng: random.Random, wanted: int, known: set[str], form: str, *list
         if _key(text) not in known:
             out.append(text)
     if len(out) < wanted:
-        raise QuestionError(f"The word lists hold at most {total:,} questions of one kind, and {wanted:,} new ones were asked for. Ask for fewer.")
+        raise QuestionError(f"The word lists hold at most {total:,} questions of one kind. You asked for {wanted:,} new ones. Ask for fewer.")
     return out[:max(0, wanted)]
 
 
