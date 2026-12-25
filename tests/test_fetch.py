@@ -1230,7 +1230,7 @@ def test_a_word_the_fetch_command_does_not_know_is_refused_and_never_repeated(se
     if "token" in what:
         assert "no --token flag" in err and "--token-file" in err and "file" in err.split("error")[1]
     else:
-        assert ("--ony" in err) is ("flag" in what) and "not repeated" in err
+        assert ("--ony" in err) is ("flag" in what) and "does not repeat" in err
 
 
 # the rest of the program ------------------------------------------------------------------

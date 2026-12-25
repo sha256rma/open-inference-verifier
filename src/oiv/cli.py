@@ -19,7 +19,7 @@ from oiv.store import CacheError
 HOST = "127.0.0.1"
 PROGRAMS = ("opencode",)  # what the studio can be put in front of
 # What a command says when it is stopped from the keyboard before it has anything to count.
-STOPPED = {"replay": "Stopped before any session was replayed.", "validate": "Stopped. No table was saved."}
+STOPPED = {"replay": "OIV stopped before it replayed any session.", "validate": "Stopped. OIV saved no table."}
 
 
 def _port(text: str) -> int:
@@ -33,15 +33,15 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("studio", "Open the local studio in a browser."),
                        ("replay", "Replay every past session through the rules and print the results."),
-                       ("validate", "Hold the mechanisms against stored scores from an earlier scoring run."),
+                       ("validate", "Compare the mechanisms with stored scores from an earlier scoring run."),
                        ("fetch", "Fetch references from a reference service into folders on this machine."),
-                       ("connect", "Have OpenCode send its calls to OpenRouter through the studio, which refuses a call to a host that did not pass."),
-                       ("disconnect", "Have OpenCode call OpenRouter directly again, as it did before the studio was put in between.")):
+                       ("connect", "Send OpenCode's calls to OpenRouter through the studio. The studio stops a call to a host that failed."),
+                       ("disconnect", "Let OpenCode call OpenRouter directly again.")):
         # fetch takes no shortened flags, so that --token is never read as --token-file
         command = commands.add_parser(name, help=text, description=text, allow_abbrev=name != "fetch")
         command.add_argument("--config", type=Path, default=None, help="config file (default ~/.config/oiv/config.toml)")
         if name in ("connect", "disconnect"):
-            command.add_argument("program", nargs="?", choices=PROGRAMS, default=PROGRAMS[0], help="the program, and opencode is the one there is")
+            command.add_argument("program", nargs="?", choices=PROGRAMS, default=PROGRAMS[0], help="the program to connect (only opencode)")
         if name == "connect":
             command.add_argument("--port", type=_port, default=None, help="port the studio runs on (default from the config, 8740)")
         if name == "studio":
@@ -51,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--workers", type=int, default=None, help="worker processes (0 replays in this process)")
             command.add_argument("--json", action="store_true", help="print results as JSON")
         if name == "validate":
-            command.add_argument("--all", action="store_true", help="list every session, not only those that differ")
+            command.add_argument("--all", action="store_true", help="list every session (without this, only sessions that differ show)")
         if name == "fetch":
             command.add_argument("--url", default=None, help="address of the service's list of references (default from [service] in the config)")
             command.add_argument("--token-file", type=Path, default=None, help="file that holds the service's token (default from [service] in the config)")
@@ -74,14 +74,14 @@ def _never_repeat_a_word(command: argparse.ArgumentParser) -> None:
             # only what reads as the name of a flag is shown, and never what follows a "="
             flags = sorted({word.split("=", 1)[0] for word in unknown if re.fullmatch(r"--[a-z][a-z-]{0,30}(=.*)?", word, re.DOTALL)})
             if any(flag.startswith("--token") for flag in flags):
-                command.error("The fetch command has no --token flag, because a token typed on a command line stays in the "
-                              "shell's history and can be read by other programs on this machine. Save the token in a file "
-                              "and name the file with --token-file.")
+                command.error("The fetch command has no --token flag. A token typed on a command line stays in the "
+                              "shell's history, and other programs on this machine can read it. Save the token in a file. "
+                              "Name the file with --token-file.")
             others = sum(1 for word in unknown if word.split("=", 1)[0] not in flags)
             named = flags + ([f"{others} {'other ' if flags else ''}word{'' if others == 1 else 's'}{'' if flags else ' it was given'}"]
                              if others else [])
             command.error(f"The fetch command does not know {' and '.join([', '.join(named[:-1]), named[-1]] if named[:-1] else named)}. "
-                          "A word it does not know is not repeated here, since it may be a token.")
+                          "It does not repeat an unknown word, since the word may be a token.")
         return namespace, unknown
 
     command.parse_known_args = parse_known_args
@@ -102,11 +102,11 @@ def _replay(args, path: Path) -> int:
     try:
         seconds = workspace.run(workers=args.workers) if todo else 0.0
     except KeyboardInterrupt:
-        print(f"Stopped. {kept()} of {todo} sessions replayed and kept.", file=sys.stderr)
+        print(f"Stopped. OIV replayed and kept {kept()} of {todo} sessions.", file=sys.stderr)
         return 130
     except BrokenProcessPool:  # a worker was ended from outside, as a system does to a process when memory runs out
-        print(f"A worker process stopped before its work was done. {kept()} of {todo} sessions were replayed and kept. "
-              "Run the command again to carry on from there, with a smaller --workers if memory was short.", file=sys.stderr)
+        print(f"A worker process stopped before it finished. OIV replayed and kept {kept()} of {todo} sessions. "
+              "Run the command again to carry on. Use a smaller --workers if memory ran short.", file=sys.stderr)
         return 1
     verdicts = Counter(o.verdict.text for o in workspace.outcomes.values())
     if args.json:
@@ -125,7 +125,7 @@ def _replay(args, path: Path) -> int:
         print(f"{text}  {count}")
     for session in workspace.sessions:
         if session.error:
-            print(f"Not read: {session.error}", file=sys.stderr)
+            print(f"OIV skipped a session. {session.error}", file=sys.stderr)
     return 0
 
 
@@ -150,7 +150,7 @@ def _validate(args, path: Path) -> int:
     print(render(report, every_row=args.all), end="")
     if report.sections:
         _save_privately(config.cache / "validation.txt", render(report, every_row=True))
-        print(f"Full table saved to {config.cache / 'validation.txt'}")
+        print(f"OIV saved the full table to {config.cache / 'validation.txt'}")
     return 0 if report.agrees else 1
 
 
@@ -177,7 +177,7 @@ def _studio(args, path: Path) -> int:
     port = args.port or config.port
     taken = _refused(port)
     if taken:  # said before anything opens, since a browser would show whatever answers on that port
-        print(f"Port {port} cannot be used ({taken}). Stop a studio that still runs there, or name another port with --port.", file=sys.stderr)
+        print(f"OIV cannot use port {port} ({taken}). Stop a studio that still runs there, or name another port with --port.", file=sys.stderr)
         return 1
     opencode_config.refresh(f"http://{HOST}:{port}/v1", Home(config.data))
     app = create_app(path)
@@ -185,7 +185,7 @@ def _studio(args, path: Path) -> int:
         import threading
         import webbrowser
         threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{port}/")).start()
-    print(f"The studio is at http://{HOST}:{port}. Stop it with Ctrl-C.", flush=True)
+    print(f"The studio runs at http://{HOST}:{port}. Stop it with Ctrl-C.", flush=True)
     try:
         uvicorn.run(app, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)  # a call that goes on would keep it waiting
     finally:  # the server hands a stop from the keyboard back once it has closed, so every ending comes through here
@@ -203,7 +203,7 @@ def _connect(args, path: Path) -> int:
     except OSError as error:
         print(f"OpenCode's plugin folder could not be written ({error.strerror or error}).", file=sys.stderr)
         return 1
-    print(f"OpenCode is connected. Its calls to OpenRouter go through the studio at http://{HOST}:{port} from now on.")
+    print(f"OpenCode now sends its calls to OpenRouter through the studio at http://{HOST}:{port} from now on.")
     if not _refused(port):
         print("Nothing runs at that address yet. Start the studio with  oiv studio  or name the port it runs on with --port")
     return 0
@@ -214,9 +214,9 @@ def _disconnect(args, path: Path) -> int:
     try:
         connected = opencode_config.put_back(Home(config.data), f"http://{HOST}:{config.port}/v1")
     except OSError as error:
-        print(f"OpenCode could not be disconnected ({error.strerror or error}).", file=sys.stderr)
+        print(f"OIV could not disconnect OpenCode ({error.strerror or error}).", file=sys.stderr)
         return 1
-    print("OpenCode calls OpenRouter directly again." if connected else "OpenCode was not connected to the studio, so nothing was changed.")
+    print("OpenCode calls OpenRouter directly again." if connected else "OpenCode is not connected to the studio, so OIV changed nothing.")
     return 0
 
 
@@ -255,13 +255,13 @@ def _fetch(args, path: Path) -> int:
 
     config = load_config(path)
     url, token_file = args.url or config.service_url, args.token_file or config.service_token_file
-    for value, what, flag, key in ((url, "The service's address", "--url", "url"),
-                                   (token_file, "The file with the service's token", "--token-file", "token_file")):
+    for value, what, flag, key in ((url, "service address", "--url", "url"),
+                                   (token_file, "token file", "--token-file", "token_file")):
         if not value:
-            print(f"{what} is not set. Pass {flag}, or set {key} under [service] in {path}.", file=sys.stderr)
+            print(f"OIV has no {what}. Pass {flag}, or set {key} under [service] in {path}.", file=sys.stderr)
             return 2
     if open_to_others(token_file):
-        print(f"The token file {token_file} can be read by other accounts on this machine. Run "
+        print(f"On this machine, other accounts can read the token file {token_file}. Run "
               f"chmod 600 {shlex.quote(str(Path(token_file).expanduser()))} to keep it to this account.", file=sys.stderr)
     try:
         fetched = fetch(url, token_file, args.into or config.cache / "references", only=args.only)
@@ -274,8 +274,8 @@ def _fetch(args, path: Path) -> int:
     for f in fetched:
         if f.reasoning_before is not None and f.reasoning_before != f.reasoning:
             before, now = ("reasoning on" if on else "reasoning off" for on in (f.reasoning_before, f.reasoning))
-            say(f"{f.id} was collected with {before} in the copy this fetch replaced and with {now} in the new one. Sessions are "
-                "paired by model and reasoning mode, so it is paired with other sessions from now on.")
+            say(f"{f.id} had {before} in the copy this fetch replaced. The new copy has {now}. OIV pairs sessions by "
+                "model and reasoning mode, so other sessions get paired with it from now on.")
     # The config needs no change only where its entry for the folder states nothing the folder now gives otherwise.
     entries = {(r.id, r.path.resolve()): r for r in reversed(config.references) if r.adapter == "folder" and r.path}
     new, replace, keep, agree = [], [], [], []
@@ -289,16 +289,16 @@ def _fetch(args, path: Path) -> int:
     shown = lambda value: "none" if value is None else json.dumps(value, ensure_ascii=False)
     if new:
         one = len(new) == 1
-        say(f"\nTo use {'it' if one else 'them'}, put {'this entry' if one else 'these entries'} in {path}, in place of any entry "
-            "with the same id. A session is paired with the first reference listed for its model and reasoning mode.\n")
+        say(f"\nTo use {'it' if one else 'them'}, put {'this entry' if one else 'these entries'} in {path}. Replace any entry "
+            "with the same id. OIV pairs a session with the first reference listed for its model and reasoning mode.\n")
         say("\n".join(entry(f) for f, _, _ in new), end="")
     for f, ours, settings in replace:
         gives = " and ".join(f"gives {s} as {shown(getattr(ours, s))} where the folder now gives {shown(getattr(f, s))}" for s in settings)
-        say(f"\nThe entry for {f.id} in {path} {gives}. The folder says what its answers are and the next replay would refuse "
-            f"the config, so put this entry in place of it.\n\n{entry(f)}", end="")
+        say(f"\nThe entry for {f.id} in {path} {gives}. The folder says what its answers are, and the next replay would refuse "
+            f"the config. Put this entry in place of it.\n\n{entry(f)}", end="")
     for f, ours, settings in keep:
         say(f"\nThe folder for {f.id} now gives another {' and another '.join(settings)} than its entry in {path}. The config "
-            f"keeps its own, and this is the entry as the folder has it.\n\n{entry(f)}", end="")
+            f"keeps its own. This is the entry as the folder has it.\n\n{entry(f)}", end="")
     if agree:
         one = len(agree) == 1
         say(f"\nThe {'entry' if one else 'entries'} for {', '.join(f.id for f, _, _ in agree)} in {path} "
@@ -309,7 +309,7 @@ def _fetch(args, path: Path) -> int:
 def _first_config(path: Path) -> None:
     """Writes the example config where there is none, so that a first start needs no file copied by hand."""
     write_private(path, shipped.place("config.example.toml").read_text(encoding="utf-8"))
-    print(f"There was no config yet, so the example was written to {path}. It lists the sessions OpenCode saves on this machine.", flush=True)
+    print(f"OIV found no config yet, so it wrote the example to {path}. The example lists the sessions OpenCode saves on this machine.", flush=True)
 
 
 def _without_config(args, path: Path) -> str:
@@ -323,7 +323,7 @@ def _without_config(args, path: Path) -> str:
         try:
             _first_config(path)
         except OSError as error:
-            return f"No config file at {path}, and none could be written there ({error.strerror or error})."
+            return f"No config file at {path}, and OIV could not write one there ({error.strerror or error})."
     return ""
 
 

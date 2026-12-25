@@ -50,7 +50,7 @@ def test_the_help_promises_no_more_than_a_call_that_is_not_sent(capsys):
         with pytest.raises(SystemExit):
             cli.build_parser().parse_args(words)
         said = " ".join(capsys.readouterr().out.split())
-        assert "refuses a call to a host that did not pass" in said, words
+        assert "stops a call to a host that failed" in said, words
         assert "paid only" not in said and "pay back" not in said, "the calls before a verification that failed were paid"
 
 
@@ -70,7 +70,7 @@ def test_a_port_that_is_taken_ends_the_studio_in_one_line_and_opens_no_browser(t
         port = other.getsockname()[1]
         assert cli.main(["studio", "--config", str(root / "config.toml"), "--port", str(port)]) == 1
         printed = capsys.readouterr()
-        assert printed.err.startswith(f"Port {port} cannot be used (") and "--port" in printed.err and printed.err.count("\n") == 1
+        assert printed.err.startswith(f"OIV cannot use port {port} (") and "--port" in printed.err and printed.err.count("\n") == 1
         assert printed.out == "" and started == opened == []
     assert cli.main(["studio", "--config", str(root / "config.toml"), "--port", str(port)]) == 0     # it is free again
     assert started == [port] and opened == [f"http://127.0.0.1:{port}/"]
@@ -185,7 +185,7 @@ def test_opencode_is_connected_from_the_command_line(nobody, tmp_path, capsys):
     assert cli.main(["connect", "opencode", "--config", str(config)]) == 0
     printed = capsys.readouterr()
     assert kept(nobody)["address"] == f"http://127.0.0.1:{port}/v1"
-    assert f"OpenCode is connected. Its calls to OpenRouter go through the studio at http://127.0.0.1:{port} from now on." in printed.out
+    assert f"OpenCode now sends its calls to OpenRouter through the studio at http://127.0.0.1:{port} from now on." in printed.out
     assert "oiv studio" in printed.out and printed.err == "", "nothing runs there yet, so it says how to start the studio"
     with socket.socket() as studio:
         studio.bind(("127.0.0.1", port))
@@ -251,7 +251,7 @@ def test_a_folder_that_cannot_be_deleted_ends_disconnect_in_one_line_that_names_
     finally:
         plugins.chmod(0o700)
     printed = capsys.readouterr()
-    assert printed.out == "" and printed.err.count("\n") == 1 and printed.err.startswith("OpenCode could not be disconnected (")
+    assert printed.out == "" and printed.err.count("\n") == 1 and printed.err.startswith("OIV could not disconnect OpenCode (")
     assert sorted(one.name for one in plugin(nobody).iterdir()) == ["oiv.json", "server.js", "tui.js"], "no half of it was taken away"
     assert cli.main(["disconnect", "opencode"]) == 0 and not plugin(nobody).exists(), "and the next try finds it whole"
 
@@ -310,7 +310,7 @@ def test_a_studio_says_where_it_is_and_how_to_stop_it(person, monkeypatch, capsy
     monkeypatch.setattr("uvicorn.run", lambda *_, **named: served.append(capsys.readouterr().out))
     port = free_port()
     assert cli.main(["studio", "--no-browser", "--port", str(port), "--config", str(person)]) == 0
-    assert served == [f"The studio is at http://127.0.0.1:{port}. Stop it with Ctrl-C.\n"], "it is said before the first page is served"
+    assert served == [f"The studio runs at http://127.0.0.1:{port}. Stop it with Ctrl-C.\n"], "it is said before the first page is served"
 
 
 def test_a_studio_that_starts_brings_the_plugin_and_its_side_of_the_secret_up_to_date(person, monkeypatch, capsys):
@@ -332,7 +332,7 @@ def test_the_first_start_of_the_studio_writes_the_example_config_and_says_so(nob
     assert cli.main(["studio", "--no-browser", "--port", str(free_port())]) == 0
     printed = capsys.readouterr()
     assert written.read_text(encoding="utf-8") == EXAMPLE.read_text(encoding="utf-8") and written.stat().st_mode & 0o777 == 0o600
-    assert f"There was no config yet, so the example was written to {written}." in printed.out and "OpenCode" in printed.out
+    assert f"OIV found no config yet, so it wrote the example to {written}." in printed.out and "OpenCode" in printed.out
     assert cli.main(["studio", "--no-browser", "--port", str(free_port())]) == 0
     assert "no config" not in capsys.readouterr().out, "the second start finds it and says nothing"
 

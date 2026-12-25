@@ -536,8 +536,8 @@ def test_the_studio_says_of_a_disk_that_is_full_when_a_page_needs_the_cache_what
 
 
 # worker processes that are gone -----------------------------------------------------------
-GONE = ("A worker process stopped before its work was done. {} of {} sessions were replayed and kept. "
-        "Run the command again to carry on from there, with a smaller --workers if memory was short.\n")
+GONE = ("A worker process stopped before it finished. OIV replayed and kept {} of {} sessions. "
+        "Run the command again to carry on. Use a smaller --workers if memory ran short.\n")
 
 
 class WorkersGone:
@@ -1149,7 +1149,7 @@ def test_the_replay_command_says_which_files_it_could_not_read_and_why(world, ca
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 0
     printed = capsys.readouterr()
     assert "This file could not be read  1" in printed.out
-    assert printed.err == f"Not read: audit1/{ALPHA}.jsonl, line 5: pt holds text where a number is meant\n"
+    assert printed.err == f"OIV skipped a session. audit1/{ALPHA}.jsonl, line 5: pt holds text where a number is meant\n"
     assert cli.main(["replay", "--config", str(config), "--workers", "0", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)["sessions"]
     assert sorted(str(row["error"]) for row in rows) == [
@@ -1170,7 +1170,7 @@ def test_a_replay_stopped_from_the_keyboard_keeps_what_was_done_and_says_so_in_o
     monkeypatch.setattr(pipeline, "replay_session", stopped_at_the_second)
     assert stopped(["replay", "--config", str(config), "--workers", "0"]) == 130
     printed = capsys.readouterr()
-    assert printed.err == "Stopped. 1 of 2 sessions replayed and kept.\n" and printed.out == ""
+    assert printed.err == "Stopped. OIV replayed and kept 1 of 2 sessions.\n" and printed.out == ""
     assert len(Store(world / "cache" / "oiv.sqlite").keys("replay")) == 1
 
 
@@ -1183,7 +1183,7 @@ def test_ctrl_c_while_the_sessions_are_read_ends_the_command_in_one_line(world, 
     monkeypatch.setitem(pipeline.READERS, "probe-runs", interrupted)
     assert stopped(["replay", "--config", str(config)]) == 130
     printed = capsys.readouterr()
-    assert printed.err == "Stopped before any session was replayed.\n" and printed.out == ""
+    assert printed.err == "OIV stopped before it replayed any session.\n" and printed.out == ""
 
 
 def test_ctrl_c_in_validate_ends_the_command_in_one_line(world, monkeypatch, capsys):
@@ -1195,7 +1195,7 @@ def test_ctrl_c_in_validate_ends_the_command_in_one_line(world, monkeypatch, cap
     monkeypatch.setattr(validation, "validate", interrupted)
     assert stopped(["validate", "--config", str(tiny(world))]) == 130
     printed = capsys.readouterr()
-    assert printed.err == "Stopped. No table was saved.\n" and printed.out == ""
+    assert printed.err == "Stopped. OIV saved no table.\n" and printed.out == ""
     assert not (world / "cache" / "validation.txt").exists()
 
 
@@ -1272,7 +1272,7 @@ def test_ctrl_c_ends_a_replay_and_its_workers_at_once_and_keeps_what_was_done(tm
             os.killpg(group, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    said = re.fullmatch(r"Stopped\. (\d+) of 27 sessions replayed and kept\.\n", err)
+    said = re.fullmatch(r"Stopped\. OIV replayed and kept (\d+) of 27 sessions\.\n", err)
     assert process.returncode == 130 and said and out == "", (process.returncode, out, err)
     done = int(said.group(1))
     assert 2 <= done < 27 and done <= kept_replays(cache) <= done + 1
@@ -1391,7 +1391,7 @@ def test_the_saved_validation_table_and_a_folder_made_for_it_are_private(world, 
     finally:
         os.umask(usual)
     assert saved.read_text(encoding="utf-8") == validation.render(a_report(), every_row=True)
-    assert f"Full table saved to {saved}" in capsys.readouterr().out
+    assert f"OIV saved the full table to {saved}" in capsys.readouterr().out
     assert stat.S_IMODE(os.stat(saved).st_mode) == 0o600 and stat.S_IMODE(os.stat(saved.parent).st_mode) == 0o700
 
 
