@@ -12,7 +12,7 @@
         {% for value, (title, text) in cheats.items() %}{{ ui.choice("how", value, title, text, checked=value == chosen) }}{% endfor %}
       </div>
       <button class="button main wide large" type="submit" name="do" value="run"{% if state == "running" %} disabled{% endif %}>Run the attack</button>
-      <p class="under small soft">It works on a copy on this machine. Nothing is sent.</p>
+      <p class="under small soft">It works on a copy on this machine. OIV sends nothing.</p>
     </form>
     <section class="box shown" aria-label="Result">
     {% if state == "failed" %}

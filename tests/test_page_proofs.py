@@ -174,7 +174,7 @@ def test_a_changed_answer_and_a_changed_proof_are_caught(client, how):
     assert f"/attack?report={report}" in page(client, "/attack")
     assert "Holds" in words(re.search(rf'(?s)<a class="pick" href="/attack\?report={report}".*?</a>', page(client, "/attack"))[0])
     text = page(client, f"/attack?report={report}")
-    assert "One letter of the answer is changed" in words(text) and "One byte of the proof is changed" in words(text) and "Holds" in words(text)
+    assert "OIV changes one letter of the answer" in words(text) and "OIV changes one byte of the proof" in words(text) and "Holds" in words(text)
     said = words(page(client, finish(client, "/attack", report=report, how=how, do="run")))
     assert "Caught" in said and "the proof does not hold" in said
     assert (proof_of(client).path / "answer.txt").read_text() == "A ripe pear"
@@ -300,7 +300,7 @@ def test_a_copy_that_is_refused_for_its_fingerprints_shows_nothing_about_the_cha
 def test_a_session_that_is_gone_cannot_be_attacked(client):
     report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
     shutil.rmtree(proof_of(client).path)
-    assert "not there any more" in words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
+    assert "OIV no longer has this answer" in words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
 
 
 def test_a_report_of_an_earlier_version_that_differs_says_that_the_proof_of_the_original_did_not_hold(client):

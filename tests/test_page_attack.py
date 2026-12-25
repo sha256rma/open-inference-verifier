@@ -16,8 +16,8 @@ from studio_kit import page, session_id, start, words
 TEXT, TOKENS, FIRST = "text-audit:text-audit", "token-count:token-count", "first-token:first-token"
 LINES = ["10", "15", "20", "25", "30", "40"]
 NOTE = "What a host reports about itself decides nothing, so this mark changes no outcome."
-NO_LINE = "The line can be set between 10 and 40 points."
-PARTS = "No honest run could be used for these sessions, so they are parts of the reference itself, each held against the rest of it."
+NO_LINE = "Set the line between 10 and 40 points."
+PARTS = "OIV found no honest run to use. It took these sessions from the reference itself and compares each with the rest of it."
 
 
 def answered_by_another(root, name="delta", count=16, questions=None):
@@ -100,7 +100,7 @@ def count(text, lane):
 
 def in_use(text):
     """True when the page says that the mark under the slider is the one a verification uses."""
-    return re.search(r'<p class="in-use soft"( hidden)?>This mark is in use\.</p>', text).group(1) is None
+    return re.search(r'<p class="in-use soft"( hidden)?>You use this mark\.</p>', text).group(1) is None
 
 
 def verdict(text):
@@ -140,6 +140,7 @@ def test_without_a_verified_session_the_page_leads_to_the_sessions(tmp_path):
 def test_verified_sessions_are_there_to_pick_from(plain):
     client, report = plain
     text = page(client, "/attack")
+    assert "Find out if a mechanism is too strict or too loose. Pick a verified session to start from." in words(text)
     card = re.search(rf'(?s)<a class="pick" href="/attack\?report={report}".*?</a>', text).group(0)
     assert "Maker" in words(card) and "model-x" in words(card) and re.search(r"\d\d:\d\d", words(card)) and "data-outcome" in card
 
@@ -164,7 +165,7 @@ def test_a_report_of_another_kind_is_passed_over(own):
     reports = studio_of(client).reports
     made = reports.save({**reports.load(report), "mechanisms": [{"name": "Proof", "outcome": "match"}], "reference": None})
     assert f"report={made}" not in page(client, "/attack")
-    assert "There is nothing to attack in this report" in words(page(client, f"/attack?report={made}"))
+    assert "This report holds nothing to attack" in words(page(client, f"/attack?report={made}"))
     assert client.post("/attack", data={"report": made, "do": "run"}, follow_redirects=False).status_code == 404
 
 
@@ -387,7 +388,7 @@ def test_a_chart_shows_for_each_line_how_the_sessions_of_each_kind_end(wide):
             assert 100 - 2 * len(tall) <= sum(tall) <= 100, "the parts of a bar fill it, with a gap between two of them"
     assert len(re.findall(r'<div class="ends-bar" data-line="20" aria-current="true">', text)) == 2, "the line in use is marked under both charts"
     said = words(text)
-    assert said.count("Each bar is one line, in points.") == 1
+    assert said.count("Each bar shows one line, in points.") == 1
     heads = re.findall(r'<th scope="col" class="number"><span class="ends-dot" data-ends="(\w+)" title="([^"]+)"></span><span class="hidden-text">([^<]+)</span></th>', text)
     assert heads == [("match", "Matches", "Matches"), ("differs", "Differs", "Differs"), ("unclear", "Can\u2019t tell", "Can\u2019t tell")] * 2, \
         "a column of the table is headed by the dot the chart uses, and by the word for a reader who cannot see it"
@@ -457,7 +458,7 @@ def test_a_saved_answer_gets_past_the_scale(wide, few):
     """Each saved answer is one the real model gave, and the scale takes every answer by itself."""
     client, report, _ = wide
     text = page(client, send(client, report=report, on=TEXT, how="saved", do="run"))
-    assert "A saved answer is repeated" in words(text) and table(text)["20"]["attacked"]["match"] >= 11
+    assert "The host repeats a saved answer" in words(text) and table(text)["20"]["attacked"]["match"] >= 11
 
 
 def test_a_share_of_the_calls_can_be_swapped(own):
@@ -491,7 +492,7 @@ def test_sessions_that_are_parts_of_the_reference_are_called_that(own, monkeypat
     client, report = own
     monkeypatch.setattr(attack, "run", lambda *given, **more: found)
     said = words(page(client, send(client, report=report, on=on, how="other", other=other_model(client), do="run")))
-    assert PARTS in said and "honest runs" not in said
+    assert PARTS + " The model gave all these answers at the same time, so they show nothing that changes over time." in said and "honest runs" not in said
 
 
 # a note and its mark ------------------------------------------------------------------------
@@ -502,7 +503,9 @@ def test_the_result_of_a_note_shows_both_kinds_the_session_and_the_mark(attacked
     assert len(dots(text, "honest")) == len(dots(text, "attacked")) == 100 and "data-live" not in text
     assert len(re.findall(r'class="session-dot"', text)) == 1 and len(re.findall(r'<line class="mark-line"', text)) == 1
     said = words(text)
-    assert "of 100 honest sessions would be found not the same" in said and "of 100 attacked sessions would be found the same" in said
+    assert "of 100 honest sessions would come out not the same" in said and "of 100 attacked sessions would come out the same" in said
+    if on == TOKENS:
+        assert "How many questions the host may count differently and still come out the same." in said
     assert count(text, "attacked") == 0 and re.search(r'<svg class="field" role="img" aria-label="[^"]{40,}"', text)
     assert "Every call goes to model-z" in said and "<table" not in text
     assert re.findall(r'<text class="side-word"[^>]*>([^<]+)</text>', text) == ["Same", "Not the same"]
@@ -590,7 +593,7 @@ def test_the_dots_of_a_note_land_while_it_runs(own, monkeypatch):
     send(client, report=report, on=FIRST, how="other", other=other_model(client), do="run")
     (text,) = seen
     assert "data-live" in text and len(dots(text, "honest")) == 2 and len(dots(text, "attacked")) == 1
-    assert "3 of 200" in words(text) and 'name="at"' not in text and "would be found" not in words(text)
+    assert "3 of 200" in words(text) and 'name="at"' not in text and "would end" not in words(text)
 
 
 def test_an_attack_that_cannot_run_says_why(own):

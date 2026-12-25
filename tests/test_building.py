@@ -66,7 +66,7 @@ def test_a_mechanism_is_built_from_a_host_somebody_trusts(world):
     assert len(info.questions) == 10 and info.facts["answers"] == 140 and len(sent) == 200 and all(info.usable.values())
     assert set(info.held_each.values()) == {14}, "the reference's own run holds what the text audit reads"
     said = [said for said, _ in told if said]
-    assert said[0] == "The model is writing new questions" and "Asking Alpha" in said and said[-1] == "Done"
+    assert said[0] == "The model writes new questions" and "Asking Alpha" in said and said[-1] == "Done"
     assert "Asking Alpha again, to see how much its token probabilities vary" in said
     views = [view for _, view in told]
     assert views[-1]["answers"] == views[-1]["total"] == 200 and all(a["answers"] <= b["answers"] for a, b in zip(views, views[1:]))
@@ -197,7 +197,7 @@ def test_it_can_be_stopped_and_goes_on_from_there(world):
                 job.stop.set()
 
         job.tell = watch
-        with pytest.raises(NotBuilt, match="kept"):
+        with pytest.raises(NotBuilt, match="keeps what came so far"):
             building.from_host(library, wanted, job)
         asked = len([a for a in host.requests if not a.body["messages"][0]["content"].startswith("Write")])
         assert 60 <= asked < 200 and not library.home.settings().get("mechanisms")

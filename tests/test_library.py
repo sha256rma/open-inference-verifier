@@ -108,10 +108,10 @@ def test_a_mechanism_is_switched_off_and_on_again(world):
 def test_the_text_audit_is_what_decides_and_the_other_two_are_notes(world):
     library, _ = open_library(world)
     what = {m.id: m.what for m in library.mechanisms()}
-    assert what["text-audit"].endswith("It is what decides.") and "decides nothing" not in what["text-audit"]
-    assert all(what[note].endswith("It is a note and decides nothing.") and "the host reports" in what[note] for note in ("token-count", "first-token"))
+    assert what["text-audit"].endswith("This mechanism decides.") and "decides nothing" not in what["text-audit"]
+    assert all(what[note].endswith("It gives a note and decides nothing.") and "the host reports" in what[note] for note in ("token-count", "first-token"))
     needs = {m.id: m.needs for m in library.mechanisms()}
-    assert "two answers" not in needs["text-audit"] and needs["text-audit"].startswith("Answers to many of the questions")
+    assert "two answers" not in needs["text-audit"] and needs["text-audit"].startswith("Answers to many questions of the reference")
     made = build_own(library, methods=["token-count", "text-audit"])
     assert made.what == f"{what['token-count']} {what['text-audit']}" and made.needs == f"{needs['token-count']}. {needs['text-audit']}."
     alone = library.add("Alone", ["text-audit"], made.reference)
@@ -148,7 +148,7 @@ def test_a_line_the_scale_does_not_have_is_refused_in_a_sentence(world, line):
     for mechanism in ("text-audit", made.id):
         with pytest.raises(NotALine) as refused:
             library.set_mark(mechanism, "text-audit", line)
-        assert str(refused.value) == "The line can be set between 10 and 40 points."
+        assert str(refused.value) == "Set the line between 10 and 40 points."
     assert marks_of(library) == {"text-audit": 30.0} and marks_of(library, made.id) == {}, "what was there stays"
 
 
@@ -215,7 +215,7 @@ def test_a_session_that_is_the_references_own_run(world):
     write_jsonl(world / "runs" / "own.jsonl", [line(a.question, a.text, ts=1.0 + i, pt=12) for i, a in enumerate(whole.run.answers)])
     library, sessions = open_library(world)
     choices = library.choices(sessions["own"], asked(sessions["own"]))
-    assert {c.how for c in choices} == {"cannot"} and "own answers" in choices[0].why
+    assert {c.how for c in choices} == {"cannot"} and "come from the reference itself" in choices[0].why
 
 
 def test_a_session_that_asked_other_questions(world):
@@ -350,7 +350,7 @@ def test_a_reference_that_was_deleted_since_is_named_and_is_no_fault_of_the_conf
     info = library.info("mine")
     library.remove_reference("mine")
     for again in (lambda: library.judge(info), lambda: library.info("mine")):
-        with pytest.raises(Unloadable, match="'mine' is not there any more"):
+        with pytest.raises(Unloadable, match="'mine' no longer exists"):
             again()
 
 

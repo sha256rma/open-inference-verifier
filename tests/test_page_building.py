@@ -71,7 +71,7 @@ def test_the_first_step_says_what_can_be_compared_and_what_it_needs(world):
     text = page(world, NEW)
     said = words(text)
     assert "Add a mechanism" in said and "Step 1 of 4" in said and "Needs token probabilities, which some hosts report." in said
-    assert said.count("It is a note and decides nothing.") == 2 and said.count("It is what decides.") == 1 and "two answers" not in said
+    assert said.count("It gives a note and decides nothing.") == 2 and said.count("This mechanism decides.") == 1 and "two answers" not in said
     assert "The text audit reads a host's answers. The other two compare what a host reports about itself." in said
     assert '<option value="model-x">' in text and 'name="name"' in text and len(re.findall(r'name="method"', text)) == 3
     assert 'aria-current="step"' in text
@@ -162,7 +162,7 @@ def test_the_third_step_shows_the_cost_of_each_size(world, monkeypatch):
     assert "New questions" in said and "10 questions, 100 answers" in said and "20 questions, 240 answers" in said and said.count("At most $0.0") == 3
     assert send(world, step="3", questions="fresh", size="small", go="next") == f"{NEW}?step=4"
     said = words(page(world, f"{NEW}?step=4"))
-    assert "Asks Alpha 10 questions many times over and keeps 100 answers." in said and "It costs at most $0.0" in said and "Nothing from your sessions is sent." in said
+    assert "Asks Alpha 10 questions many times over and keeps 100 answers." in said and "It costs at most $0.0" in said and "OIV sends nothing from your sessions." in said
 
 
 def test_the_first_token_note_adds_the_honest_answers_it_needs_to_what_is_asked(world, monkeypatch):
@@ -188,14 +188,14 @@ def test_a_mechanism_is_built_and_a_past_session_is_verified_with_it(world, monk
         text = page(world, where)
         assert host.requests and all(a.body["provider"] == {"only": ["alpha/us"], "allow_fallbacks": False} for a in host.requests)
     said = words(text)
-    assert "My model X is ready" in said and "It rests on 100 answers to 10 questions from Alpha, and uses token count and text audit." in said
+    assert "My model X is ready" in said and "It holds 100 answers to 10 questions from Alpha and uses token count and text audit." in said
     assert "Verify a session with it" in said
     (made,) = [m for m in library(world).mechanisms() if m.reference]
     assert made.name == "My model X" and library(world).info(made.reference).label == "Alpha"
     assert "My model X" in words(page(world, "/mechanisms"))
     assert '<a class="button" href="/live">' in text and "Open Guardrails" in said and f'href="/mechanisms/references/{made.reference}"' in text
     assert "/live?with=" not in text and "Use it on live calls" not in said, "Guardrails take the model from the call, so no link names a mechanism"
-    assert "There is no session of this model that it can verify yet" in said, "the past ones asked other questions, and nobody knows their hosts"
+    assert "It can verify no session of this model yet" in said, "the past ones asked other questions, and nobody knows their hosts"
     assert "Step 1 of 4" in words(page(world, NEW)), "the next one starts anew"
 
 
@@ -286,7 +286,7 @@ def test_the_questions_of_a_past_session_can_be_asked(world, monkeypatch):
     send(world, step="3", questions="session", asks=chosen, size="small", go="next")
     said = words(page(world, f"{NEW}?step=4"))
     assert f"Asks Alpha {len(QUESTIONS)} questions many times over and keeps {(10 + POOL) * len(QUESTIONS)} answers." in said
-    assert "The questions of the past session are sent, and none of its answers." in said
+    assert "OIV sends the questions of the past session and none of its answers." in said
     monkeypatch.setattr(building, "from_host", lambda library, order, job: building.from_session(
         library, order.name, order.methods, client_session(world, chosen), order.label, job))
     text = page(world, world.post(f"{NEW}/build", follow_redirects=False).headers["location"])

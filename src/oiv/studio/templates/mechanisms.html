@@ -2,12 +2,12 @@
 {% block styles %}<link rel="stylesheet" data-page href="/static/mechanisms.css?v={{ version }}">{% endblock %}
 {% block main %}
 <div class="page"{% if sources|selectattr("busy")|list %} data-live{% endif %}>
-  {% call ui.head("Verification mechanisms", "What a session can be verified with, and whose answers count as the real model's.", "Attest", "shield") %}
+  {% call ui.head("Verification mechanisms", "How OIV verifies a session, and which answers it compares with.", "Attest", "shield") %}
   <a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a>
   {% endcall %}
 
   <section class="sources" aria-label="Reference source">
-    <div class="row apart"><h2>Reference source {{ ui.info("It gives the references, which are answers known to come from the real model. A session is compared with them.") }}</h2>{# They come back with the public call for sources: {% if not adding %}<a class="button quiet" href="/mechanisms?add=source">{{ ui.icon("plus", 17) }}Another source</a>{% endif %} #}</div>
+    <div class="row apart"><h2>Reference source {{ ui.info("A source gives references. They hold answers of the real model. OIV compares each session with them.") }}</h2>{# They come back with the public call for sources: {% if not adding %}<a class="button quiet" href="/mechanisms?add=source">{{ ui.icon("plus", 17) }}Another source</a>{% endif %} #}</div>
     <form class="choices across" method="post" action="/mechanisms/trust">
       {% for s in sources %}
       <label class="choice"><input type="radio" name="source" value="{{ s.id }}"{% if s.chosen %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ s.name }}</span><span class="choice-text">{{ s.text }}</span></span></label>
@@ -16,8 +16,8 @@
     </form>
     {% for s in sources if s.kind == "other" %}
     <div class="row apart source-acts" data-key="{{ s.id }}">
-      {% if s.busy %}<p role="status">Fetching the references of {{ s.name }}.</p>{% elif s.trouble %}<p class="trouble" role="alert">Nothing was fetched from {{ s.name }}. {{ s.trouble }}</p>{% else %}<p class="soft">{{ s.name }} was added here.</p>{% endif %}
-      {% if not s.busy %}<div class="row"><form method="post" action="/mechanisms/sources/{{ s.id }}/fetch"><button class="button" type="submit">{{ ui.icon("refresh", 17) }}Fetch again</button></form><form method="post" action="/mechanisms/sources/{{ s.id }}/remove" data-sure="Remove {{ s.name }}? Its references are deleted from this computer."><button class="button danger" type="submit">Remove</button></form></div>{% endif %}
+      {% if s.busy %}<p role="status">Fetching the references of {{ s.name }}.</p>{% elif s.trouble %}<p class="trouble" role="alert">OIV fetched nothing from {{ s.name }}. {{ s.trouble }}</p>{% else %}<p class="soft">You added {{ s.name }}.</p>{% endif %}
+      {% if not s.busy %}<div class="row"><form method="post" action="/mechanisms/sources/{{ s.id }}/fetch"><button class="button" type="submit">{{ ui.icon("refresh", 17) }}Fetch again</button></form><form method="post" action="/mechanisms/sources/{{ s.id }}/remove" data-sure="Remove {{ s.name }}? OIV deletes its references from this computer."><button class="button danger" type="submit">Remove</button></form></div>{% endif %}
     </div>
     {% endfor %}
     {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
@@ -47,7 +47,7 @@
     <tbody>
     {% for m in rows %}
       <tr data-key="{{ m.id }}">
-        <td><span class="cell-main">{{ m.name }}</span>{% if m.line %} <span class="pill">Line at {{ m.line }} points</span> {{ ui.info("The text audit reads until the evidence is " ~ m.line ~ " points to either side. The usual line is " ~ usual ~ " points.") }}{% endif %}{% if m.marked %} <span class="pill">Own mark</span>{% endif %}<p class="cell-sub">{{ m.what }}</p></td>
+        <td><span class="cell-main">{{ m.name }}</span>{% if m.line %} <span class="pill">Line at {{ m.line }} points</span> {{ ui.info("The text audit reads until the evidence reaches " ~ m.line ~ " points to either side. The usual line lies at " ~ usual ~ " points.") }}{% endif %}{% if m.marked %} <span class="pill">Own mark</span>{% endif %}<p class="cell-sub">{{ m.what }}</p></td>
         <td class="cell-sub">{{ m.needs }}</td>
         <td>{% if m.models.first %}{{ m.models.first|join(", ") }}{% if m.models.rest %} <span class="unbroken"><span class="cell-sub">and {{ m.models.rest|length }} more</span> {{ ui.info(m.models.rest|join(", ")) }}</span>{% endif %}{% else %}<span class="cell-sub">None yet</span>{% endif %}</td>
         <td>{{ m.source }}</td>
@@ -55,7 +55,7 @@
         <td><div class="row-acts"><a class="button" href="/attack?mechanism={{ m.id|urlencode }}">ATTACK</a>{% if m.own or m.line or m.marked %}<details class="menu"><summary aria-label="More for {{ m.name }}">{{ ui.icon("dots") }}</summary><div class="menu-items">
           {% if m.own %}<a href="/mechanisms/references/{{ m.reference|urlencode }}">{{ ui.icon("report", 17) }}Open its reference</a>{% endif %}
           {% if m.line or m.marked %}<form method="post" action="/mechanisms/{{ m.id }}/usual"><button type="submit">{{ ui.icon("refresh", 17) }}Back to the usual {{ "line and mark" if m.line and m.marked else "line" if m.line else "mark" }}</button></form>{% endif %}
-          {% if m.own %}<form method="post" action="/mechanisms/{{ m.id }}/remove" data-sure="Remove {{ m.name }}? Its reference is kept."><button class="danger" type="submit">{{ ui.icon("trash", 17) }}Remove</button></form>{% endif %}
+          {% if m.own %}<form method="post" action="/mechanisms/{{ m.id }}/remove" data-sure="Remove {{ m.name }}? OIV keeps its reference."><button class="danger" type="submit">{{ ui.icon("trash", 17) }}Remove</button></form>{% endif %}
         </div></details>{% endif %}</div></td>
       </tr>
     {% endfor %}

@@ -35,7 +35,7 @@ from oiv.sessions.probe_runs import Session, each_line
 from oiv.verify import METHODS
 from oiv.wire import WireError
 
-KEPT = "What came so far is kept, so building goes on from there when you start it again."
+KEPT = "OIV keeps what came so far. Building goes on from there when you start it again."
 NOTE = "first-token"  # the method the honest answers are for
 EACH = 20  # answers to each question in the reference's own run, at the usual size
 
@@ -146,7 +146,7 @@ def from_host(library: Library, order: Order, job) -> Mechanism:
     questions = _written(order, place)
     try:
         if questions is None:
-            job.tell("The model is writing new questions")
+            job.tell("The model writes new questions")
             questions, spent = fresh(order.host, order.size.words, order.size.texts,
                                      told=lambda count, wanted: job.tell(None, questions=count, wanted=wanted))
             library.home.write(place / "questions.json", "{}")  # makes the folder, for its owner alone
