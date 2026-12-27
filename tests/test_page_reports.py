@@ -79,13 +79,8 @@ def rows(text: str) -> dict[str, str]:
 
 
 def line(row: str) -> str:
-    """What a row says before it is opened."""
-    return words(row[row.index("<summary"):row.index("</summary>")])
-
-
-def lines(row: str) -> list[str]:
-    """What a row says once it is open, one line for each mechanism."""
-    return [words(found) for found in re.findall(r'(?s)<li class="found .*?</li>', row)]
+    """What a row says. All of it is one link to its report."""
+    return words(row[row.index("<a class=\"report-line\""):row.index("</a>")])
 
 
 def plain(text: str) -> str:
@@ -126,29 +121,20 @@ def test_a_row_of_a_report_that_read_no_answer_leaves_the_count_out(bare):
     assert re.fullmatch(r"Alpha model-x Can\u2019t tell 1[56] January 2027, \d\d:\d\d", line(rows(page(bare, "/reports"))[made]))
 
 
-def test_a_row_opens_to_one_line_for_each_mechanism(pressed):
+def test_a_press_on_a_row_opens_its_report_and_no_row_names_a_mechanism(pressed):
     text = page(pressed, "/reports")
-    row = list(rows(text).values())[2]
-    found = lines(row)
-    assert len(found) == 3 and found[2].startswith("First-token probabilities ")
-    assert re.fullmatch(r"Text audit Differs Enough after \d+ answers, at \u2212\d+\.\d points\.", found[0]), "what decides comes first"
-    assert re.search(r"Token count Not the same The count differs on (\d+) of \1 questions, for example 13 where the real model counts 12\.", found[1])
-    assert "<svg" not in re.sub(r'(?s)<svg class="icon.*?</svg>', "", row), "the way the pointer took is on the report's own page"
+    for made, row in rows(text).items():
+        assert re.search(rf'<a class="report-line" href="/reports/{made}">', row) and "<details" not in row
+        assert not re.search("Text audit|Token count|First-token", words(row)), "a regular person need not know these"
+        assert "<svg" not in re.sub(r'(?s)<svg class="icon.*?</svg>', "", row), "the way the pointer took is on the report's own page"
 
 
-def test_a_mechanism_that_could_not_run_has_a_reason(bare):
-    made = keep(bare, mechanisms=[COUNT, SILENT])
-    row = rows(page(bare, "/reports"))[made]
-    assert lines(row) == ["Token count Same The count matches on all 5 questions.", "First-token probabilities Can’t run The host reported no token probabilities."]
-
-
-def test_a_row_has_a_menu(bare):
+def test_a_row_has_a_button_to_download_and_one_to_forget(bare):
     made = keep(bare)
     row = rows(page(bare, "/reports"))[made]
-    menu = row[row.index('<details class="menu"'):]
-    assert words(menu) == "Open Download Forget"
-    assert f'href="/reports/{made}"' in menu and re.search(rf'href="/reports/{made}\.json" download', menu)
-    assert re.search(rf'<form method="post" action="/reports/{made}/forget" data-sure="[^"]+\?[^"]*">', menu)
+    assert re.search(rf'<a class="icon-button" href="/reports/{made}\.json" download aria-label="Download the report on Alpha" title="Download">', row)
+    assert re.search(rf'<form method="post" action="/reports/{made}/forget" data-sure="[^"]+\?[^"]*">', row)
+    assert re.search(r'<button class="icon-button" type="submit" aria-label="Forget the report on Alpha" title="Forget">', row)
 
 
 def test_the_list_can_be_held_to_one_outcome(bare):
@@ -228,10 +214,9 @@ def test_a_report_shows_the_way_the_pointer_took(bare):
 
 
 def test_every_step_of_the_pointer_can_be_read_as_a_table(bare):
-    bare.app.state.studio.owner = True  # the admin sees every mechanism
     box = evidence(page(bare, f"/reports/{keep(bare)}"))
-    folded = re.search(r'(?s)<details class="steps"[^>]*>.*?</details>', box)[0]
-    assert " open" not in folded[:folded.index(">")] and words(folded).startswith("Every step Answer Step Pointer")
+    folded = re.search(r'(?s)<details class="steps[^"]*"[^>]*>.*?</details>', box)[0]
+    assert " open" not in folded[:folded.index(">")] and words(folded).startswith("Every response Response Points Pointer")
     found = [[words(cell) for cell in re.findall(r"(?s)<t[hd][ >].*?</t[hd]>", row)] for row in re.findall(r"(?s)<tr.*?</tr>", folded[folded.index("<tbody>"):])]
     assert len(found) == len(WAY) and found[:3] == [["1", "+1.2", "+1.2"], ["2", "+1.7", "+2.9"], ["3", "\u22120.8", "+2.1"]] and found[-1] == ["9", "+2.9", "+20.4"]
 
@@ -324,7 +309,6 @@ def test_a_report_on_a_proof_reads_in_a_proofs_own_words(bare):
     assert table(text) == [["Proof", "The proof holds.", "Holds"]] and '<section class="box evidence"' not in text
     assert "A proof needs the code of a model you trust." in words(part(text, "What OIV compared with"))
     assert "The proof held, but this report does not say what OIV compared it with." in words(text), "an older report holds no more than that"
-    assert lines(rows(page(bare, "/reports"))[made]) == ["Proof Holds The proof holds."]
     assert "Alpha model-x Holds" in line(rows(page(bare, "/reports"))[made])
 
 

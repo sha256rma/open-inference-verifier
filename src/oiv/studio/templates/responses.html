@@ -1,0 +1,10 @@
+{# Every response of one reading. Without their texts it lists the numbers a report keeps. No text goes on paper. #}
+{% if gone %}<p class="soft steps-gone no-print">{{ gone }}</p>{% endif %}
+<div class="table-wrap{% if texts %} with-texts{% endif %}"><table>
+  <thead><tr><th scope="col" class="number">Response</th>{% if texts %}<th scope="col" class="no-print">Prompt</th><th scope="col" class="no-print">This host</th>{% endif %}<th scope="col" class="number">Points</th><th scope="col" class="number">Pointer</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+  <tr><td class="number">{% if texts %}<a data-response="{{ row.count }}" href="{{ row.address }}">{{ row.count }}</a>{% else %}{{ row.count }}{% endif %}</td>{% if texts %}<td class="no-print"><bdi>{{ row.prompt or "This prompt has no saved text." }}</bdi></td><td class="no-print"><bdi>{{ row.text or "An empty response" }}</bdi></td>{% endif %}<td class="number">{{ row.points }}</td><td class="number">{{ row.pointer }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>

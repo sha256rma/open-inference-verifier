@@ -385,6 +385,25 @@ def test_a_press_asks_the_host_and_judges_what_it_says(wide, monkeypatch, maker,
     assert not any(shown_of(KEY, file.read_text(encoding="utf-8")) for kind in ("runs", "reports") for file in (kept / kind).rglob("*.json*"))
 
 
+def test_what_a_host_said_when_it_was_asked_stands_behind_its_points(wide, monkeypatch):
+    client, chosen, mechanism = wide
+    with Served(Maker(prompt_tokens=13, taste=2), price=(PROMPT, ANSWER), wait=0.02) as host:
+        serve(monkeypatch, host)
+        press(client, chosen, mechanism)
+    (report,) = client.app.state.studio.reports.all()
+    (trail,) = [found["detail"]["trail"] for found in report["mechanisms"] if found["method"] == "text-audit"]
+    said = asking.answers_of(client.app.state.studio.home, report["asked"]["run"])
+    listed = page(client, f"/reports/{report['id']}/responses")
+    assert listed.count("<tr>") == len(trail) + 1 and all(turn.prompt[:60] in html.unescape(listed) for turn in said[:3])
+    first = words(page(client, f"/reports/{report['id']}/responses/1"))
+    assert f"Response 1 of {len(trail)}" in first and said[0].prompt in first and " ".join(said[0].answer.split()) in first and "The real model" in first
+    # Without the run the report keeps its result and its scale, and says that the responses are gone.
+    (file,) = (client.app.state.studio.home.path / "runs").rglob("answers.jsonl")
+    file.unlink()
+    assert "OIV can no longer show the responses." in words(page(client, f"/reports/{report['id']}/responses/1"))
+    assert "Differs" in words(part(page(client, f"/reports/{report['id']}?response=1"), "Result"))
+
+
 @pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="needs a file its owner cannot read")
 def test_what_was_asked_and_cannot_be_opened_any_more_is_told_beside_the_result(wide, monkeypatch):
     client, chosen, mechanism = wide

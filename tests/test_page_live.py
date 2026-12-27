@@ -121,6 +121,17 @@ def test_a_verified_model_shows_its_host_its_result_and_its_hosts(client, settin
     assert "Verify now" in said and "Verify now for at most" not in said, "without a list nobody knows the price"
 
 
+def test_the_report_of_a_guarded_host_opens_each_response_it_gave(client, setting):  # noqa: F811
+    _, behind = setting
+    behind()
+    assert call(client).status_code == 200
+    address = re.search(r'href="(/reports/[\w-]+)"', page(client, LIVE))[1]
+    text = page(client, address)
+    first = re.search(r'data-opens="(\d+)"', text)[1]
+    said = words(page(client, f"{address}/responses/{first}"))
+    assert f"Response {first} of" in said and "This host" in said and "The real model" in said and "no longer" not in said
+
+
 def test_a_model_whose_hosts_differ_is_held_until_somebody_lets_its_calls_through(client, setting):  # noqa: F811
     guard, behind = setting
     router = behind(taste=2)

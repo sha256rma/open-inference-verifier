@@ -480,12 +480,12 @@ def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_
     assert ("the share of the answers to that question that are less usual than it is. To that OIV adds a part of the share that are as usual as it is, "
             "with the new answer among those") in text
     # one word. Pear is held twice and Apple once, so a new word is as usual as Apple, and no answer is less usual
-    assert evidence._Words(["Pear", "Pear", "Apple"]).add("Fig") == (0.0, 0.5)
-    assert evidence._Words(["Pear", "Pear", "Apple"]).add(" pear.") == (0.25, 1.0) and "without case and without punctuation at its edges" in text
+    assert evidence.Words(["Pear", "Pear", "Apple"]).add("Fig") == (0.0, 0.5)
+    assert evidence.Words(["Pear", "Pear", "Apple"]).add(" pear.") == (0.25, 1.0) and "without case and without punctuation at its edges" in text
     # longer answers, place by place over the first characters and no further
-    assert evidence._Texts(["ab", "ab", "zz"]).add("\n ab") == (0.25, 1.0) and "after any white space at its start" in text
+    assert evidence.Texts(["ab", "ab", "zz"]).add("\n ab") == (0.25, 1.0) and "after any white space at its start" in text
     same = "a" * evidence.WIDTH
-    assert evidence._Texts([same + "x", same + "y"]).add(same + "z") == (0.0, 1.0)
+    assert evidence.Texts([same + "x", same + "y"]).add(same + "z") == (0.0, 1.0)
     assert f"over its first {evidence.WIDTH} characters" in text and f"each of the {evidence.WIDTH} places" in text
     # the draw
     seed, question = "0123456789abcdef/session-1", WIDE[0]
@@ -498,7 +498,7 @@ def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_
     assert "one-word" in reference.tests[question.split("-")[0]]["statistics"]
     held = reference.run.texts()[question]
     usual = Counter(held).most_common(1)[0][0]
-    low, high = evidence._Words(held).add(usual)
+    low, high = evidence.Words(held).add(usual)
     reading = Evidence(reference, seed=seed)
     assert reading.add(turns([Answer(question, usual)])[0]) and low < high
     points = rule.points(low + evidence.drawn(seed, question, 0) * (high - low))

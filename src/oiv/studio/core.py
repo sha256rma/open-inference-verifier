@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import NamedTuple
 
@@ -94,6 +95,30 @@ def _version() -> str:
     studio answers than the one its own page came from."""
     files = sorted([*(HERE / "templates").rglob("*.html"), *(HERE / "static").glob("*.css"), *(HERE / "static").glob("*.js")])
     return hashlib.sha256(b"".join(file.read_bytes() for file in files)).hexdigest()[:12]
+
+
+class Kept:
+    """The last few things a page worked out, so that a page that asks again does not work them out again."""
+
+    def __init__(self, most: int):
+        self._most, self._held = most, OrderedDict()
+        self._lock = threading.Lock()  # requests are answered on several threads
+
+    def __len__(self) -> int:
+        return len(self._held)
+
+    def once(self, key: tuple, work):
+        """What is kept under a key, or what `work` finds now."""
+        with self._lock:
+            if key in self._held:
+                self._held.move_to_end(key)
+                return self._held[key]
+        found = work()
+        with self._lock:
+            self._held[key] = found
+            while len(self._held) > self._most:
+                self._held.popitem(last=False)
+        return found
 
 
 class Studio:

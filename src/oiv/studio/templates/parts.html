@@ -62,8 +62,9 @@
 {# What a note found. It is no outcome, so it wears no mark of one. #}
 {% macro noted(kind) %}<span class="noted" data-found="{{ kind }}">{{ words.OUTCOMES.get(kind, kind) }}</span>{% endmacro %}
 
-{# The scale. Where the pointer went between its two lines, one step for each answer. `view` comes from chart.scale. #}
-{% macro scale(view, running=false) %}
+{# The scale. Where the pointer went between its two lines, one step for each answer. `view` comes from chart.scale, and a
+   `mark` on one of the steps from chart.spot. #}
+{% macro scale(view, running=false, mark=none) %}
 {% if view %}
 <svg class="scale{% if running %} running{% endif %}" viewBox="0 0 {{ view.width }} {{ view.height }}" role="img" aria-label="{{ view.said }}" data-scale data-trail="{{ view.trail|join(' ') }}" data-left="{{ view.left }}" data-step="{{ view.step }}" data-top="{{ view.top }}" data-bottom="{{ view.bottom }}" data-reach="{{ view.reach }}">
   <rect class="scale-toward up" x="{{ view.left }}" y="{{ view.top }}" width="{{ view.right - view.left }}" height="{{ view.upper - view.top }}"/>
@@ -81,6 +82,7 @@
   <path class="scale-way" d="{{ view.path }}"/>
   <line class="scale-cross" x1="0" x2="0" y1="{{ view.top }}" y2="{{ view.bottom }}" visibility="hidden"/>
   <circle class="scale-dot" data-side="{{ view.dot.side }}" cx="{{ view.dot.x }}" cy="{{ view.dot.y }}" r="4.5"/>
+  {% if mark %}<circle class="scale-mark" cx="{{ mark.x }}" cy="{{ mark.y }}" r="6" data-side="{{ mark.side }}"/>{% endif %}
   <text class="scale-number" x="{{ view.label.x }}" y="{{ view.label.y }}">{{ view.label.text }}</text>
   {% endif %}
   <text class="scale-count" x="{{ view.count.x }}" y="{{ view.count.y }}" text-anchor="{{ view.count.anchor }}">{{ view.count.text }}</text>

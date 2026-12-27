@@ -14,6 +14,7 @@
     {{ ui.outcome(r.outcome, big=true, proof=r.proofs) }}
     <p class="verdict-said">{{ r.said }}</p>
     {% if r.took %}<p class="verdict-took">{{ r.took }}</p>{% endif %}
+    {% if r.reach %}<p class="verdict-took">{{ r.reach }}</p>{% endif %}
     {% if r.older %}<p class="soft">An earlier version of OIV made this report. Back then every part decided, and none stopped early.</p>{% endif %}
     {% if r.changed %}
     <p class="sealed" data-changed>{{ ui.icon("cross", 16) }}Somebody changed this report after OIV made it. Do not rely on it.</p>
@@ -31,24 +32,32 @@
   <section class="box evidence" aria-label="{{ 'Compared with ' ~ named if named else 'The scale' }}">
     {% if named %}<h2>Compared with {{ named }}</h2>{% endif %}
   {% endif %}
-    {{ ui.scale(part.scale) }}
-    <dl class="facts">
-      <div><dt>Read</dt><dd>{{ part.reading.read }}</dd></div>
-      {% if part.reading.passed %}<div><dt>Passed over</dt><dd>{{ part.reading.passed }}</dd></div>{% endif %}
-      {% if frame.admin %}
-      <div><dt>Lines {{ ui.info("The pointer starts at 0. An answer like the real model's moves it up. Any other answer moves it down. The reading stops at the first line the pointer reaches.") }}</dt><dd>{{ part.reading.lines }}</dd></div>
-      {% if part.reading.seed %}<div><dt>Seed {{ ui.info("It breaks ties between equally common answers. The same answers, comparison and seed always give the same reading.") }}</dt><dd><code>{{ part.reading.seed }}</code></dd></div>{% endif %}
+    <p class="evidence-how">A response the real model often gives moves the pointer up. One it seldom gives moves it down.</p>
+    <div class="evidence-both">
+      <div>
+        {{ ui.scale(part.scale, mark=part.mark) }}
+        <dl class="facts">
+          <div><dt>Read</dt><dd>{{ part.reading.read }}</dd></div>
+          <div><dt>Moves</dt><dd>{{ part.reading.moves }}</dd></div>
+          {% if part.reading.passed %}<div><dt>Passed over</dt><dd>{{ part.reading.passed }}</dd></div>{% endif %}
+          {% if frame.admin %}
+          <div><dt>Lines {{ ui.info("The pointer starts at 0. The reading stops at the first line the pointer reaches.") }}</dt><dd>{{ part.reading.lines }}</dd></div>
+          {% if part.reading.seed %}<div><dt>Seed {{ ui.info("It breaks ties between equally common answers. The same answers, comparison and seed always give the same reading.") }}</dt><dd><code>{{ part.reading.seed }}</code></dd></div>{% endif %}
+          {% endif %}
+        </dl>
+      </div>
+      <div class="response no-print" data-key="response-{{ part.place }}" data-opens="{{ part.chosen }}" data-src="{{ part.links.piece(part.chosen) }}">
+      {% if part.shown %}
+      {% with v = part.shown %}{% include "response.html" %}{% endwith %}
+      {% else %}
+        <p class="soft"><a href="{{ part.links.page(part.chosen) }}">Open the responses</a></p>
       {% endif %}
-    </dl>
-    {% if frame.admin %}
-    <details class="steps" data-prints>
-      <summary>Every step{{ ui.icon("down", 18) }}</summary>
-      <div class="table-wrap"><table>
-        <thead><tr><th scope="col" class="number">Answer</th><th scope="col" class="number">Step</th><th scope="col" class="number">Pointer</th></tr></thead>
-        <tbody>{% for count, step, position in part.reading.steps %}<tr><td class="number">{{ count }}</td><td class="number">{{ step }}</td><td class="number">{{ position }}</td></tr>{% endfor %}</tbody>
-      </table></div>
+      </div><!-- response -->
+    </div>
+    <details class="steps{% if not frame.admin %} no-print{% endif %}"{% if frame.admin %} data-prints{% endif %} data-src="{{ part.links.piece() }}">
+      <summary>Every response{{ ui.icon("down", 18) }}</summary>
+      <div data-body>{% with rows = part.reading.rows, texts = false, gone = "" %}{% include "responses.html" %}{% endwith %}</div>
     </details>
-    {% endif %}
   </section>
   {% endfor %}
 
@@ -131,7 +140,7 @@
       <div><dt>{{ ui.outcome("differs") }}</dt><dd>OIV found a difference from what it compared with. It cannot say why.</dd></div>
       <div><dt>{{ ui.outcome("unclear") }}</dt><dd>The answers ran out before the evidence was enough for either.</dd></div>
     </dl>
-    <p>A host that serves the same model OIV compares with still ends at Differs at most {{ r.chance }}. Verify another session before you act on one result.</p>
+    <p>{% if r.outcome != "differs" or not r.reach %}A host that serves the same model OIV compares with still ends at Differs at most {{ r.chance }}. {% endif %}Verify another session before you act on one result.</p>
     {% endif %}
   </details>
 </div>

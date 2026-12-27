@@ -98,7 +98,7 @@ def test_a_proof_that_holds_against_what_is_trusted_reads_holds_and_is_told_with
     assert "Compared with weights and vouched from your settings file" in held and f"Model {WEIGHTS}" in held and "It shows how a proof is verified." in held
     assert "A proof needs the code of a model you trust. Get it from the model's maker or from somebody else you trust." in held
     assert "Does not hold" in report and "Differs" not in report, "how to read it is told in a proof's own words"
-    (row,) = re.findall(r'(?s)<li class="report" .*?</details>', page(client, "/reports"))
+    (row,) = re.findall(r'(?s)<li class="report" .*?</li>', page(client, "/reports"))
     assert "Holds" in words(row) and "Matches" not in words(row)
 
 

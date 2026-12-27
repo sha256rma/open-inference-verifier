@@ -60,6 +60,11 @@ class Rule:
         place = min(1.0, max(place, 1e-12))
         return -10 * math.log10((1 - self.share) + self.share * self.shape * place ** (self.shape - 1))
 
+    @property
+    def even(self) -> float:
+        """The place that adds nothing. An answer under it moves the pointer down, and one over it moves the pointer up."""
+        return self.shape ** (1 / (1 - self.shape))
+
 
 def drawn(seed: str, question: str, number: int) -> float:
     """A number above 0 and at most 1 that the seed fixes for one answer. It places an answer among its equals."""
@@ -84,7 +89,12 @@ def stop_at(trail: list[float], line: float) -> tuple[str | None, int, float]:
     return None, len(trail), trail[-1] if trail else 0.0
 
 
-class _Words:
+def wants_a_word(tests: dict, question: str) -> bool:
+    """True for a question whose answers are compared by their first word."""
+    return "one-word" in (tests.get(question.split("-")[0]) or {}).get("statistics", [])
+
+
+class Words:
     """The answers to a question that wants one word. An answer is as usual as its word is common among them."""
 
     def __init__(self, held: list[str]):
@@ -101,7 +111,7 @@ class _Words:
         return below / self.size, (below + equal) / self.size
 
 
-class _Texts:
+class Texts:
     """The answers to a question that wants more than a word. An answer is as usual as it is alike to the others, place by place."""
 
     def __init__(self, held: list[str]):
@@ -113,6 +123,11 @@ class _Texts:
     @property
     def size(self) -> int:
         return len(self._alike)
+
+    @property
+    def usual(self) -> int:
+        """Which of the answers is the most alike to the others, counted from 0 in the order they came."""
+        return int(np.argmax(self._alike))
 
     def _put(self, text: str) -> float:
         row = np.zeros(WIDTH, dtype=np.int32)
@@ -137,7 +152,7 @@ class Scale:
     def __init__(self, name: str, run: Run, tests: dict, rule: Rule):
         self.name, self._tests, self._rule = name, tests, rule
         self._held: dict[str, list[str]] = run.texts()
-        self._bags: dict[str, _Words | _Texts] = {}
+        self._bags: dict[str, Words | Texts] = {}
         self._given: Counter = Counter()
         self.by_question: dict[str, float] = {}  # what each question gathered, before its cap
 
@@ -148,13 +163,15 @@ class Scale:
         """True while one more answer of the host to this question can be read."""
         return self._given[question] < max(1, self.holds(question) // HOST_PART) if self.holds(question) else False
 
-    def add(self, question: str, text: str, draw: float) -> None:
+    def add(self, question: str, text: str, draw: float) -> tuple[float, float, float]:
+        """Takes one answer. Says between which two shares of the answers it lies, and the place it got between them."""
         if question not in self._bags:
-            words = "one-word" in (self._tests.get(question.split("-")[0]) or {}).get("statistics", [])
-            self._bags[question] = (_Words if words else _Texts)(self._held[question])
+            self._bags[question] = (Words if wants_a_word(self._tests, question) else Texts)(self._held[question])
         low, high = self._bags[question].add(text)
         self._given[question] += 1
-        self.by_question[question] = self.by_question.get(question, 0.0) + self._rule.points(low + draw * (high - low))
+        place = low + draw * (high - low)
+        self.by_question[question] = self.by_question.get(question, 0.0) + self._rule.points(place)
+        return low, high, place
 
     @property
     def position(self) -> float:
@@ -181,6 +198,7 @@ class Evidence:
         self.scales = [Scale("reference", reference.run, reference.tests, self.rule)]
         self.scales += [Scale(run.name, run, reference.tests, self.rule) for run in setups(reference, exclude)]
         self.trail: list[float] = []
+        self.placed: dict[str, tuple[float, float, float]] = {}  # where the last answer lies on each scale that had room for it
         self.passed: Counter = Counter()
         self.outcome: str | None = None
         self.questions: set[str] = set()
@@ -227,9 +245,7 @@ class Evidence:
         draw = drawn(self.seed, question, self._given[question])
         self._given[question] += 1
         self.questions.add(question)
-        for scale in self.scales:
-            if scale.room(question):
-                scale.add(question, turn.answer, draw)
+        self.placed = {scale.name: scale.add(question, turn.answer, draw) for scale in self.scales if scale.room(question)}
         position = max(scale.position for scale in self.scales)
         self.trail.append(position)
         if abs(position) >= self.rule.line:

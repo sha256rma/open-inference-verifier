@@ -53,10 +53,10 @@ def _named(choice: Choice, method: str) -> str:
     return mechanism.name if mechanism.reference is None else f"{mechanism.name}, {NAMES[method]}"
 
 
-def _parts(choice: Choice, by_method: dict[str, Part]) -> list[dict]:
-    """What a mechanism found, held against its own marks."""
+def _parts(choice: Choice, by_method: dict[str, Part], run: str | None = None) -> list[dict]:
+    """What a mechanism found, held against its own marks. `run` names what a host was asked for it."""
     return [part_of(held(by_method[method], choice.mechanism.marks), _named(choice, method), mechanism=choice.mechanism.id,
-                    by=choice.mechanism.source.name, reference=choice.reference.id)
+                    by=choice.mechanism.source.name, reference=choice.reference.id, **({"run": run} if run else {}))
             for method in choice.mechanism.methods if method in by_method]
 
 
@@ -99,11 +99,12 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
         judge: Judge = library.judge(reference, methods)
         # One reading serves every mechanism on this reference. It goes up to the farthest line any of them has.
         line = max(line_of(choice.mechanism.marks) for choice in mine)
+        run = None  # each reference gets answers of its own from a host that is asked
 
         def told(result: Result, said: str = "Reading the answers", stage: str = "judging", **view) -> None:
             by_method = {part.method: part for part in result.parts}
             for choice in mine:
-                found[choice.mechanism.id] = _parts(choice, by_method)
+                found[choice.mechanism.id] = _parts(choice, by_method, run)
             answers, total = counted(result, mine[0].how)
             job.tell(said, stage=stage, found=dict(found), answers=answers, total=total, **view)
 
@@ -120,6 +121,7 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
                 return reader.over
 
             answers, asked = ask(reference, methods, so_far)
+            run = asked.get("run")
             so_far(answers)  # the ones that came since the last look
             result = reader.result()
         else:

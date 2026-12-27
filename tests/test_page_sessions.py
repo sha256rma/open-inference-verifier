@@ -15,7 +15,8 @@ from helpers import Maker, turns
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Turn
 from oiv.store import CacheError
-from oiv.studio.pages.sessions import KEPT, RECENT, Opened, cards as listed_cards, groups, platforms_of
+from oiv.studio.core import Kept
+from oiv.studio.pages.sessions import KEPT, RECENT, cards as listed_cards, groups, platforms_of
 from oiv.verifying import verify
 from studio_kit import page, part, session_id, start, words
 
@@ -728,14 +729,14 @@ def test_questions_that_open_with_the_same_words_are_told_apart_on_their_lines(o
     assert f"{opening} The winter of that country are long." in words(page(own, address))
 
 
-def test_what_is_kept_of_open_sessions_can_be_asked_for_by_many_requests_at_once():
-    opened, wrong = Opened(), []
+def test_what_a_page_keeps_can_be_asked_for_by_many_requests_at_once():
+    kept, wrong = Kept(KEPT * 3), []
 
     def ask(start):
         for place in range(20_000):
             key = (start * 7 + place) % 40
             try:
-                if opened._once((key,), lambda: key) != key:
+                if kept.once((key,), lambda: key) != key:
                     wrong.append(key)
             except KeyError as error:
                 wrong.append(error)
@@ -744,7 +745,7 @@ def test_what_is_kept_of_open_sessions_can_be_asked_for_by_many_requests_at_once
         one.start()
     for one in asking:
         one.join()
-    assert wrong == [] and len(opened._kept) <= KEPT * 3
+    assert wrong == [] and len(kept) <= KEPT * 3
 
 
 def test_a_question_opens_whatever_its_id_is_and_no_address_shows_a_secret(tmp_path):

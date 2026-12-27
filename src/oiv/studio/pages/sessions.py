@@ -11,7 +11,6 @@ import hashlib
 import os
 import re
 import sqlite3
-import threading
 import time
 from collections import Counter, OrderedDict
 
@@ -28,7 +27,7 @@ from oiv.references.probe_runs import DEFAULT_STATISTICS
 from oiv.sessions import opencode, proofs
 from oiv.sessions.probe_runs import Session, SourceError, load_turns, question_tests, read_page, reason
 from oiv.studio import chart, records, transcript, words
-from oiv.studio.core import Now, Studio, failure, form, whole
+from oiv.studio.core import Kept, Now, Studio, failure, form, whole
 from oiv.verify import DECIDES, NO_QUESTION
 from oiv.verifying import Subject, prove, verify
 from oiv.wire import WireError
@@ -52,31 +51,19 @@ class Opened:
     """What the last few open sessions hold, so that a page that asks again does not read their files again."""
 
     def __init__(self):
-        self._kept: OrderedDict[tuple, object] = OrderedDict()
-        self._lock = threading.Lock()  # requests are answered on several threads
+        self._kept = Kept(KEPT * 3)
         self.said: dict[str, str] = {}  # what a press led to and the next page has to tell, by session
 
-    def _once(self, key: tuple, read):
-        with self._lock:
-            if key in self._kept:
-                self._kept.move_to_end(key)
-                return self._kept[key]
-        found = read()
-        with self._lock:
-            self._kept[key] = found
-            while len(self._kept) > KEPT * 3:
-                self._kept.popitem(last=False)
-        return found
-
     @staticmethod
-    def _stamp(session: Session) -> tuple:
+    def stamp(session: Session) -> tuple:
+        """Another one for every change to the files a session is read from."""
         files = [session.path, session.path.with_name(session.path.name + "-wal"), *([session.questions] if session.questions else [])]
         return tuple((status.st_size, status.st_mtime_ns) for file in files if file.exists() for status in [file.stat()])
 
     def _held(self, session: Session, what: str, read):
         """What a session holds, read once. What keeps its file from being opened is said in words for a reader."""
         try:
-            return self._once((what, session.id, self._stamp(session)), lambda: read(session))
+            return self._kept.once((what, session.id, self.stamp(session)), lambda: read(session))
         except OSError as error:
             raise SourceError(f"OIV could not read this session. {reason(error)}.") from None
 
@@ -91,7 +78,7 @@ class Opened:
         prices = hosts.path(library.home, asked_model(session))
         stamp = prices.stat().st_mtime_ns if prices.exists() else 0
         try:
-            return self._once(("host", session.id, self._stamp(session), str(prices), stamp), lambda: hosts.of(session, library.home))
+            return self._kept.once(("host", session.id, self.stamp(session), str(prices), stamp), lambda: hosts.of(session, library.home))
         except (OSError, SourceError):
             return hosts.Found()  # nothing can be known of it until its file opens again
 

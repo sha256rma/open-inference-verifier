@@ -12,6 +12,7 @@ from oiv.studio.words import plural, points
 WIDTH, HEIGHT = 320, 176
 WIDE = (640, 232)  # the size on a report's own page, where there is room
 LEFT, RIGHT, TOP, BOTTOM = 8, 48, 8, 26  # room around the plot. The pointer's number stands to the right and the count under it
+PLACE_WIDTH, PLACE_ROOM = 340, 7  # the strip that shows how usual one response is, and the room at its ends for the mark on it
 OVER = 1.35  # the picture reaches this many times as far as a line, since the pointer can come to rest beyond one
 LEAST = 10  # answers the picture is wide for at least, so a reading of a few does not fill it with one step
 
@@ -62,3 +63,23 @@ def scale(part: dict | None, width: int = WIDTH, height: int = HEIGHT) -> dict |
         said=f"The pointer stands at {points(way[-1])} points after {plural(len(way), 'answer')}. The lines stand at {plus} and {minus} points.")
     view["count"]["anchor"] = "end" if x > (LEFT + right) / 2 else "start"
     return view
+
+
+def spot(view: dict, count: int) -> dict:
+    """Where the pointer stood after one of the responses, as a mark on the picture. It says which way that response moved it."""
+    trail, reach = [0.0, *view["trail"]], view["reach"]
+    height = (reach - min(reach, max(-reach, trail[count]))) / (2 * reach)
+    step = (view["right"] - view["left"]) / max(len(view["trail"]), LEAST)
+    return {"x": round(view["left"] + count * step, 1), "y": round(view["top"] + height * (view["bottom"] - view["top"]), 1),
+            "side": "up" if trail[count] > trail[count - 1] else "down" if trail[count] < trail[count - 1] else "none"}
+
+
+def place(low: float, high: float, at: float, even: float) -> dict:
+    """One response among the reference's, from the least usual on the left to the most usual on the right. Responses as usual
+    as this one share the stretch between `low` and `high`, which is drawn where the mark does not cover it. Under `even` a
+    response moves the pointer down."""
+    across = lambda share: round(PLACE_ROOM + share * (PLACE_WIDTH - 2 * PLACE_ROOM), 1)
+    equals = round(across(high) - across(low), 1)
+    return {"width": PLACE_WIDTH, "left": across(0), "even": across(even), "right": across(1), "from": across(low), "equals": equals if equals > 2 * PLACE_ROOM else 0,
+            "at": across(at), "side": "down" if at < even else "up",
+            "said": f"It ranks at {at:.0%}, from the least usual at 0% to the most usual at 100%."}

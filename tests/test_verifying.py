@@ -214,6 +214,7 @@ def test_a_host_that_is_asked_is_read_as_its_answers_come_and_told_when_no_more_
     assert report["outcome"] == "differs" and report["asked"] == {"run": "run-1", "answers": len(said), "dollars": 0.01}
     assert said[-1] is True and said.count(True) == 1 and len(said) < 20 and report["answers"] == len(said)
     assert "/asked/" in scale(report)["detail"]["seed"]
+    assert {part["run"] for part in report["mechanisms"]} == {"run-1"}, "each part names the run that holds what it read"
     asking = [view for _, view in job.heard if view.get("stage") == "asking"]
     assert [view["answers"] for view in asking] == [*range(1, len(said) + 1), len(said)], "it looks once more at what came after its last look"
     assert asking[-1]["asked"] == "run-1" and asking[-1]["most"] == 400

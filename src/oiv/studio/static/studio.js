@@ -223,10 +223,13 @@
     var count = Math.min(trail.length, Math.max(1, Math.round(((event.clientX - box.left) * wide / box.width - left) / step)));
     var at = left + count * step, value = Number(trail[count - 1]), cross = scale.querySelector(".scale-cross"), said = scale.querySelector(".scale-read");
     cross.setAttribute("x1", at); cross.setAttribute("x2", at); cross.setAttribute("visibility", "visible");
-    said.textContent = "Answer " + count + ", " + (value > 0 ? "+" : value < 0 ? "\u2212" : "") + Math.abs(value).toFixed(1);
+    said.textContent = "Response " + count + ", " + (value > 0 ? "+" : value < 0 ? "\u2212" : "") + Math.abs(value).toFixed(1);
     said.setAttribute("visibility", "visible");
     scale.querySelector(".scale-count").setAttribute("visibility", "hidden");
-    scale.setAttribute("data-reading", "");
+    if (scale.getAttribute("data-reading") !== String(count)) {
+      scale.setAttribute("data-reading", count);
+      scale.dispatchEvent(new CustomEvent("oiv:read", { bubbles: true, detail: count }));
+    }
   }
 
   function rest(scale) {

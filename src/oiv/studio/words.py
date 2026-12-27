@@ -232,6 +232,44 @@ def chance(line: float) -> str:
     return f"1 time in {number(round(10 ** (line / 10)))}"
 
 
+def often(share: float) -> str:
+    """A share as somebody says it, as in "3 times in 10"."""
+    tenths = round(share * 10)
+    return f"{plural(tenths, 'time')} in 10" if tenths and abs(share * 10 - tenths) < 1e-9 else f"{share:.0%} of the time"
+
+
+def reach(outcome: str, line: float, share: float) -> str:
+    """How far a result goes, in one or two short sentences. Nothing for a reading that ended between its lines."""
+    if outcome == "match":
+        return f"This result can miss a small change. OIV looks for hosts that give unusual responses {often(share)} or more."
+    return f"A host that serves the same model gets this result at most {chance(line)}." if outcome == "differs" else ""
+
+
+def moves(steps: list[float]) -> str:
+    """How many responses moved the pointer each way, as in "44 up, 6 down"."""
+    up, down = sum(step > 0 for step in steps), sum(step < 0 for step in steps)
+    still = len(steps) - up - down
+    return f"{number(up)} up, {number(down)} down" + (f", {number(still)} not at all" if still else "")
+
+
+def usual(held: dict, even: float) -> str:
+    """How often the real model gives a response like this one. `held` comes from `behind.beside`, and under `even` a response is unusual."""
+    if held["words"]:
+        return f"The real model said this in {number(held['same'])} of {plural(held['held'], 'response')}." if held["same"] else \
+            f"The real model never said this in {plural(held['held'], 'response')}."
+    own = f"of the real model's own {plural(held['held'], 'response')} look"
+    if held["rarer"] < even * held["held"]:
+        return f"{'Only ' + number(held['rarer']) if held['rarer'] else 'None'} {own} this unusual."
+    return f"{number(held['rarer'])} {own} no more usual than this one."
+
+
+def by_lot(low: float, high: float, place: float, even: float) -> str:
+    """Why a response moved the pointer the other way than most responses equal to it do. Nothing when it did not."""
+    if (place < even) == ((low + high) / 2 < even):
+        return ""
+    return f"Many responses equal this one. OIV draws lots for a place among equals, and this draw came out {'low' if place < even else 'high'}."
+
+
 def took(report: dict) -> str:
     """How many of the answers a verification read, in one short sentence. Nothing for one that read none."""
     read, total = report.get("answers"), report.get("total")

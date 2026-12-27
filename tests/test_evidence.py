@@ -32,6 +32,13 @@ def test_a_usual_answer_adds_a_little_and_an_unusual_one_takes_much_more():
     assert rule.points(0.5) > rule.points(0.1) > rule.points(0.01)
 
 
+@pytest.mark.parametrize("shape", [0.2, 0.35, 0.6])
+def test_one_place_adds_nothing_and_it_divides_the_two_sides(shape):
+    rule = Rule(shape=shape)
+    assert 0 < rule.even < 1 and rule.points(rule.even) == pytest.approx(0, abs=1e-9)
+    assert rule.points(rule.even * 1.01) > 0 > rule.points(rule.even * 0.99)
+
+
 def test_under_the_reference_itself_the_odds_an_answer_gives_are_one_on_average():
     """The place of an honest answer is spread evenly from 0 to 1. The odds for "differs" that the rule gives a place then have
     the mean 1, which is what keeps an honest host from the lower line."""

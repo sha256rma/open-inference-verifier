@@ -6,25 +6,33 @@ somebody's hands, so each field is brought into the kind a page needs before it 
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
-from oiv.evidence import LINE, LINES
+from oiv import asking, behind
+from oiv.config import ConfigError
+from oiv.evidence import LINE, LINES, SHARE, Rule, in_turn
 from oiv.home import HomeError
 from oiv.library import PROOF, STANDARD
 from oiv.platforms import platform_of
+from oiv.references.model import Reference
 from oiv.reports import FORMAT, intact
 from oiv.sessions import proofs
 from oiv.studio import chart, words
-from oiv.studio.core import Studio, form
+from oiv.studio.core import Kept, Now, Studio, form, whole
+from oiv.studio.pages.sessions import Opened, made_here
 from oiv.verify import SCALE
 
 SHOWN = ("match", "differs", "unclear")  # the outcomes a report can have, in the order the page names them
 LARGEST = 1e12  # no count and no distance is larger, so a number that is comes from a broken file
 MOST_STEPS = 20_000  # steps of a pointer's way that a page draws and lists
 FINGERPRINT = 12  # how many letters of a fingerprint are enough to recognize it
+KEPT = 6  # readings that stay in memory once they were made again, so that somebody can go through one quickly
+PROMPT, RESPONSE = 80, 110  # letters of a prompt and of a response in the table of all of them
 SILENT = "This report does not say more."
+GONE = "OIV can no longer show the responses. The session changed or is gone, or what OIV compared it with did."
 BACK = ("/reports", "Reports")
 
 
@@ -76,6 +84,16 @@ def _way(value) -> list[float]:
     return way
 
 
+def _steps(way: list[float]) -> list[float]:
+    """How far each response moved the pointer."""
+    return [after - before for before, after in zip([0.0, *way], way)]
+
+
+def _most(steps: list[float]) -> int:
+    """Which response moved the pointer most, counted from 1. It may speak against the result, and it tells more than a usual one."""
+    return max(range(len(steps)), key=lambda place: abs(steps[place])) + 1
+
+
 def _reading(detail: dict, way: list[float], line: float) -> dict:
     """What a report says of one reading of the scale beside the way the pointer took."""
     questions, passed = _count(detail.get("questions")), {}
@@ -83,10 +101,11 @@ def _reading(detail: dict, way: list[float], line: float) -> dict:
         if isinstance(why, str) and (count := _count(count)):
             passed[why] = count
     upper, lower = (words.points(side * line).removesuffix(".0") for side in (1, -1))
-    before = [0.0, *way]
+    steps, share = _steps(way), _number(_dict(detail.get("rule")).get("share"))
     return {"read": words.plural(len(way), "answer") + (f" to {words.plural(questions, 'question')}" if questions else ""),
             "lines": f"{upper} and {lower} points", "passed": words.passed_over(passed), "seed": _text(detail.get("seed")),
-            "steps": [(words.number(count), words.points(position - before[count - 1]), words.points(position)) for count, position in enumerate(way, start=1)]}
+            "moves": words.moves(steps), "most": _most(steps), "share": share if share is not None and 0 < share < 1 else SHARE,
+            "rows": [{"count": count, "points": words.points(step), "pointer": words.points(position)} for count, (step, position) in enumerate(zip(steps, way), start=1)]}
 
 
 def _part(stored: dict, older: bool) -> dict:
@@ -145,7 +164,8 @@ def read(report: dict) -> dict:
     outcome = report.get("outcome")
     outcome = outcome if isinstance(outcome, str) and outcome in SHOWN else "unclear"
     older = report.get("format") != FORMAT
-    parts, references = [_part(stored, older) for stored in _dicts(report.get("mechanisms"))], [_reference(stored) for stored in _dicts(report.get("reference"))]
+    parts = [dict(_part(stored, older), place=place) for place, stored in enumerate(_dicts(report.get("mechanisms")))]
+    references = [_reference(stored) for stored in _dicts(report.get("reference"))]
     parts.sort(key=lambda part: part["method"] not in words.DECIDES)  # what decides comes first, and the notes keep their order after it
     labels = {held["id"]: held["label"] for held in references} if len(references) > 1 else {}  # one reference needs no telling apart
     for part in parts:
@@ -153,12 +173,13 @@ def read(report: dict) -> dict:
                     what=STANDARD[part["method"]][1] if part["method"] in STANDARD else "")
     model, answers, total = _text(report.get("model")), _count(report.get("answers")), _count(report.get("total"))
     counted = bool(answers) and total is not None and total >= answers and not any(part["proof"] for part in parts)
-    line = next((part["mark"] for part in parts if part["reading"]), LINE)
+    line, share = next(((part["mark"], part["reading"]["share"]) for part in parts if part["reading"]), (LINE, None))
     return {
         "id": report["id"], "outcome": outcome, "changed": not intact(report), "at": words.when(_number(report.get("at"))) or "Undated",
         "said": words.conclusion({"outcome": outcome, "reference": [held for held in references if held["label"]], "mechanisms": parts}),
         "took": words.took({"outcome": outcome, "answers": answers, "total": total, "mechanisms": parts}) if counted and not older else "",
         "read": f"{words.number(answers)} of {words.number(total)}" if counted else "", "older": older, "chance": words.chance(line),
+        "reach": words.reach(outcome, line, share) if share is not None else "",
         "host": _text(report.get("host"), "Unknown host"), "model": model or "Not named", "short": words.short_model(model) or "Not named",
         "parts": parts, "notes": any(part["note"] for part in parts),
         "distances": any(part["method"] not in (SCALE, PROOF, "token-count") and part["value"] is not None and part["outcome"] not in ("cannot", "not-enough")
@@ -168,7 +189,92 @@ def read(report: dict) -> dict:
     }
 
 
+# the responses behind a result ---------------------------------------------------------------
+class Again(NamedTuple):
+    """A reading made once more from the responses it read."""
+    steps: list[behind.Step]
+    reference: Reference
+    leading: str  # the honest setup the pointer stands for
+    even: float  # the place that moves the pointer nowhere
+
+
+class Links(NamedTuple):
+    """Where the responses of one scale open. A report with more than one scale names the scale in each address."""
+    report: str
+    scale: str = ""
+
+    def page(self, count: int) -> str:
+        return f"/reports/{self.report}?response={count}{self.scale and '&scale=' + self.scale}"
+
+    def piece(self, count: int | None = None) -> str:
+        return f"/reports/{self.report}/responses{'' if count is None else f'/{count}'}{self.scale and '?scale=' + self.scale}"
+
+
+def response_view(again: Again | None, count: int, links: Links) -> dict:
+    """One response beside what the real model says to the same prompt, with the points it brought and why."""
+    if again is None:
+        return {"gone": GONE}
+    step, total = again.steps[count - 1], len(again.steps)
+    prompt, said = getattr(step.turn, "prompt", None), step.turn.answer or ""
+    held, sentences = behind.beside(again.reference, step.turn.question or "", said, again.leading), []
+    if held:
+        sentences.append(words.usual(held, again.even))
+    if step.place is not None:
+        sentences.append(words.by_lot(step.low, step.high, step.place, again.even))
+    if step.points == 0:
+        sentences.append("This prompt already moved the pointer as far as one prompt can.")
+    return {
+        "gone": "", "count": count, "total": total, "points": words.points(step.points), "side": "up" if step.points > 0 else "down" if step.points < 0 else "none",
+        "prompt": words.shown(prompt or "").strip() or "This prompt has no saved text.", "text": words.shown(said).strip(),
+        "words": [{**row, "word": words.shown(row["word"]), "share": round(100 * row["count"] / held["held"], 1)} for row in held["words"]] if held else [],
+        "usual": words.shown(held["usual"]).strip() if held and held["usual"] is not None else None, "said": " ".join(filter(None, sentences)),
+        "place": chart.place(step.low, step.high, step.place, again.even) if step.place is not None else None,
+        "before": (count - 1, links.page(count - 1)) if count > 1 else None, "after": (count + 1, links.page(count + 1)) if count < total else None,
+    }
+
+
+def rows_view(rows: list[dict], again: Again | None, links: Links) -> list[dict]:
+    """The table of every response. Without the responses it holds the numbers the report kept."""
+    if again is None:
+        return rows
+    return [{**row, "address": links.page(row["count"]), "prompt": words.excerpt(words.shown(getattr(step.turn, "prompt", None) or ""), PROMPT),
+             "text": words.excerpt(words.shown(step.turn.answer or ""), RESPONSE)} for row, step in zip(rows, again.steps)]
+
+
 def add(app: FastAPI, studio: Studio) -> None:
+    opened, readings = Opened(), Kept(KEPT)
+
+    def read_again(now: Now, kept: dict, place: int) -> Again | None:
+        """The reading behind one scale of a report, or None when the session or what it was compared with no longer leads there."""
+        stored = _dicts(kept.get("mechanisms"))[place]
+        detail, name, seed = _dict(stored.get("detail")), stored.get("reference"), _dict(stored.get("detail")).get("seed")
+        digest = next((held.get("digest") for held in _dicts(kept.get("reference")) if held.get("id") == name), None)
+        if not isinstance(name, str) or not isinstance(seed, str) or not digest:
+            return None
+        try:
+            info = now.library.info(name)
+            asked = "/asked/" in seed  # its host was asked for it, and what it said lies in a run of its own
+            session = asking.run_of(studio.home, _text(stored.get("run")) or _text(_dict(kept.get("asked")).get("run"))) if asked else \
+                now.workspace.session(_text(_dict(kept.get("session")).get("id")))
+            if session is None or info.run_digest != digest:
+                return None
+
+            def work() -> Again | None:
+                reference = now.library.judge(info, ()).reference
+                turns = made_here(session) if asked else in_turn(opened.turns(session))
+                steps = behind.steps(reference, detail, turns, None if asked else session.digest or None)
+                return Again(steps, reference, _text(detail.get("leading")), Rule(**detail["rule"]).even) if steps else None
+
+            return readings.once((kept["id"], place, studio.reports.path(kept["id"]).stat().st_mtime_ns, info.fingerprint, Opened.stamp(session)), work)
+        except (ConfigError, OSError, ValueError):
+            return None
+
+    def scale_of(report: dict, scale: str) -> tuple[dict | None, Links]:
+        """One scale of a report and where its responses open. The first one where an address names none."""
+        scales = [part for part in report["parts"] if part["reading"]]
+        found = next((part for part in scales if not scale or scale == str(part["place"])), None)
+        return found, Links(report["id"], str(found["place"]) if found and len(scales) > 1 else "")
+
     @app.get("/reports")
     def every(request: Request, show: str = ""):
         now, waiting = studio.taken(request)
@@ -193,8 +299,29 @@ def add(app: FastAPI, studio: Studio) -> None:
             return studio.not_found(request, "report", BACK)
         return Response(whole, media_type="application/json", headers={"Content-Disposition": f'attachment; filename="report-{report_id}.json"'})
 
+    @app.get("/reports/{report_id}/responses")
+    def responses(report_id: str, scale: str = ""):
+        """Every response of one reading, for a report's page that is open."""
+        now = studio.now()
+        kept = studio.reports.load(report_id) if now.workspace else None
+        part, links = scale_of(read(kept), scale) if kept else (None, None)
+        if part is None:
+            return PlainTextResponse("No such report.", status_code=404)
+        again = read_again(now, kept, part["place"])
+        return studio.part("responses.html", rows=rows_view(part["reading"]["rows"], again, links), texts=again is not None, gone="" if again else GONE)
+
+    @app.get("/reports/{report_id}/responses/{count}")
+    def response(report_id: str, count: str, scale: str = ""):
+        """One response with what the real model says, for a report's page that is open."""
+        now, chosen = studio.now(), whole(count)
+        kept = studio.reports.load(report_id) if now.workspace else None
+        part, links = scale_of(read(kept), scale) if kept else (None, None)
+        if part is None or chosen is None or not 1 <= chosen <= len(part["reading"]["rows"]):
+            return PlainTextResponse("No such response.", status_code=404)
+        return studio.part("response.html", v=response_view(read_again(now, kept, part["place"]), chosen, links))
+
     @app.get("/reports/{report_id}")
-    def one(request: Request, report_id: str):
+    def one(request: Request, report_id: str, response: str = "", scale: str = ""):
         now, waiting = studio.taken(request)
         if waiting is not None:
             return waiting
@@ -207,6 +334,15 @@ def add(app: FastAPI, studio: Studio) -> None:
         if report["session"]:
             report["session"]["there"] = now.workspace.session(report["session"]["id"]) is not None
             report["session"]["platform"] = _platform(now.workspace, report["session"]["source"])
+        asked, _ = scale_of(report, scale)
+        for part in report["parts"]:
+            if part["reading"]:
+                _, links = scale_of(report, str(part["place"]))
+                chosen = whole(response) if part is asked else None
+                named = chosen is not None and 1 <= chosen <= len(part["reading"]["rows"])  # else the one that moved the pointer most stands ready
+                chosen = chosen if named else part["reading"]["most"]
+                part.update(links=links, chosen=chosen, mark=chart.spot(part["scale"], chosen),
+                            shown=response_view(read_again(now, kept, part["place"]), chosen, links) if named else None)
         return studio.page(request, "report.html", place="reports", title=f"Report on {report['host']}", r=report, back=BACK)
 
     @app.post("/reports/{report_id}/forget")
