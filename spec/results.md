@@ -19,9 +19,10 @@ this page covers the scale of [evidence.md](evidence.md), which the studio reads
 
 The scale is the mechanism named Text audit, `text-audit` in a report. It reads the responses
 one at a time and moves a pointer measured in points. It stops at the first of two lines
-([evidence.md](evidence.md)). Only the scale says that responses match or differ. OIV holds a
-response that came with a proof against that proof and nothing else. The proof counts like a
-reading of the scale ([proofs.md](proofs.md)).
+([evidence.md](evidence.md)). Only the scale says that responses match or differ. In an
+authentication a program of the config can decide beside it ([authentication.md](authentication.md)).
+OIV holds a response that came with a proof against that proof and nothing else. The proof counts
+like a reading of the scale ([proofs.md](proofs.md)).
 
 A report words its result in one or two sentences. They say what OIV saw and accuse nobody.
 
@@ -140,6 +141,19 @@ holds the reading.
 In `authentication`, `id` names the request with the responses. `record` lists every step with its
 time, from the first sending to the result. `held_back` names what the evidence said when the
 authenticator sent Can't tell in its place, and is null otherwise.
+
+Where a program could decide, `authentication` also holds `lines`. There `lines` gives the line of
+each mechanism by its name, in points. It also names one that nobody ran.
+
+A program has the method `program`. Its `value` holds where its pointer stood, and its `mark` holds
+its line.
+
+| In `detail` of a program | What it holds |
+|---|---|
+| `hashes` | the SHA-256 of the program and of each file it reads |
+| `places` | which of the responses it read, counted from 0 |
+| `trail` | where its pointer stood after each of these |
+| `differs`, `matches` | its two factors for each of these. `matches` is null when it gives none |
 
 OIV still reads a report in `oiv-report/1`, the format from before the scale. It shows that
 report in its own words. Every mechanism decided then, and none stopped early.

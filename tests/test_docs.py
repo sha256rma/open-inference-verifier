@@ -15,7 +15,7 @@ import pytest
 
 from conftest import line, write_jsonl
 from helpers import WIDE, Source as Sampler, make_reference, turns, wide_reference
-from oiv import ask, asking, attack, authentication, cli, config as settings, evidence, fetch, gate, guide, home, library, pipeline, reports, verify, verifying
+from oiv import ask, asking, attack, authentication, cli, config as settings, evidence, fetch, gate, guide, home, library, pipeline, programs, reports, together, verify, verifying
 from oiv.config import DEFAULT_PORT, Config, Source, load_config
 from oiv.evidence import Evidence, Rule
 from oiv.mechanisms import first_token, samples, text_audit, token_count
@@ -31,12 +31,13 @@ from oiv.studio.core import ADMIN
 from oiv.studio.pages import reports as reports_page
 from oiv.studio.records import LABELS
 from test_authentication import MESSAGES, message_session
+from test_programs import STEADY, made, run as run_program
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ["README.md", "spec/evidence.md", "spec/results.md", "spec/threats.md", "spec/reference.md", "spec/proofs.md", "spec/live.md",
         "spec/authentication.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
 PATH_KEYS = {"runs", "questions", "routes", "proxy_db", "path", "reference_run", "honest_runs", "rules", "cache", "data", "database", "verifier",
-             "text_audit", "text_audit_honest", "first_token", "token_file"}
+             "text_audit", "text_audit_honest", "first_token", "token_file", "files"}
 SERVICE = "References from a reference service"
 
 
@@ -163,6 +164,7 @@ def test_the_example_config_loads_with_every_optional_setting_switched_on(tmp_pa
     assert {v.reference for v in config.validations} <= {r.id for r in config.references}
     assert {v.source for v in config.validations} <= {s.name for s in config.sources}
     assert any(s.proxy_db and s.routes and s.settings for s in config.sources)
+    assert all(made_up(program.run[0]) for program in config.programs) and [program.gives for program in config.programs] == ["decides"]
 
 
 def test_the_example_config_names_a_made_up_service_as_an_optional_setting(tmp_path):
@@ -651,6 +653,39 @@ def authentic(tmp_path) -> tuple[dict, dict]:
     return json.loads(book.path(id).read_text(encoding="utf-8")), authentication.copies(message_session(), MESSAGES, [1])[0]
 
 
+def test_the_authentication_spec_gives_the_line_of_each_share():
+    rows = table(part(doc("spec/authentication.md"), "Several mechanisms that decide"), "Share")
+    assert len(rows) >= 3
+    for share, cells in rows.items():
+        shares = {SCALE: float(share)} | ({"lamp-test": 1 - float(share)} if float(share) < 1 else {})
+        line = together.lines(shares, evidence.LINE)[SCALE]
+        assert cells == [f"{10 ** (line / 10):,.0f}", studio_words.far(line)], share
+
+
+def test_the_authentication_spec_names_what_a_program_gets_and_what_it_gives_back():
+    spec = part(doc("spec/authentication.md"), "A program as a mechanism")
+    assert {name.strip("` ") for row in table(spec, "Setting") for name in row.split(",")} == set(settings._EACH["program"][0])
+    gets, gives = map(json.loads, fenced(spec, "json"))
+    copy = {"question": "t1-fruit", "prompt": "Name a fruit.", "settings": {"seed": 4}, "response": "Apple", "prompt_tokens": 9, "completion_tokens": 2}
+    assert gets == programs._line(1, copy, ("text",)), "what every program gets"
+    rows = table(spec, "When `needs` names")
+    assert set(rows) == set(settings.COPIED)
+    for need, (said,) in rows.items():
+        more = programs._line(1, copy, ("text", need))
+        assert all(f"`{name}`" in said for name in more if more[name] != gets.get(name)), need
+    assert programs._numbers("Lamp test", json.dumps(gives).encode(), 1) == [(gives["differs"], gives["matches"])]
+    text = flat(spec)
+    assert f"at most {programs.HIGHEST:,}" in text and f"more than {programs.MEGABYTES} MB" in text and programs.HAIR == 1e-9 and "one part in a billion" in text
+    assert f"The usual is {settings.Program.minutes} and the most is 1440" in text
+
+
+def test_the_result_spec_names_what_a_report_keeps_of_a_program(tmp_path, monkeypatch):
+    monkeypatch.setattr(programs, "_shut", lambda name: lambda *folders: ())
+    listed, found = part(doc("spec/results.md"), "Reports"), run_program(home.Home(tmp_path / "data"), made(tmp_path, STEADY))
+    assert {name.strip("` ") for row in table(listed, "In `detail` of a program") for name in row.split(",")} == set(found.detail)
+    assert f"the method `{found.method}`" in flat(listed) and "`lines` gives the line of each mechanism by its name" in flat(listed)
+
+
 def test_the_docs_say_that_a_report_opens_each_response_and_keeps_none_of_the_texts():
     results, readme = part(doc("spec/results.md"), "Reports"), part(doc("README.md"), "How a verification works")
     assert "| `mechanisms` |" in results and "`run`" in results  # where a host that was asked left what it said
@@ -907,6 +942,7 @@ def test_the_docs_name_every_setting_the_config_takes_and_say_that_others_are_re
         assert all(re.search(rf"^#?{name} = ", example, re.M) for name in settings._ONCE[section]), section
     assert all(f"[display.{name}]" in example for name in settings._ONCE["display"])
     assert all(re.search(rf"^#?{name} = ", example, re.M) for name in settings._EACH["validation"][0])
+    assert all(re.search(rf"^#?{name} = ", example, re.M) for name in settings._EACH["program"][0])
     assert all(re.search(rf"^#?{name} = ", example, re.M) for name in ("verifier", "trusted", "toys")) and "fingerprint = " not in example
     readme = " ".join(doc("README.md").split())
     assert "OIV refuses a config that holds a section or a setting it does not know, or a value of the wrong kind. The refusal names what it found." in readme

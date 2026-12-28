@@ -56,7 +56,9 @@ The Authenticate page names the model that the responses claim to come from. It 
 the host nor the session. It sorts the responses by kind, and each one opens.
 
 1. Turn on the mechanisms to run. Each row says how many of the responses that mechanism can
-   read. OIV works this out from the prompts and never from what the responses say.
+   read. OIV works this out from the prompts and never from what the responses say. The
+   mechanisms of OIV itself stand ready. A program of the config waits for you to turn it on,
+   unless the text audit can read none of the responses.
 2. Press Run. OIV reads the responses from the first on and stops at a line. The page shows how
    far each response moved the pointer. It counts in decibans, which a report calls points.
 3. When the pointer stands between the lines, turn on another mechanism or ask the buyer for
@@ -66,7 +68,7 @@ the host nor the session. It sorts the responses by kind, and each one opens.
 
 The same responses always come in the same order and get the same draws. So a run over more of
 them repeats the last run and goes on from there. A line that the pointer reached stays
-reached. The first run fixes the reference and the line of each mechanism. When a reference
+reached. The first run fixes the reference and the line of the text audit. When a reference
 changes after that, OIV refuses to go on.
 
 ## How many responses it takes
@@ -79,18 +81,23 @@ and never at Matches.
 The page proposes how many more to ask for. With that many, more than 8 in 10 hosts that serve
 the real model reach Matches.
 
+All of this holds while the text audit decides alone. Beside another mechanism its line lies
+farther out, so it takes more responses.
+
 ## What this version cannot read
 
 The text audit compares responses to the same prompt, so it needs a reference that holds the
 buyer's prompt. No reference holds the prompts of somebody's own work. The responses of a
-coding session can go out, and their request can only end at Can't tell.
+coding session can go out, and only a program of the config can judge them. Without one their
+request ends at Can't tell.
 
 ## The guide
 
 An authenticator knows more ways to look at a response than OIV can run. `guide` under
 `[studio]` in the config names a file that lists them. The Authenticate page shows that list
 under the mechanisms of OIV. It says how many of the sent responses hold what each one needs.
-Verification mechanisms shows the list as a table. OIV runs none of them.
+Verification mechanisms shows the list as a table. OIV runs none of them. One leaves the list
+once the config names a program with its `id`.
 
 The file holds one JSON object on each line. `id`, `name`, `looks_for`, `runs_on` and `cost` are
 text. `gives` says `decides` or `note`. `needs` is a list of words from this table. `measured` and
@@ -110,6 +117,147 @@ text. `gives` says `decides` or `note`. `needs` is a list of words from this tab
 | `maths` | OIV cannot tell. The mechanism reads only responses to maths prompts |
 | `long_context` | OIV cannot tell. The mechanism reads only responses to prompts with a long context |
 
+## Several mechanisms that decide
+
+The text audit decides alone until the config names a program that decides too. Then each of
+them has a line of its own, and the first one at its line gives the result.
+
+Each mechanism multiplies what the responses say into a number for Differs, which starts at 1.
+With an honest host that number averages at most 1, however long a mechanism reads. So it ever
+reaches 100, which is 20 decibans, in at most 1 reading of 100. Two mechanisms with that line
+could make an honest host read Differs in up to 2 readings of 100. So they split the 1 in 100.
+Each one gets a share of it, and a smaller share puts the line farther out.
+
+| Share | The number has to reach | Line in decibans |
+|---|---|---|
+| 1 | 100 | 20 |
+| 0.5 | 200 | 23 |
+| 0.25 | 400 | 26 |
+| 0.1 | 1,000 | 30 |
+
+The shares add up to 1, so an honest host still reads Differs in at most 1 reading of 100. As
+before, that takes a pick made at random. It holds in any order and for any moment to stop. It
+also holds when two mechanisms see the same thing in the same responses. OIV never adds their
+decibans up, since a sum would count that evidence twice.
+
+The table starts from the usual line. When you set another one for the text audit, OIV starts
+from yours. OIV fixes all lines when the buyer sends the first responses. They rest on the config
+and on what the buyer sent, so nothing that the host sends back moves them. A mechanism that can
+read nothing of what the buyer sent drops out and leaves its share to the others. A program that
+the config names later gives a note.
+
+The pointer follows the mechanism that stands closest to its own line. When one reaches Matches
+and another one reaches Differs, Differs counts, also when Matches came first. Several references
+of the text audit decide as one. The reference that explains the responses best speaks for all of
+them.
+
+When more responses come in, run each mechanism again. Until then it stays where it stood.
+
+## A program as a mechanism
+
+`[[program]]` in the config names a program of this computer that judges responses too. No page
+and no other file can add one.
+
+| Setting | What it holds |
+|---|---|
+| `id`, `name` | what files and pages call it. An id has lower-case letters, digits and dashes |
+| `run` | the program and its arguments |
+| `files` | the other files it reads, so that OIV notices when one changes |
+| `models` | the models it can judge |
+| `gives` | `decides` or `note` |
+| `share` | its part of the 1 in 100, over 0 and under 1. A larger share brings its line closer. Only a program that decides has one |
+| `needs` | what a response has to hold, in the words of the guide. The usual is `text` |
+| `looks_for`, `cost` | what the Authenticate page says about it |
+| `minutes` | how long it may take. The usual is 10 and the most is 1440 |
+
+The shares of the programs for one model add up to less than 1. The text audit takes the rest.
+
+### What a program gets
+
+OIV calls it with the arguments from the config and adds two more. The first one is the model,
+spelled as in the config. The second one is the path of a file with the responses. Each line of
+that file holds one of them, in the order they count.
+
+```json
+{"n": 1, "prompt_id": "t1-fruit", "prompt": null, "response": "Apple"}
+```
+
+`prompt_id` names the prompt of a test. It is null for a coding session.
+
+| When `needs` names | A line has |
+|---|---|
+| `text` | `response`, which is never empty |
+| `prompt` | the text of the prompt in `prompt`, which is null otherwise |
+| `request` | the settings of the request in `settings` |
+| `seed` | `seed` |
+| `prompt_count` | `prompt_tokens` |
+| `response_count` | `completion_tokens` |
+
+OIV leaves out each response that lacks something the program needs. The program learns neither
+the host nor the session nor what another mechanism found.
+
+### What a program gives back
+
+For each `n` the program writes one line to its output.
+
+```json
+{"n": 1, "differs": 1.7, "matches": 0.6}
+```
+
+Both numbers are factors. One over 1 speaks for that result, and 1 says nothing. Each lies over 0
+and is at most 1,000,000. `matches` stands in every line or in none. Without it the program can
+never say Matches. OIV skips any other field.
+
+OIV multiplies the factors of each kind and stops at the program's line. The pointer of the
+program stands on the stronger side, in decibans. A product under 1 does not move it.
+
+OIV cannot see if the factors are fair. Whoever writes the program has to show three things.
+
+- `differs` averages at most 1 for the claimed model, whatever the earlier responses were.
+- `matches` averages at most 1 for every model it means to rule out, whatever the earlier
+  responses were.
+- Both hold for the responses that the program gets, since OIV leaves the others out.
+
+With several models to rule out, a program can keep one product for each of them. The lowest one
+counts, and `matches` gives the step that it took. This also works for `differs` when a model has
+several honest setups.
+
+Take care with a program that compares every response with the same set of examples. Its factors
+rise and fall together, and their product can average far over 1. To avoid that, add each response
+to the examples before the program compares the next one.
+
+### What a program may not do
+
+OIV takes no number from a program that does one of these. The page says why, and what the other
+mechanisms found stays.
+
+- It looks ahead. OIV calls each program again with the first half of the lines alone. No factor
+  may then move by more than one part in a billion.
+- It changed since its first run on the request. OIV compares the SHA-256 of the program and of
+  every file that `run` and `files` name.
+- It gives a response another factor than in its first run.
+- It skips a line, speaks of one twice or writes something else.
+- It ends with an error, takes too long or writes more than 4 MB.
+
+### What a program is shut off from
+
+A program gets the texts of responses, so OIV shuts it off. No setting turns that off. Where a
+system offers no way to do it, OIV does not run the program.
+
+- It reaches no network. On macOS it cannot hand an address to a browser either.
+- It works in a new folder, which goes away when it ends.
+- OIV gives it `PATH`, `HOME`, `TMPDIR` and `LC_ALL`, and no other variable.
+- On macOS it writes to its own folder alone. It cannot read OIV's data folder, which holds the
+  keys, or the folder of the config. OIV refuses a program that lies in one of these two or
+  needs a file there.
+- On Linux everything it started ends with it.
+
+Some doors stay open. On Linux a program can still read and write the files that its user can. It
+can also reach a service of the same computer through a socket file. On macOS a child that starts a
+session of its own can outlive the run. That child still has no network. It cannot write outside
+the folder, which is gone by then. Both systems show every program which variables the other
+programs of its user started with.
+
 ## The file of a request
 
 The studio keeps one JSON file for each request, `authentications/<id>.json` in its data folder.
@@ -123,6 +271,7 @@ that went out. Delete on the Authenticate page removes it.
 | `model` | the model the responses claim to come from |
 | `kind`, `reasoning` | the kind of session, and if the model thinks before it responds |
 | `sent` | the copies, one list for each time the buyer sent some |
+| `lines` | the line of each mechanism that can decide, by `text-audit` or by the `id` of a program. The first sending fixes them. It is empty where the text audit decides alone |
 | `record` | every step, the oldest first |
 | `parts`, `references` | what each mechanism found in its last run and what OIV compared with, as in a report ([results.md](results.md)) |
 | `report` | the id of the report once the request ended |
