@@ -25,7 +25,7 @@ def _dollars(value) -> str:
 
 
 def _counts(value) -> str:
-    """How often hosts state each precision, the most frequent first."""
+    """How many offers state each precision, the most frequent first. One host can have more than one offer."""
     if not isinstance(value, dict):
         return words.shown(str(value))
     stated = sorted(((name, count) for name, count in value.items() if name != "unknown"), key=lambda one: -one[1])
@@ -39,7 +39,7 @@ NUMBERS = {
     "median_output_usd_per_m": ("Price of a million tokens out", _dollars), "official_bits_per_param": ("Bits for each weight", lambda value: f"{value:g}"),
     "saving_4bit_usd_per_m": ("Saved on each million by a 4-bit copy", _dollars), "official_size_gb": ("Size of the real model", lambda value: f"{value:,.1f} GB"),
     "smallest_maker_repo_gb": ("Smallest file of its maker", lambda value: f"{value:,.1f} GB"), "h100s_for_official": ("H100 cards for the real model", None),
-    "declared_quantization": ("Precision that hosts state", _counts), "median_input_usd_per_m": ("Price of a million tokens in", _dollars),
+    "declared_quantization": ("Precision stated for each offer", _counts), "median_input_usd_per_m": ("Price of a million tokens in", _dollars),
     "reasoning_default_on": ("Thinks first unless told not to", lambda value: "Yes" if value is True else "No" if value is False else words.shown(str(value))),
     "hf_likes": ("Likes on Hugging Face", None), "hf_trending": ("Trending score on Hugging Face", None),
 }

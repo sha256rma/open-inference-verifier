@@ -95,7 +95,9 @@ def test_hosts_that_state_no_precision_are_counted_apart(world):
     odd = model()
     odd["context"]["declared_quantization"] = number({"unknown": 5, "fp8": 2, "bf16": 4}, "ep.json.gz")
     written(world / "market", rows=[odd])
-    assert "4 BF16, 2 FP8, 5 not stated" in row(page(start(world, admin=True), "/models"), "lamp/oil-7b")
+    text = page(start(world, admin=True), "/models")
+    assert "4 BF16, 2 FP8, 5 not stated" in row(text, "lamp/oil-7b")
+    assert "One host can have more than one offer." in words(text)  # so these counts can add up to more than the hosts beside them
 
 
 def test_a_model_opens_with_every_number_and_the_file_it_came_from(world):
@@ -103,7 +105,7 @@ def test_a_model_opens_with_every_number_and_the_file_it_came_from(world):
     text = page(start(world, admin=True), "/models/lamp/oil-7b")
     said = words(text)
     for one in ("Demand 2.5 of 5", "Saving 4 of 5", "Fit 5 of 5", "Hosts that offer it 4", "Downloads in 30 days 120,500", "Requests Nobody read them.", "$1.25", "16", "$0.94", "14.5 GB",
-                "No other file.", "Precision that hosts state 3 FP8, 1 BF16", "Not stated.", "77", "Rank 1 with a score of 50."):
+                "No other file.", "Precision stated for each offer 3 FP8, 1 BF16", "Not stated.", "77", "Rank 1 with a score of 50."):
         assert one in said, one
     assert "Left out" not in said and "nobody read them, " not in said
     assert "ep.json.gz" in said and "Demand x Incentive x Feasibility." in said

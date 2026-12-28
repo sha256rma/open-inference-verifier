@@ -196,7 +196,7 @@ input[type="range"], input[type="radio"], input[type="checkbox"] { accent-color:
 .grow { flex: 1; min-width: 0; }
 .said { max-height: 320px; padding: 12px 14px; overflow: auto; border-radius: var(--round); background: var(--sunk); white-space: pre-wrap; overflow-wrap: anywhere; }
 .trouble { padding: 10px 14px; border: 1px solid var(--line-strong); border-left: 3px solid var(--trouble); border-radius: var(--round); background: var(--surface); overflow-wrap: anywhere; }
-.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 22px; }
+.facts { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: 7px 22px; }
 .facts dt { color: var(--ink-2); }
 .facts dd { overflow-wrap: anywhere; }
 .facts > div { display: contents; }

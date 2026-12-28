@@ -21,7 +21,7 @@
   <p class="read">Read on {{ read.at }} from {{ read.sources }}.{% if read.failed %} {{ read.failed }} failed.{% endif %} {{ ui.info(read.rule) }}</p>
   <section aria-label="Models">
   <div class="table-wrap"><table class="models">
-    <thead><tr><th scope="col" class="number">Rank</th><th scope="col">Model</th><th scope="col" class="number">Score</th>{% for name, what in parts %}<th scope="col" class="number">{{ name }} {{ ui.info(what ~ " From 1 to 5.") }}</th>{% endfor %}<th scope="col" class="number">Hosts</th><th scope="col" class="number">Price {{ ui.info("The usual price of a million tokens out.") }}</th><th scope="col">Hosts state</th><th scope="col">Our tests</th></tr></thead>
+    <thead><tr><th scope="col" class="number">Rank</th><th scope="col">Model</th><th scope="col" class="number">Score</th>{% for name, what in parts %}<th scope="col" class="number">{{ name }} {{ ui.info(what ~ " From 1 to 5.") }}</th>{% endfor %}<th scope="col" class="number">Hosts</th><th scope="col" class="number">Price {{ ui.info("The usual price of a million tokens out.") }}</th><th scope="col">Stated precision {{ ui.info("What hosts state for each offer. One host can have more than one offer.") }}</th><th scope="col">Our tests</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr data-key="{{ r.id }}">
