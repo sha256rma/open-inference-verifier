@@ -1,6 +1,7 @@
 """Requests for an authentication. A buyer sends chosen responses, and somebody else finds out what they show."""
 import dataclasses
 import json
+import random
 import stat
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from conftest import line, write_jsonl
 from helpers import WIDE, Source, wide_reference
 from oiv import authentication as au
+from oiv.evidence import Rule
 from oiv.references import folder
 from oiv.reports import Reports, intact
 from oiv.sessions.opencode import Exchange, Part, Step
@@ -385,6 +387,21 @@ def test_how_many_more_responses_a_match_takes_on_average():
     # A place that spreads evenly adds 0.271 points on average, so the 20 points to the line take about 74 responses.
     assert au.needed(0.0, 20.0) == 74 and au.needed(14.2, 20.0) == 22 and au.needed(19.9, 20.0) == 1
     assert au.fewest(20.0) == 22 and au.fewest(10.0) == 11
+
+
+def test_as_many_more_as_somebody_should_ask_for_are_enough_for_most_honest_hosts():
+    rule, chance = Rule(), random.Random(3)
+
+    def arrives(position: float, count: int) -> bool:
+        for _ in range(count):
+            position += rule.points(1.0 - chance.random())
+            if abs(position) >= 20:
+                break
+        return position >= 20
+
+    for position in (0.0, 5.0, 15.0):
+        more = au.worth(position, 20.0)
+        assert more % 10 == 0 and more >= au.needed(position, 20.0) and sum(arrives(position, more) for _ in range(1000)) > 800
 
 
 def test_a_copy_reads_as_the_turn_it_came_from(world):

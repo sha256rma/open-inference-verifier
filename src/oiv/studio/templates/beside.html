@@ -1,0 +1,24 @@
+{# What the real model says to the same prompt, and where a response lies among its own. `v` comes from reports.response_view. #}
+{% import "parts.html" as ui with context %}
+{% if v.words or v.usual is not none %}
+<h4>The real model{% if v.usual is not none %}{{ ui.info("It responded to this prompt many times. This response comes closest to the others.") }}{% endif %}</h4>
+{% if v.words %}
+<table class="counts"><tbody>
+  {% for row in v.words %}
+  <tr{% if row.mine %} data-mine{% endif %}><th scope="row"><bdi>{{ row.word or "no response" }}</bdi></th><td><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="{{ row.share }}" height="8"/></svg></td><td class="number">{{ row.count }}</td></tr>
+  {% endfor %}
+</tbody></table>
+{% else %}
+<p class="response-text" dir="auto">{{ v.usual or "An empty response" }}</p>
+{% endif %}
+{% endif %}
+{% if v.place %}
+<svg class="place" viewBox="0 0 {{ v.place.width }} 20" role="img" aria-label="{{ v.place.said }}">
+  <rect class="place-toward down" x="{{ v.place.left }}" y="6" width="{{ (v.place.even - v.place.left)|round(1) }}" height="8"/>
+  <rect class="place-toward up" x="{{ v.place.even }}" y="6" width="{{ (v.place.right - v.place.even)|round(1) }}" height="8"/>
+  {% if v.place.equals %}<rect class="place-equals" x="{{ v.place.from }}" y="3.5" width="{{ v.place.equals }}" height="13" rx="2"/>{% endif %}
+  <circle class="place-mark" cx="{{ v.place.at }}" cy="10" r="5.5" data-side="{{ v.place.side }}"/>
+</svg>
+<p class="place-ends"><span>Least usual</span><span>Most usual</span></p>
+{% endif %}
+{% if v.said %}<p class="response-said">{{ v.said }}</p>{% endif %}

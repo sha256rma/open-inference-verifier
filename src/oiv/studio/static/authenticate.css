@@ -1,0 +1,42 @@
+/* Authenticate. The panes come from the page of the sessions, and what stands beside a response from a report. */
+.card .outcome { justify-self: start; margin-top: 5px; }
+
+/* the rows of the responses */
+.row-place { flex: none; width: 26px; color: var(--ink-3); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.row-words { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.row-prompt, .row-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-prompt { color: var(--ink-2); font-size: 13px; }
+.row-moved { display: flex; flex: none; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.row-moved::before { content: ""; width: 9px; height: 7px; background: var(--line-strong); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.row-moved[data-side="up"]::before { background: var(--toward-match); }
+.row-moved[data-side="down"]::before { background: var(--toward-differ); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.submitted { padding-left: 50px; }
+.submitted-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.submitted .response-text { max-height: 260px; }
+.submitted .moved { margin-top: 4px; }
+.submitted .counts, .submitted .place, .submitted .place-ends { max-width: 420px; }
+.submitted .counts .number { width: 58px; }
+.submitted .facts { font-size: 14px; }
+
+/* the mechanisms and the ways on */
+.pointer { max-width: 420px; }
+.pointer .under { margin-top: 2px; }
+.check .facts { font-size: 14.5px; }
+.ticks { display: grid; gap: 14px; }
+.tick { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 11px 14px; }
+.tick + .tick { border-top: 1px solid var(--line); }
+.tick input { margin-top: 4px; }
+.tick-done { margin-top: 2px; }
+.tick-name { display: flex; align-items: center; gap: 7px; }
+.tick-name label { font-weight: 600; }
+.tick-name .tag { margin-left: auto; }
+.tick[data-off] label { color: var(--ink-2); font-weight: 400; }
+.tick-line, .tick-said { color: var(--ink-2); font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.tick-said { margin-top: 4px; color: var(--ink); }
+.ask { display: flex; align-items: center; gap: 8px; }
+.ask input { width: 82px; }
+.ask .button { flex: 1; }
+.ends { display: grid; gap: 8px; }
+.history ol { display: grid; gap: 9px; margin-top: 14px; }
+.history li { font-size: 14px; line-height: 1.45; }
+.history time { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }

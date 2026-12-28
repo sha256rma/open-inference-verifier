@@ -41,6 +41,7 @@ PLACES = {
 }
 # The pages for the owner alone, which the config turns on with admin, in the same shape.
 ADMIN = {
+    "authenticate": ("/authenticate", "Authenticate", "loupe", "Audit"),
     "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
     "attack": ("/attack", "Attack", "target", "Attack"),
 }

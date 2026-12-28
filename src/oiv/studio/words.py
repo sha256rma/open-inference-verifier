@@ -146,14 +146,14 @@ def points(value: float) -> str:
     return "0.0" if text in ("+0.0", "-0.0") else text.replace("-", "\u2212")
 
 
-def finding(part: dict) -> str:
-    """What one mechanism measured, in one or two short sentences. `part` is a part of a report."""
+def finding(part: dict, unit: str = "points") -> str:
+    """What one mechanism measured, in one or two short sentences. `part` is a part of a report, and `unit` is what the reader knows the pointer by."""
     # An older report gives a distance for the text audit, with no unit that says points, and it is read as a distance further down.
     if part["method"] == "text-audit" and part.get("unit") == "points" and part["value"] is not None and part["outcome"] != "cannot":
         read = plural(part["answers"], "response")
         if part["outcome"] in ("match", "differs"):
-            return f"Enough after {read}, at {points(part['value'])} points."
-        return f"{part['why']} The pointer stood at {points(part['value'])} points after {read}."
+            return f"Enough after {read}, at {points(part['value'])} {unit}."
+        return f"{part['why']} The pointer stood at {points(part['value'])} {unit} after {read}."
     if part["outcome"] in ("cannot", "not-enough") or part["value"] is None:
         return part["why"]  # a proof's verifier speaks for itself here
     if part["method"] == "token-count":

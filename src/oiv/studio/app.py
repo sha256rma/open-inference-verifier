@@ -13,14 +13,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from oiv.home import HomeError
 from oiv.store import CacheError
 from oiv.studio.core import FAILED, HERE, Studio
-from oiv.studio.pages import attack, building, live, mechanisms, reports, sessions, settings, standing
+from oiv.studio.pages import attack, authenticate, building, live, mechanisms, reports, sessions, settings, standing
 
 HOSTS = ["127.0.0.1", "localhost"]
 POLICY = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "
           "form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
-OWNED = ("/mechanisms", "/attack")  # addresses for the admin alone
+OWNED = ("/authenticate", "/mechanisms", "/attack")  # addresses for the admin alone
 OPEN = building.ADDRESS  # except the simple way to build a verification, once it names a model, a session or a build
-PAGES = (sessions, building, mechanisms, live, standing, attack, reports, settings)  # an address under /mechanisms/new is matched before the one of any mechanism
+PAGES = (sessions, building, mechanisms, live, standing, authenticate, attack, reports, settings)  # an address under /mechanisms/new is matched before the one of any mechanism
 
 
 class Guard:

@@ -431,3 +431,8 @@ def fewest(line: float = LINE) -> int:
 def needed(position: float, line: float = LINE) -> int:
     """How many more responses Matches takes from here on average, for a host that serves the real model."""
     return max(1, math.ceil((line - position) / Rule().gain))
+
+
+def worth(position: float, line: float = LINE) -> int:
+    """How many more responses to ask for, in tens. With so many, more than 8 in 10 hosts that serve the real model reach Matches."""
+    return math.ceil(1.5 * needed(position, line) / 10) * 10

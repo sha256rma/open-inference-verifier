@@ -1,0 +1,21 @@
+{# One response of a request in full. Once a mechanism read it, the real model's responses stand under it. #}
+{% import "parts.html" as ui with context %}
+<div class="question submitted">
+  <p class="submitted-prompt" dir="auto">{{ s.prompt }}</p>
+  <div class="response-body">
+    <h4>The response</h4>
+    <p class="response-text" dir="auto">{{ s.text or "An empty response" }}</p>
+    {% if s.beside %}
+    {% with v = s.beside %}{% include "beside.html" %}{% endwith %}
+    <p class="moved" data-side="{{ s.beside.side }}">{{ s.beside.points }} {{ unit }}</p>
+    {% endif %}
+  </div>
+  {% if s.thinking %}<details class="all"><summary>What it thought first</summary><p class="response-text" dir="auto">{{ s.thinking }}</p></details>{% endif %}
+  {% if s.likely %}
+  <div class="response-body">
+    <h4>The host's own odds for the first word</h4>
+    <table class="counts"><tbody>{% for one in s.likely %}<tr><th scope="row"><bdi>{{ one.word }}</bdi></th><td><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="{{ one.share }}" height="8"/></svg></td><td class="number">{{ one.share }}%</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% endif %}
+  {% if s.facts %}<dl class="facts">{% for name, value in s.facts %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+</div>
