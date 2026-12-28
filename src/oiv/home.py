@@ -14,6 +14,7 @@ keys and the choices made in the studio. All of it is readable by its owner alon
     authentications/  responses somebody sent for an authentication, one file for each request
     receipts/       one line for each call that went through the live gate
     prices/         the router's public list of hosts and prices, as last read
+    .program-*/     where a program of the config works, gone as soon as it ends
 """
 from __future__ import annotations
 

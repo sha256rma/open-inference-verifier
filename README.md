@@ -191,6 +191,9 @@ work in one studio, for the admin alone, and no request leaves your machine.
 `guide` under `[studio]` names a list of mechanisms that OIV cannot run yet. The page then says
 which of the responses hold what each one needs.
 
+`[[program]]` names a program of your computer that judges responses too. It runs without a
+network, and OIV fixes its line before anybody reads a response.
+
 [spec/authentication.md](spec/authentication.md) says what goes out and what a request keeps.
 
 ### Hot models

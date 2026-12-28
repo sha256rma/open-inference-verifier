@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from oiv.studio.words import plural, points
+from oiv.studio.words import far, plural, points
 
 WIDTH, HEIGHT = 320, 176
 WIDE = (640, 232)  # the size on a report's own page, where there is room
@@ -22,14 +22,14 @@ def _short(number: float) -> str:
 
 
 def _signed(line: float) -> tuple[str, str]:
-    return f"+{line:g}", f"\u2212{line:g}"
+    return f"+{far(line)}", f"\u2212{far(line)}"
 
 
 def scale(part: dict | None, width: int = WIDTH, height: int = HEIGHT, unit: str = "points") -> dict | None:
     """What a template draws for one reading of the scale. None for a finding that is no reading. `unit` is what the reader knows the pointer by."""
     detail = (part or {}).get("detail")
     trail = detail.get("trail") if isinstance(detail, dict) else None
-    if not part or part.get("method") != "text-audit" or not isinstance(trail, list):
+    if not part or part.get("method") not in ("text-audit", "program") or not isinstance(trail, list):
         return None
     line = part.get("mark")
     line = float(line) if isinstance(line, (int, float)) and not isinstance(line, bool) and line > 0 else 20.0

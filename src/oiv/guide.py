@@ -20,6 +20,7 @@ HOLDS = {
     "times": "the times", "signature": "a signature",
 }
 PROMPTS = {"maths": "maths prompts", "long_context": "prompts with a long context"}  # what a prompt has to be, which OIV does not sort out
+COPIED = ("text", "prompt", "request", "prompt_count", "response_count", "seed")  # what the copy of a response can hold of all these
 
 
 class GuideError(ValueError):

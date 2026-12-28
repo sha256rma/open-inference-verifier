@@ -339,3 +339,106 @@ def test_no_refusal_repeats_a_value_from_the_service_section(tmp_path):
 ])
 def test_a_needed_setting_left_empty_counts_as_left_out(tmp_path, old, new, said):
     assert said in refused(tmp_path, GOOD.replace(old, new))
+
+
+# a program as a mechanism --------------------------------------------------------------------
+LAMP = """
+[[program]]
+id = "lamp-test"
+name = "Lamp test"
+run = ["~/lamp/test.py", "--deep"]
+files = ["~/lamp/weights.bin"]
+models = ["maker/model-x"]
+gives = "decides"
+share = 0.5
+needs = ["text", "prompt"]
+looks_for = "How warm the words are."
+cost = "a minute of this computer"
+minutes = 2.5
+"""
+
+
+def programs(tmp_path, text: str) -> list:
+    (tmp_path / "config.toml").write_text(text, encoding="utf-8")
+    return load_config(tmp_path / "config.toml").programs
+
+
+def test_a_program_loads_with_all_it_needs(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    lamp, = programs(tmp_path, GOOD + LAMP)
+    assert (lamp.id, lamp.name, lamp.looks_for, lamp.cost) == ("lamp-test", "Lamp test", "How warm the words are.", "a minute of this computer")
+    assert lamp.run == (f"{tmp_path}/lamp/test.py", "--deep") and lamp.files == (tmp_path / "lamp" / "weights.bin",)
+    assert (lamp.models, lamp.gives, lamp.share, lamp.needs, lamp.minutes) == (("maker/model-x",), "decides", 0.5, ("text", "prompt"), 2.5)
+
+
+def test_the_config_knows_the_file_it_came_from(tmp_path):
+    """No program can read in the folder of that file."""
+    (tmp_path / "config.toml").write_text(GOOD)
+    assert load_config(tmp_path / "config.toml").path == tmp_path / "config.toml" and load_config(tmp_path / "absent.toml").path is None
+
+
+def test_a_program_can_leave_out_what_has_a_usual_value(tmp_path):
+    few = "\n".join(line for line in LAMP.splitlines() if not line.startswith(("files", "needs", "cost", "minutes")))
+    lamp, = programs(tmp_path, few)
+    assert (lamp.files, lamp.needs, lamp.cost, lamp.minutes) == ((), ("text",), "free", 10)
+    note, = programs(tmp_path, LAMP.replace('gives = "decides"\nshare = 0.5', 'gives = "note"'))
+    assert note.gives == "note" and note.share == 0, "a note decides nothing"
+    assert programs(tmp_path, GOOD) == [] and load_config(tmp_path / "absent.toml").programs == []
+
+
+@pytest.mark.parametrize("old, new, said", [
+    ('id = "lamp-test"\n', "", "the 1st program needs id"),
+    ('name = "Lamp test"\n', "", "program 'lamp-test' needs name"),
+    ('run = ["~/lamp/test.py", "--deep"]\n', "", "program 'lamp-test' needs run"),
+    ('run = ["~/lamp/test.py", "--deep"]', "run = []", "program 'lamp-test' needs run"),
+    ('models = ["maker/model-x"]\n', "", "program 'lamp-test' needs models"),
+    ('models = ["maker/model-x"]', "models = []", "program 'lamp-test' needs models"),
+    ('gives = "decides"\n', "", "program 'lamp-test' needs gives"),
+    ('looks_for = "How warm the words are."\n', "", "program 'lamp-test' needs looks_for"),
+    ("share = 0.5\n", "", "program 'lamp-test' needs share, since it decides"),
+    ('"lamp-test"', '"Lamp test!"', "program 'Lamp test!': id may hold lower-case letters, digits and dashes"),
+    ('"lamp-test"', '"lamp\\n"', "id may hold lower-case letters, digits and dashes"),
+    ('"lamp-test"', '"text-audit"', "program 'text-audit': another mechanism of OIV has this id"),
+    ('"lamp-test"', '"own-abc123"', "program 'own-abc123': another mechanism of OIV has this id"),
+    ('"lamp-test"', '"proof-1"', "program 'proof-1': another mechanism of OIV has this id"),
+    ('run = ["~/lamp/test.py", "--deep"]', 'run = "~/lamp/test.py"', "program 'lamp-test': run must be a list of text"),
+    ('run = ["~/lamp/test.py", "--deep"]', 'run = ["", "--deep"]', "program 'lamp-test': run must name the program first"),
+    ('models = ["maker/model-x"]', 'models = ["maker/model-x", "maker/ "]', "program 'lamp-test': models holds an empty name"),
+    ('files = ["~/lamp/weights.bin"]', 'files = [""]', "program 'lamp-test': files holds an empty name"),
+    ('gives = "decides"', 'gives = "decide"', "program 'lamp-test': gives must be decides or note"),
+    ('gives = "decides"', 'gives = "note"', "program 'lamp-test': only a program that decides has a share"),
+    ("share = 0.5", "share = 0", "program 'lamp-test': share must be a number over 0 and under 1"),
+    ("share = 0.5", "share = 1", "program 'lamp-test': share must be a number over 0 and under 1"),
+    ("share = 0.5", "share = nan", "program 'lamp-test': share must be a number over 0 and under 1"),
+    ("share = 0.5", 'share = "half"', "program 'lamp-test': share must be a number"),
+    ("share = 0.5", "share = true", "program 'lamp-test': share must be a number"),
+    ('needs = ["text", "prompt"]', 'needs = "text"', "program 'lamp-test': needs must be a list of text"),
+    ('needs = ["text", "prompt"]', 'needs = ["txet"]',
+     "program 'lamp-test': needs does not take 'txet'. It takes text, prompt, request, prompt_count, response_count and seed"),
+    ('needs = ["text", "prompt"]', 'needs = ["times"]', "program 'lamp-test': needs does not take 'times'"),
+    ('needs = ["text", "prompt"]', 'needs = ["text", ""]', "program 'lamp-test': needs does not take ''"),
+    ('name = "Lamp test"', 'name = "Text audit"', "program 'lamp-test': another mechanism of OIV has this name"),
+    ('name = "Lamp test"', 'name = " token count"', "program 'lamp-test': another mechanism of OIV has this name"),
+    ("minutes = 2.5", "minutes = 0", "program 'lamp-test': minutes must be a number over 0 and at most 1440"),
+    ("minutes = 2.5", "minutes = 1441", "program 'lamp-test': minutes must be a number over 0 and at most 1440"),
+    ("minutes = 2.5", 'timeout = 3', "program 'lamp-test': 'timeout' is not a setting"),
+])
+def test_a_program_that_says_something_else_is_refused_by_name(tmp_path, old, new, said):
+    assert LAMP.count(old) == 1 and said in refused(tmp_path, LAMP.replace(old, new))
+
+
+def test_two_programs_have_two_ids_and_two_names(tmp_path):
+    note = LAMP.replace('gives = "decides"\nshare = 0.5', 'gives = "note"')
+    assert refused(tmp_path, note + note.replace("Lamp test", "Glow test")) == "two programs have the id 'lamp-test'"
+    assert refused(tmp_path, note + note.replace("lamp-test", "glow-test")) == "two programs have the name 'Lamp test'"
+
+
+def test_the_shares_for_one_model_leave_something_for_the_text_audit(tmp_path):
+    """Two ways to write a model name the same model, as they do for a reference."""
+    other = lambda share, model: LAMP.replace("lamp", "glow").replace("Lamp", "Glow").replace("share = 0.5", f"share = {share}").replace("maker/model-x", model)
+    assert len(programs(tmp_path, LAMP + other(0.49, "Model-X"))) == 2 and len(programs(tmp_path, LAMP + other(0.9, "maker/model-y"))) == 2
+    for share, total in ((0.5, "1"), (0.75, "1.25")):
+        assert refused(tmp_path, LAMP + other(share, "other/MODEL-X")) == (
+            f"the shares of the programs for 'model-x' add up to {total}. Keep them under 1, since the text audit takes the rest")
+    twice = LAMP.replace('models = ["maker/model-x"]', 'models = ["maker/model-x", "model-x"]')
+    assert len(programs(tmp_path, twice.replace("share = 0.5", "share = 0.6"))) == 1, "a model that one program names twice counts once"

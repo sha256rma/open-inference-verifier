@@ -53,9 +53,9 @@ def _named(choice: Choice, method: str) -> str:
     return mechanism.name if mechanism.reference is None else f"{mechanism.name}, {NAMES[method]}"
 
 
-def _parts(choice: Choice, by_method: dict[str, Part], run: str | None = None) -> list[dict]:
+def _parts(choice: Choice, by_method: dict[str, Part], run: str | None = None, own: float | None = None) -> list[dict]:
     """What a mechanism found, held against its own marks. `run` names what a host was asked for it."""
-    return [part_of(held(by_method[method], choice.mechanism.marks), _named(choice, method), mechanism=choice.mechanism.id,
+    return [part_of(held(by_method[method], choice.mechanism.marks, own), _named(choice, method), mechanism=choice.mechanism.id,
                     by=choice.mechanism.source.name, reference=choice.reference.id, **({"run": run} if run else {}))
             for method in choice.mechanism.methods if method in by_method]
 
@@ -77,7 +77,8 @@ class Found:
     asked: dict | None = None  # what a host was asked for it
 
 
-def read(library: Library, choices: list[Choice], turns: list, job, about: str, exclude: str | None = None, ask=None, in_order: bool = False) -> Found:
+def read(library: Library, choices: list[Choice], turns: list, job, about: str, exclude: str | None = None, ask=None, in_order: bool = False,
+         own: float | None = None) -> Found:
     """Reads answers with the mechanisms that were chosen.
 
     `job` hears how far it has come. `about` names what is read, and the same answers under the
@@ -85,6 +86,7 @@ def read(library: Library, choices: list[Choice], turns: list, job, about: str, 
     is called with a reference, the methods that will read the answers and a function that takes
     the answers so far and says when no more are needed. It returns all of them and what they
     cost. `in_order` keeps the answers in the order they stand in, for one that is fixed already.
+    `own` is the line of the text audit where others can decide beside it.
     """
     work = rounds(choices)
     if not work:
@@ -110,13 +112,13 @@ def read(library: Library, choices: list[Choice], turns: list, job, about: str, 
         methods = [m for m in METHODS if any(m in choice.mechanism.methods for choice in mine)]
         judge: Judge = library.judge(reference, methods)
         # One reading serves every mechanism on this reference. It goes up to the farthest line any of them has.
-        line = max(line_of(choice.mechanism.marks) for choice in mine)
+        line = own or max(line_of(choice.mechanism.marks) for choice in mine)
         run = None  # each reference gets answers of its own from a host that is asked
 
         def told(result: Result, said: str = "Reading the responses", stage: str = "judging", **view) -> None:
             by_method = {part.method: part for part in result.parts}
             for choice in mine:
-                found[choice.mechanism.id] = _parts(choice, by_method, run)
+                found[choice.mechanism.id] = _parts(choice, by_method, run, own)
             answers, total = counted(result, mine[0].how)
             job.tell(said, stage=stage, found=dict(found), answers=answers, total=total, **view)
 

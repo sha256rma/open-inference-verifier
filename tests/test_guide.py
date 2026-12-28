@@ -80,5 +80,9 @@ def test_it_says_how_many_responses_hold_what_a_mechanism_needs_and_what_none_ho
     assert reads(needs("text", "maths"), held) == (3, [])  # what a prompt has to be about is told apart from what a response holds
 
 
+def test_what_a_program_can_need_is_what_a_copy_can_hold():
+    assert holds(copy(settings={"seed": 7})) == set(guide.COPIED) < set(guide.HOLDS)
+
+
 def test_every_word_a_line_can_use_has_a_name_for_the_page():
     assert not set(guide.HOLDS) & set(guide.PROMPTS) and all(guide.HOLDS.values()) and all(guide.PROMPTS.values())

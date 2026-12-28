@@ -565,7 +565,7 @@ def add(app: FastAPI, studio: Studio) -> None:
                 if can.going:
                     requests.send(can.going.id, *out)
                 else:
-                    requests.open(session, host_of(now, session), *out)
+                    requests.open(session, host_of(now, session), *out, authentication.own_lines(now.library, session, held, out[0]))
         except (authentication.Refused, SourceError) as error:
             opened.said[session.id] = str(error)
         return RedirectResponse(f"/sessions/{session_id}", status_code=303)

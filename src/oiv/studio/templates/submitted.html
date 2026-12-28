@@ -7,7 +7,9 @@
     <p class="response-text" dir="auto">{{ s.text or "An empty response" }}</p>
     {% if s.beside %}
     {% with v = s.beside %}{% include "beside.html" %}{% endwith %}
-    <p class="moved" data-side="{{ s.beside.side }}">{{ s.beside.points }} {{ unit }}</p>
+    {% endif %}
+    {% if s.moved %}
+    <p class="moved" data-side="{{ s.moved.side or 'none' }}">{{ s.moved.points }} {{ unit }}</p>
     {% endif %}
   </div>
   {% if s.thinking %}<details class="all"><summary>What it thought first</summary><p class="response-text" dir="auto">{{ s.thinking }}</p></details>{% endif %}
