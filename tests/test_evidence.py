@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import math
+import random
+from collections import Counter
 from dataclasses import replace
 
 import pytest
 
 from helpers import TESTS, WIDE, Source, turns, wide_reference
 from oiv import evidence
-from oiv.evidence import DIFFERS, MATCH, Evidence, Rule, drawn, in_turn
+from oiv.evidence import DIFFERS, MATCH, Evidence, Rule, drawn, in_turn, readable
 from oiv.references.model import Answer, Reference, Run
 from oiv.sessions.probe_runs import Turn
 
@@ -239,3 +241,20 @@ def test_the_points_are_what_the_spec_says_they_are():
     rule = Rule(share=0.3, shape=0.35)
     assert rule.points(1.0) == pytest.approx(-10 * math.log10(0.7 + 0.3 * 0.35))
     assert rule.points(0.01) == pytest.approx(-10 * math.log10(0.7 + 0.3 * 0.35 * 0.01 ** -0.65))
+
+
+def test_a_count_says_how_many_answers_a_reading_takes_before_it_looks_at_one():
+    held_by = reference(each=20)
+    given = turns(Source().answers(8, seed=5)) + turns([Answer("t1-own", "Lamp")]) + turns(Source().answers(1, seed=6), failed_at=(0, 1))
+    given[3] = replace(given[3], settings={"temperature": 0.2})
+    reading = Evidence(held_by, Rule(line=1e9))
+    for turn in given:
+        reading.add(turn)
+    held = Counter(answer.question for answer in held_by.run.answers)
+    assert readable(given, held, held_by.tests) == reading.read == 250, "five of the nine to each of the fifty prompts"
+
+
+def test_a_place_that_spreads_evenly_adds_what_the_rule_says_it_adds():
+    draw = random.Random(3)
+    rule = Rule()
+    assert 0.26 < rule.gain < 0.28 and abs(rule.gain - sum(rule.points(1 - draw.random()) for _ in range(200_000)) / 200_000) < 0.02

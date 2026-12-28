@@ -23,27 +23,29 @@ FORMAT = "oiv-report/2"
 FORMATS = ("oiv-report/1", FORMAT)
 
 
-def _plain(value):
+def plain(value):
     """The value in terms JSON knows. A number that is not finite becomes null, and half of a two-part character is replaced."""
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, str):
         return whole(value)
     if isinstance(value, dict):
-        return {whole(str(key)): _plain(inner) for key, inner in value.items()}
+        return {whole(str(key)): plain(inner) for key, inner in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_plain(inner) for inner in value]
+        return [plain(inner) for inner in value]
     return value
 
 
 def make(result: Result, *, at: float, host: str, model: str, session: dict | None, names: dict[str, str], reference: dict,
-         kind: str = "session", asked: dict | None = None, mechanisms: list[dict] | None = None) -> dict:
+         kind: str = "session", asked: dict | None = None, mechanisms: list[dict] | None = None, authentication: dict | None = None) -> dict:
     """A report on one result. `names` gives each method the name a reader knows it by, and `mechanisms`
-    replaces the list worked out from the result when more than one reference was used."""
-    return _plain({
+    replaces the list worked out from the result when more than one reference was used. `authentication`
+    tells how somebody else came to the result, for a buyer who sent them responses."""
+    return plain({
         "format": FORMAT, "at": at, "kind": kind, "outcome": result.outcome, "host": host, "model": model, "session": session,
         "answers": result.answers, "total": result.total, "reference": reference, "asked": asked,
         "mechanisms": mechanisms if mechanisms is not None else [part_of(part, names.get(part.method, part.method)) for part in result.parts],
+        **({"authentication": authentication} if authentication else {}),
     })
 
 
@@ -72,7 +74,7 @@ class Reports:
     def save(self, report: dict) -> str:
         """Keeps a report and returns its id, which sorts by time."""
         made = f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(report['at']))}-{secrets.token_hex(3)}"
-        whole = _plain({**report, "id": made})
+        whole = plain({**report, "id": made})
         whole["seal"] = seal(whole)
         self._home.write(self.path(made), json.dumps(whole, indent=1, ensure_ascii=False) + "\n")
         return made

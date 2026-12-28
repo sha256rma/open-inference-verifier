@@ -19,6 +19,7 @@ import hashlib
 import math
 from collections import Counter
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from statistics import median
 from typing import Iterable
 
@@ -64,6 +65,35 @@ class Rule:
     def even(self) -> float:
         """The place that adds nothing. An answer under it moves the pointer down, and one over it moves the pointer up."""
         return self.shape ** (1 / (1 - self.shape))
+
+    @property
+    def gain(self) -> float:
+        """What an answer adds on average while places spread evenly, as they do for a host that serves what the reference holds."""
+        return _gain(self.share, self.shape)
+
+
+@lru_cache(maxsize=16)
+def _gain(share: float, shape: float) -> float:
+    rule = Rule(share=share, shape=shape)
+    return math.fsum(rule.points((n + 0.5) / 20_000) for n in range(20_000)) / 20_000
+
+
+def room(held: int) -> int:
+    """How many answers of one host to a question can be read, by how many a reference holds to it."""
+    return max(1, held // HOST_PART) if held else 0
+
+
+def otherwise(turn, tests: dict) -> bool:
+    """True when an answer was asked for with a setting that changes what comes back and that the reference's test has otherwise."""
+    asked, held = getattr(turn, "settings", None) or {}, tests.get((turn.question or "").split("-")[0]) or {}
+    return any(asked.get(name) is not None and held.get(name) is not None and asked[name] != held[name] for name in COMPARED)
+
+
+def readable(turns: Iterable, held: dict[str, int], tests: dict) -> int:
+    """How many of these answers a reading could take, by how many a reference holds to each question. It looks at no answer.
+    An honest run that holds more answers to a question than the reference's own run could take a few more."""
+    given = Counter(turn.question for turn in turns if turn.ok and turn.answer is not None and turn.question in held and not otherwise(turn, tests))
+    return sum(min(count, room(held[question])) for question, count in given.items())
 
 
 def drawn(seed: str, question: str, number: int) -> float:
@@ -161,7 +191,7 @@ class Scale:
 
     def room(self, question: str) -> bool:
         """True while one more answer of the host to this question can be read."""
-        return self._given[question] < max(1, self.holds(question) // HOST_PART) if self.holds(question) else False
+        return self._given[question] < room(self.holds(question))
 
     def add(self, question: str, text: str, draw: float) -> tuple[float, float, float]:
         """Takes one answer. Says between which two shares of the answers it lies, and the place it got between them."""
@@ -230,8 +260,7 @@ class Evidence:
         question = turn.question or ""
         if not any(scale.holds(question) for scale in self.scales):
             return UNKNOWN
-        asked, held = getattr(turn, "settings", None) or {}, self._tests.get(question.split("-")[0]) or {}
-        if any(asked.get(name) is not None and held.get(name) is not None and asked[name] != held[name] for name in COMPARED):
+        if otherwise(turn, self._tests):
             return OTHER_SETTINGS
         return "" if any(scale.room(question) for scale in self.scales) else ENOUGH
 

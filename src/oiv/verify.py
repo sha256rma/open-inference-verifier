@@ -245,14 +245,14 @@ class Judge:
         return Reader(self, _known(methods), exclude, line, seed)
 
     def judge(self, turns: Iterable, methods: Iterable[str] = METHODS, exclude: str | None = None,
-              told: Callable[[Result], None] | None = None, line: float = LINE, seed: str = "") -> Result:
-        """Judges answers that are all there already. They are read one to each question in turn, and no further than
-        the evidence needs. `told` hears what was found after every answer that was read, the last time with the
-        result that is returned."""
+              told: Callable[[Result], None] | None = None, line: float = LINE, seed: str = "", in_order: bool = False) -> Result:
+        """Judges answers that are all there already. They are read one to each question in turn, or in the order they
+        stand in with `in_order`, and no further than the evidence needs. `told` hears what was found after every answer
+        that was read, the last time with the result that is returned."""
         turns = list(turns)
         reader, there = self.reader(methods, exclude, line, seed), came(turns)
         reader.total = there
-        for turn in in_turn(turns) if reader.meter is not None else turns:
+        for turn in in_turn(turns) if reader.meter is not None and not in_order else turns:
             if reader.over:
                 break
             before = reader.meter.read if reader.meter is not None else 0

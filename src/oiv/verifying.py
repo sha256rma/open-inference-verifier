@@ -66,13 +66,25 @@ def _seed(reference: ReferenceInfo, about: str) -> str:
     return f"{reference.run_digest[:16]}/{about}"
 
 
-def verify(library: Library, reports: Reports, subject: Subject, choices: list[Choice], turns: list, job, exclude: str | None = None,
-           ask=None) -> str:
-    """Reads a session's answers with the mechanisms that were chosen and returns the id of the report.
+@dataclass(frozen=True)
+class Found:
+    """What the chosen mechanisms found, before anything is made of it."""
+    outcome: str
+    parts: list[dict]  # as a report holds them
+    references: list[dict]  # what they were held against
+    read: int  # how many answers it took
+    total: int
+    asked: dict | None = None  # what a host was asked for it
 
-    `job` hears how far it has come. `ask` gets answers for the choices that need them. It is
-    called with a reference, the methods that will read the answers and a function that takes
-    the answers so far and says when no more are needed. It returns all of them and what they cost.
+
+def read(library: Library, choices: list[Choice], turns: list, job, about: str, exclude: str | None = None, ask=None, in_order: bool = False) -> Found:
+    """Reads answers with the mechanisms that were chosen.
+
+    `job` hears how far it has come. `about` names what is read, and the same answers under the
+    same name are always read the same way. `ask` gets answers for the choices that need them. It
+    is called with a reference, the methods that will read the answers and a function that takes
+    the answers so far and says when no more are needed. It returns all of them and what they
+    cost. `in_order` keeps the answers in the order they stand in, for one that is fixed already.
     """
     work = rounds(choices)
     if not work:
@@ -125,29 +137,51 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
             so_far(answers)  # the ones that came since the last look
             result = reader.result()
         else:
-            result = judge.judge(turns, methods, exclude=exclude, told=told, line=line, seed=_seed(reference, subject.session))
+            result = judge.judge(turns, methods, exclude=exclude, told=told, line=line, seed=_seed(reference, about), in_order=in_order)
         told(result)
         if mine[0].how == "ask":
             took["asked"], took["planned"] = took["asked"] + result.answers, took["planned"] + result.total
         else:
             took["saved"] = max(took["saved"], result.answers)
-    read, total = counted()
+    answers, total = counted()
     order = {choice.mechanism.id: place for place, choice in enumerate(choices)}
     parts = [part for key in sorted(found, key=order.get) for part in found[key]]
-    outcome = outcome_of(Part(part["method"], part["outcome"]) for part in parts)
-    made = _keep(reports, subject, Result(outcome, (), read, total), parts, [_about(reference, library) for reference, _ in work], asked)
-    job.tell("Done", stage="done", outcome=outcome, report=made, answers=read, total=total)
-    return made
+    return Found(said_by(parts), parts, [_about(reference, library) for reference, _ in work], answers, total, asked)
 
 
-def _keep(reports: Reports, subject: Subject, result: Result, parts: list[dict], references: list[dict], asked: dict | None = None) -> str:
+def said_by(parts: list[dict]) -> str:
+    """The outcome that the parts of a report give together."""
+    return outcome_of(Part(part["method"], part["outcome"]) for part in parts)
+
+
+def keep(reports: Reports, subject: Subject, found: Found, **more) -> str:
+    """Makes a report of what was found and returns its id."""
     session = {"id": subject.session, "source": subject.source, "kind": subject.kind, "started": subject.started}
-    return reports.save(make(result, at=time.time(), host=subject.host, model=subject.model, session=None if subject.kind == "live" else session,
-                             kind="live" if subject.kind == "live" else "session", names={}, reference=references, asked=asked, mechanisms=parts))
+    live = subject.kind == "live"
+    return reports.save(make(Result(found.outcome, (), found.read, found.total), at=time.time(), host=subject.host, model=subject.model,
+                             session=None if live else session, kind="live" if live else "session", names={}, reference=found.references,
+                             asked=found.asked, mechanisms=found.parts, **more))
+
+
+def verify(library: Library, reports: Reports, subject: Subject, choices: list[Choice], turns: list, job, exclude: str | None = None,
+           ask=None) -> str:
+    """Reads a session's answers with the mechanisms that were chosen and returns the id of the report."""
+    found = read(library, choices, turns, job, subject.session, exclude, ask)
+    made = keep(reports, subject, found)
+    job.tell("Done", stage="done", outcome=found.outcome, report=made, answers=found.read, total=found.total)
+    return made
 
 
 def prove(library: Library, reports: Reports, subject: Subject, choices: list[Choice], proven: proofs.Proven, job) -> str:
     """Has the proof that came with an answer verified and returns the id of the report."""
+    found = hold(library, choices, proven, job)
+    made = keep(reports, subject, found)
+    job.tell("Done", stage="done", outcome=found.outcome, report=made)
+    return made
+
+
+def hold(library: Library, choices: list[Choice], proven: proofs.Proven, job) -> Found:
+    """Holds an answer against the proof that came with it."""
     parts: list[dict] = []
     for choice in choices:
         job.tell("Verifying the proof", stage="proving")
@@ -161,7 +195,4 @@ def prove(library: Library, reports: Reports, subject: Subject, choices: list[Ch
         parts.append(part_of(Part(PROOF, outcome, answers=1, detail=detail, why=verdict.reason), choice.mechanism.name,
                              mechanism=choice.mechanism.id, by=choice.mechanism.source.name))
         job.tell(found={part["mechanism"]: [part] for part in parts})
-    outcome = outcome_of(Part(part["method"], part["outcome"]) for part in parts)
-    made = _keep(reports, subject, Result(outcome, (), 1, 1), parts, [])
-    job.tell("Done", stage="done", outcome=outcome, report=made)
-    return made
+    return Found(said_by(parts), parts, [], 1, 1)

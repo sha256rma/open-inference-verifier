@@ -11,6 +11,7 @@ keys and the choices made in the studio. All of it is readable by its owner alon
     sources/        references fetched from other trusted sources
     runs/           answers hosts gave to questions sent from here, in the form of spec/probe-runs.md
     reports/        one file for each report
+    authentications/  responses somebody sent for an authentication, one file for each request
     receipts/       one line for each call that went through the live gate
     prices/         the router's public list of hosts and prices, as last read
 """

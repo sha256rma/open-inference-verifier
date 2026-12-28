@@ -532,8 +532,9 @@ def test_a_reading_is_made_the_way_the_evidence_spec_says():
     # the seed of a stored session, and of a host that is asked now
     assert "the start of the hash of the reference's responses, a slash and the session's id" in text
     assert verifying._seed(SimpleNamespace(run_digest="0123456789abcdef" * 4), "session-1") == "0123456789abcdef/session-1"
-    code = inspect.getsource(verifying.verify)
-    assert "_seed(reference, subject.session)" in code and 'f"asked/{secrets.token_hex(8)}"' in code
+    code = inspect.getsource(verifying.read)
+    assert "_seed(reference, about)" in code and 'f"asked/{secrets.token_hex(8)}"' in code
+    assert "read(library, choices, turns, job, subject.session, exclude, ask)" in inspect.getsource(verifying.verify)
     assert "a random number made before the first prompt goes out" in text
     # the order
     order = [Answer("t1-w00", "a"), Answer("t1-w00", "b"), Answer("t1-w01", "c")]

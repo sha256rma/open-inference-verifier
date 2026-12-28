@@ -1,0 +1,432 @@
+"""Authentications. A buyer sends chosen responses, and somebody else finds out what they show.
+
+A request holds exact copies of the responses, in the order they count, and a record of every
+step. The copies name no host. Whoever reads them picks the mechanisms, sees the pointer move
+and can ask the buyer for more responses. The rule of evidence.py gives the result. A person
+can hold it back as Can't tell and can never choose another one.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+import secrets
+import threading
+import time
+from collections import OrderedDict
+from dataclasses import asdict, dataclass, fields, replace
+from functools import lru_cache
+from pathlib import Path
+from typing import Iterable
+
+from oiv.evidence import LINE, Rule, in_turn, readable
+from oiv.home import Home, HomeError
+from oiv.library import Choice, Library
+from oiv.pipeline import ReferenceInfo
+from oiv.references.probe_runs import DEFAULT_STATISTICS
+from oiv.reports import Reports, plain
+from oiv.sessions import opencode
+from oiv.sessions.probe_runs import Session, Turn, question_tests
+from oiv.verify import NOTES, SCALE, UNCLEAR
+from oiv.verifying import Found, Subject, keep, read, said_by
+
+FORMAT = "oiv-authentication/1"
+LEAST, USUAL, MOST = 10, 100, 300  # responses a request needs, responses a pick holds at first, and the most that go out at once
+AT_RANDOM, BY_HAND = "at random", "by hand"  # how a pick was made
+OPEN, ASKED, DONE = "open", "asked", "done"  # a request waits for whoever reads it, or for the buyer, or it has ended
+# What a response is. For one to a test's prompt it is the way its test compares responses, and for a message it is what the model did.
+WAYS = ("one-word", "first-word", "hamming-full", "hamming-50")
+TEXT, CODE, TOOLS, OTHER = "text", "code", "tools", "other"
+_STEP = ("finish", "input", "cache_read", "cache_write", "output", "reasoning", "error", "helper")  # what a copy keeps of a call to a model
+_PART = {"name", "method", "outcome", "value", "mark", "answers", "detail", "mechanism"}  # what every finding holds
+_writing = threading.Lock()
+
+
+class Refused(ValueError):
+    """Something a request does not allow. The message is written for a reader."""
+
+
+# the pick ------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Offer:
+    """One response of a session that a buyer can send."""
+    index: int  # its place in the session
+    key: str  # what a pick takes one of in turn, which is the prompt or the kind of a message
+    kind: str
+    known: bool  # True when a mechanism holds something to compare it with
+
+
+def offers(session: Session, turns: list, known: set[str]) -> list[Offer]:
+    """The responses of a session that came back. `known` names the prompts that a mechanism can read responses to."""
+    if session.kind == opencode.KIND:
+        return [Offer(turn.index, kind, kind, False) for turn in turns if (kind := _did(session, turn.steps))]
+    tests = question_tests(session)
+    return [Offer(turn.index, turn.question or "", _way(tests, turn.test), turn.question in known) for turn in turns if turn.ok]
+
+
+def _did(session: Session, steps: list[opencode.Step]) -> str:
+    """What the model did for a message, or nothing while no whole response of the session's own model is there."""
+    if not steps or not steps[-1].finish or steps[-1].error or any(step.model not in ("", session.claimed_model) for step in steps):
+        return ""
+    parts = [part for step in steps for part in step.parts]
+    texts = [part.text for part in parts if part.kind == "text"]
+    if any(part.kind == "tool" for part in parts):
+        return TOOLS
+    return "" if not texts else CODE if any("```" in text for text in texts) else TEXT
+
+
+def _way(tests: dict, test: str | None) -> str:
+    ways = (tests.get(test) or {}).get("statistics") or DEFAULT_STATISTICS.get(test or "", [])
+    return next((way for way in WAYS if way in ways), OTHER)
+
+
+def draw(offered: list[Offer], count: int, seed: str) -> list[int]:
+    """The places of so many responses, picked at random, in the order they count.
+
+    One response to each prompt comes before a second to any, and those that a mechanism can read
+    come first. No pick looks at what a response says. Under one seed a larger pick starts with
+    the smaller one, so nobody can draw again until a pick suits them.
+    """
+    chance, picked = random.Random(f"pick/{seed}"), []
+    for known in (True, False):
+        rows: OrderedDict[str, list[int]] = OrderedDict()
+        for offer in offered:
+            if offer.known is known:
+                rows.setdefault(offer.key, []).append(offer.index)
+        order = list(rows)
+        chance.shuffle(order)
+        for key in order:
+            chance.shuffle(rows[key])
+        deepest = max(map(len, rows.values()), default=0)
+        picked += [rows[key][depth] for depth in range(deepest) for key in order if depth < len(rows[key])]
+    return picked[:max(0, count)]
+
+
+def sending(session: Session, turns: list, known: set[str], chosen: Iterable[int], before: Iterable[int] = ()) -> tuple[list[dict], str, int]:
+    """What goes out for the places a buyer chose: the copies, how they were picked, and out of how many.
+
+    `before` holds the places that went out already. A pick counts as made at random when it is the one
+    OIV would have made for as many responses, and it then keeps the order of that pick.
+    """
+    chosen, gone = list(chosen), set(before)
+    left = [offer for offer in offers(session, turns, known) if offer.index not in gone]
+    drawn = draw(left, len(chosen), session.id)
+    if set(chosen) == set(drawn) and len(chosen) == len(drawn):
+        return copies(session, turns, drawn), AT_RANDOM, len(left)
+    if not set(chosen) - gone <= {offer.index for offer in left}:
+        raise Refused("This session does not hold every response you chose.")
+    return copies(session, turns, sorted(chosen)), BY_HAND, len(left)
+
+
+# the copies ------------------------------------------------------------------------------------
+def copies(session: Session, turns: list, places: Iterable[int]) -> list[dict]:
+    """Exact copies of some responses of a session. They leave out what names the host, when it was asked and what it was paid."""
+    by_place, tests = {turn.index: turn for turn in turns}, {} if session.kind == opencode.KIND else question_tests(session)
+    return [_message(session, by_place[place]) if session.kind == opencode.KIND else _turn(by_place[place], tests) for place in places]
+
+
+def _turn(turn: Turn, tests: dict) -> dict:
+    return {"index": turn.index, "kind": _way(tests, turn.test), "test": turn.test, "question": turn.question, "prompt": turn.prompt or "",
+            "settings": dict(turn.settings or {}), "response": turn.answer, "reasoning": turn.reasoning, "finish": turn.finish,
+            "prompt_tokens": turn.prompt_tokens, "completion_tokens": turn.completion_tokens, "reasoning_tokens": turn.reasoning_tokens,
+            "first_token": turn.first_token}
+
+
+def _message(session: Session, exchange: opencode.Exchange) -> dict:
+    said = [part.text for step in exchange.steps for part in step.parts if part.kind == "text"]
+    return {"index": exchange.index, "kind": _did(session, exchange.steps), "prompt": exchange.text, "response": "\n\n".join(said),
+            "steps": [{**{name: getattr(step, name) for name in _STEP}, "parts": [asdict(part) for part in step.parts]} for step in exchange.steps]}
+
+
+def turn(copy: dict) -> Turn:
+    """A copy in the shape a session's responses have."""
+    return Turn(index=copy["index"], ts=None, test=copy.get("test"), question=copy.get("question"), prompt=copy.get("prompt"),
+                settings=copy.get("settings") or {}, status=200, ok=True, answer=copy.get("response"), reasoning=copy.get("reasoning"),
+                finish=copy.get("finish"), prompt_tokens=copy.get("prompt_tokens"), completion_tokens=copy.get("completion_tokens"),
+                reasoning_tokens=copy.get("reasoning_tokens"), first_token=copy.get("first_token"), logprob_tokens=1 if copy.get("first_token") else 0)
+
+
+def steps(copy: dict) -> list[opencode.Step]:
+    """What the model did for a copied message, in the shape a session has it."""
+    return [opencode.Step(index=at, ts=None, seconds=None, model="", router="", cost=0.0, **{name: step[name] for name in _STEP},
+                          parts=[opencode.Part(**part) for part in step["parts"]]) for at, step in enumerate(copy.get("steps") or [])]
+
+
+def digest(sent: list[dict]) -> str:
+    """A fingerprint of the responses that went out together, in their order."""
+    return hashlib.sha256(json.dumps(sent, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+# a request ---------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Authentication:
+    """One request, as its file holds it."""
+    id: str
+    at: float  # when the buyer sent the first responses
+    model: str  # the model the responses claim to come from
+    kind: str  # of the session they were picked from
+    reasoning: bool
+    sent: list  # the copies, one list for each time the buyer sent some
+    record: list  # every step, the oldest first
+    parts: list  # what each mechanism found when it last ran, in the shape a report has it
+    references: list  # what they were held against. The first run fixes it
+    report: str | None
+    buyer: dict  # whose responses they are, which no page for whoever reads them may show
+
+    @property
+    def responses(self) -> list[dict]:
+        return [copy for sent in self.sent for copy in sent]
+
+    @property
+    def state(self) -> str:
+        did = [step["did"] for step in self.record]
+        waits = "asked" in did and max(at for at, one in enumerate(did) if one == "asked") > max(at for at, one in enumerate(did) if one == "sent")
+        return DONE if "ended" in did else ASKED if waits else OPEN
+
+    @property
+    def outcome(self) -> str:
+        """What the rule says so far."""
+        return said_by(self.parts)
+
+    @property
+    def position(self) -> float | None:
+        """Where the pointer stands, or None before a mechanism moved it. With several references it stands for the one that explains the responses best."""
+        return max((part["value"] for part in self.parts if part["method"] == SCALE and part["value"] is not None), default=None)
+
+    @property
+    def line(self) -> float:
+        return max((part["mark"] for part in self.parts if part["method"] == SCALE and part["mark"] is not None), default=LINE)
+
+    @property
+    def read(self) -> int:
+        """How many responses the longest run took."""
+        return max((step["read"] for step in self.record if step["did"] == "ran"), default=0)
+
+    @property
+    def fresh(self) -> int:
+        """How many responses no run has seen yet."""
+        ran = max((at for at, step in enumerate(self.record) if step["did"] == "ran"), default=-1)
+        return sum(step["count"] for step in self.record[ran + 1:] if step["did"] == "sent")
+
+    def turns(self) -> list[Turn]:
+        """The responses in the order they are read. Each sending follows the one before it, so a later run goes on where the last one stood."""
+        return [one for sent in self.sent for one in in_turn([turn(copy) for copy in sent])]
+
+
+@lru_cache(maxsize=64)
+def _read(path: str, stamp: tuple) -> Authentication | None:
+    """A request as its file holds it. None for a file that holds something else, since anybody can change one by hand."""
+    try:
+        held = json.loads(Path(path).read_text(encoding="utf-8"))
+        if held["format"] != FORMAT or held["id"] != Path(path).stem:
+            return None
+        kept = Authentication(**{field.name: held[field.name] for field in fields(Authentication)})
+        number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        sound = (number(kept.at) and isinstance(kept.model, str) and isinstance(kept.buyer["session"], str) and isinstance(kept.buyer["host"], str)
+                 and kept.sent and all(sent and all(isinstance(copy["index"], int) and isinstance(copy["kind"], str) for copy in sent) for sent in kept.sent)
+                 and kept.record[0]["did"] == "sent" and all(isinstance(step["did"], str) and number(step["at"]) for step in kept.record)
+                 and sum(step["count"] for step in kept.record if step["did"] == "sent") == len(kept.responses)
+                 and all(_PART <= part.keys() and (part["value"] is None or number(part["value"])) for part in kept.parts)
+                 and isinstance(kept.references, list) and (kept.report is None or isinstance(kept.report, str)))
+        return kept if sound else None
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+        return None
+
+
+class Authentications:
+    """The requests, one file for each, readable by their owner alone."""
+
+    def __init__(self, home: Home):
+        self._home = home
+
+    def path(self, id: str) -> Path:
+        return self._home.place("authentications", f"{id}.json")
+
+    def load(self, id: str) -> Authentication | None:
+        try:
+            path = self.path(id)
+            status = path.stat()
+        except (OSError, HomeError):
+            return None
+        return _read(str(path), (status.st_mtime_ns, status.st_size, status.st_ino))
+
+    def all(self) -> list[Authentication]:
+        """Every request, the newest first. A file that is none is passed over."""
+        found = [self.load(path.stem) for path in self._home.place("authentications").glob("*.json")]
+        return sorted((one for one in found if one), key=lambda one: (one.at, one.id), reverse=True)
+
+    def of(self, session: str) -> Authentication | None:
+        """The newest request with responses of a session."""
+        return next((one for one in self.all() if one.buyer["session"] == session), None)
+
+    def forget(self, id: str) -> None:
+        self._home.remove(self.path(id))
+
+    def need(self, id: str) -> Authentication:
+        """A request that is still going on."""
+        kept = self.load(id)
+        if kept is None:
+            raise Refused("This authentication is gone.")
+        if kept.state == DONE:
+            raise Refused("This authentication has ended.")
+        return kept
+
+    def _save(self, kept: Authentication) -> None:
+        self._home.write(self.path(kept.id), json.dumps(plain({"format": FORMAT, **asdict(kept)}), ensure_ascii=False) + "\n")
+
+    # what a buyer does ------------------------------------------------------------------------
+    def open(self, session: Session, host: str, sent: list[dict], how: str, of: int) -> str:
+        """Makes a request from the first responses and returns its id, which sorts by time."""
+        if len(sent) < LEAST:
+            raise Refused(f"An authentication needs at least {LEAST} responses.")
+        sent, now = _fit(sent, []), time.time()
+        made = f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}-{secrets.token_hex(3)}"
+        self._save(Authentication(
+            id=made, at=now, model=session.claimed_model or "", kind=session.kind, reasoning=session.reasoning, sent=[sent],
+            record=[_sent(sent, how, of, now)], parts=[], references=[], report=None,
+            buyer={"session": session.id, "source": session.source, "host": host, "started": session.started, "digest": session.digest}))
+        return made
+
+    def send(self, id: str, sent: list[dict], how: str, of: int) -> None:
+        """Adds the responses that somebody asked the buyer for."""
+        with _writing:
+            kept = self.need(id)
+            if kept.state != ASKED:
+                raise Refused("Nobody asked for more responses.")
+            sent = _fit(sent, kept.responses)
+            self._save(replace(kept, sent=[*kept.sent, sent], record=[*kept.record, _sent(sent, how, of, time.time())]))
+
+    # what whoever reads the responses does -----------------------------------------------------
+    def ran(self, id: str, sendings: int, names: list[str], found: Found) -> None:
+        """Keeps what a run over the first so many sendings found."""
+        with _writing:
+            kept = self.need(id)
+            if len(kept.sent) != sendings:
+                raise Refused("More responses came in during the run. Run the mechanisms again.")
+            again, held = {part["mechanism"] for part in found.parts}, {one["id"] for one in kept.references}
+            now = replace(kept, parts=[*(part for part in kept.parts if part["mechanism"] not in again), *found.parts],
+                          references=[*kept.references, *(one for one in found.references if one["id"] not in held)])
+            moved = any(part["method"] == SCALE for part in found.parts)
+            self._save(replace(now, record=[*kept.record, {
+                "did": "ran", "at": time.time(), "mechanisms": names, "read": found.read, "of": found.total,
+                "before": kept.position or 0.0, "after": now.position if moved else None, "outcome": now.outcome}]))
+
+    def ask(self, id: str, count: int) -> None:
+        """Asks the buyer for more responses of the same session."""
+        with _writing:
+            kept = self.need(id)
+            if kept.outcome != UNCLEAR:
+                raise Refused("The evidence is enough, so nobody needs more responses.")
+            if kept.state == ASKED:
+                raise Refused("The buyer has not sent the last ones yet.")
+            if not 1 <= count <= MOST:
+                raise Refused(f"Ask for 1 to {MOST} responses.")
+            self._save(replace(kept, record=[*kept.record, {"did": "asked", "at": time.time(), "count": count}]))
+
+    def end(self, id: str, outcome: str, reports: Reports) -> str:
+        """Ends a request with the result of the rule, or with Can't tell, and returns the id of its report."""
+        with _writing:
+            kept = self.need(id)
+            if outcome not in (kept.outcome, UNCLEAR):
+                raise Refused("The evidence does not say that. The rule gives the result, and you can only hold it back.")
+            record = [*kept.record, {"did": "ended", "at": time.time(), "outcome": outcome}]
+            subject = Subject(kept.buyer["session"], kept.buyer["host"], kept.model, kept.buyer.get("source") or "", kept.kind, kept.buyer.get("started"))
+            made = keep(reports, subject, Found(outcome, kept.parts, kept.references, kept.read, len(kept.responses)),
+                        authentication={"id": id, "record": record, "held_back": kept.outcome if outcome != kept.outcome else None})
+            self._save(replace(kept, record=record, report=made))
+        return made
+
+
+def _fit(sent: list[dict], before: list[dict]) -> list[dict]:
+    """The copies as they are kept, once nothing speaks against sending them."""
+    places, gone = [copy["index"] for copy in sent], {copy["index"] for copy in before}
+    if not sent:
+        raise Refused("Choose at least one response.")
+    if len(sent) > MOST:
+        raise Refused(f"At once you can send at most {MOST} responses.")
+    if len(set(places)) != len(places):
+        raise Refused("You chose a response twice.")
+    if gone & set(places):
+        raise Refused("You sent some of these responses already.")
+    return plain(sent)
+
+
+def _sent(sent: list[dict], how: str, of: int, at: float) -> dict:
+    return {"did": "sent", "at": at, "count": len(sent), "of": of, "how": how, "digest": digest(sent)}
+
+
+# what the mechanisms can do -----------------------------------------------------------------------
+@dataclass(frozen=True)
+class Offered:
+    """One mechanism for a request, with how many of its responses it can read."""
+    choice: Choice
+    reads: int
+
+
+def known(library: Library, session: Session, turns: list) -> set[str]:
+    """The prompts of a session that a mechanism can read responses to."""
+    if session.kind == opencode.KIND:
+        return set()
+    asked = {turn.question for turn in turns if turn.ok and turn.question}
+    return {question for choice in library.choices(session, asked) if choice.how == "saved" for question in choice.reference.questions}
+
+
+def mechanisms(library: Library, kept: Authentication) -> list[Offered]:
+    """Every mechanism for the model of a request. None of them has read anything yet, so the counts look at no response."""
+    turns = kept.turns()
+    choices = library.choices(_stand_in(kept, turns), {turn.question for turn in turns if turn.question})
+    return [Offered(choice, _reads(choice, turns)) for choice in choices]
+
+
+def _stand_in(kept: Authentication, turns: list[Turn]) -> Session:
+    """What the library has to know of the session the responses came from, worked out from the copies alone."""
+    return Session(id=kept.id, source="", path=Path(), tag=None, route="", route_info=None, claimed_model=kept.model, via=None, questions=None,
+                   settings={}, turns=len(turns), ok=len(turns), prompt_tokens=sum(turn.prompt_tokens or 0 for turn in turns),
+                   completion_tokens=sum(turn.completion_tokens or 0 for turn in turns), with_probabilities=sum(turn.first_token is not None for turn in turns),
+                   reasoning=kept.reasoning, digest=kept.buyer.get("digest") or "", kind=kept.kind)
+
+
+def _reads(choice: Choice, turns: list[Turn]) -> int:
+    if choice.how != "saved":
+        return 0
+    reference: ReferenceInfo = choice.reference
+    held = {question: reference.held_each.get(question, 1) for question in reference.questions}
+    counts = {"token-count": lambda turn: turn.prompt_tokens is not None, "first-token": lambda turn: turn.first_token is not None}
+    return max(readable(turns, held, reference.tests) if method == SCALE else sum(turn.question in held and counts[method](turn) for turn in turns)
+               for method in choice.mechanism.methods if method == SCALE or method in NOTES)
+
+
+def run(library: Library, book: Authentications, id: str, chosen: set[str], job) -> None:
+    """Reads the responses of a request with the mechanisms that were chosen, from the first response on.
+
+    The same responses are always read in the same order with the same draws. So a run over more of them
+    repeats the last one and goes on, and a line that was reached stays reached.
+    """
+    kept = book.need(id)
+    choices = [offered.choice for offered in mechanisms(library, kept) if offered.choice.mechanism.id in chosen and offered.reads]
+    if not choices:
+        raise Refused("The mechanisms you chose can read none of these responses.")
+    fixed = {one["id"]: one["digest"] for one in kept.references}
+    if any(fixed.get(choice.reference.id, choice.reference.run_digest) != choice.reference.run_digest for choice in choices):
+        raise Refused("A mechanism compares with other responses now than in the first run, so OIV cannot go on with this reading.")
+    lines = {part["mechanism"]: part["mark"] for part in kept.parts if part["method"] == SCALE and part["mark"] is not None}
+    choices = [_at_line(choice, lines.get(choice.mechanism.id)) for choice in choices]
+    found = read(library, choices, kept.turns(), job, f"authentication/{digest(kept.sent[0])[:16]}", exclude=kept.buyer.get("digest") or None, in_order=True)
+    book.ran(id, len(kept.sent), [choice.mechanism.name for choice in choices], found)
+    job.tell("Done", stage="done", outcome=found.outcome, answers=found.read, total=found.total)
+
+
+def _at_line(choice: Choice, line: float | None) -> Choice:
+    """The mechanism with the line it had in its first run, whatever line somebody has set since."""
+    return choice if line is None else replace(choice, mechanism=replace(choice.mechanism, marks={**choice.mechanism.marks, SCALE: line}))
+
+
+def fewest(line: float = LINE) -> int:
+    """The fewest responses with which the pointer can reach Matches."""
+    return math.ceil(line / Rule().points(1.0))
+
+
+def needed(position: float, line: float = LINE) -> int:
+    """How many more responses Matches takes from here on average, for a host that serves the real model."""
+    return max(1, math.ceil((line - position) / Rule().gain))
