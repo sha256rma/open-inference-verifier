@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block styles %}<link rel="stylesheet" data-page href="/static/sessions.css?v={{ version }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/sessions.css?v={{ version }}">
+{% if frame.admin %}<script src="/static/choose.js?v={{ version }}" defer></script>{% endif %}{% endblock %}
 
 {% macro pane_head(name, title) %}
 <header class="pane-head"><h2>{{ title }}</h2><button class="icon-button small" type="button" data-fold="{{ name }}" aria-expanded="{{ 'false' if name in frame.folded else 'true' }}" aria-label="Fold or open {{ title }}">{{ ui.icon("left" if name == "list" else "right", 18) }}</button></header>
@@ -31,14 +32,17 @@
 </li>
 {% endmacro %}
 
+{# A box for the responses of a row. Only the script can work with it, so the script shows it. #}
+{% macro tick(places, label) %}<label class="tick" hidden><input type="checkbox" data-places="{{ places }}" aria-label="{{ label }}"></label>{% endmacro %}
+
 {% macro asked_groups(groups, query="") %}
 {% for group in groups %}
 <details class="kind" open data-key="{{ group.key }}">
   <summary><h3>{{ group.name }}</h3><span class="count">{{ group.questions|length }}</span>{{ ui.icon("down", 18) }}</summary>
   <ul>
   {% for q in group.questions %}
-    <li data-key="{{ q.id }}"><details class="asked" data-src="/sessions/{{ session.id }}/questions/{{ q.id|urlencode }}{% if query %}?{{ query }}{% endif %}">
-      <summary><span class="asked-text">{{ q.text }}</span><span class="asked-count">{{ words.plural(q.answers, "response") }}</span>{{ ui.icon("down", 16) }}</summary>
+    <li data-key="{{ q.id }}">{% if choosing and q.box %}{{ tick(q.box, "Responses to " ~ q.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/questions/{{ q.id|urlencode }}{% if query %}?{{ query }}{% endif %}">
+      <summary><span class="asked-text">{{ q.text }}</span>{% if choosing and q.box %}<span class="asked-count" data-chosen>{{ words.number(q.picked) }} of {{ words.number(q.can) }}</span>{% else %}<span class="asked-count">{{ words.number(q.sent) ~ " sent" if choosing and q.sent else words.plural(q.answers, "response") }}</span>{% endif %}{{ ui.icon("down", 16) }}</summary>
       <div data-body></div>
     </details></li>
   {% endfor %}
@@ -56,7 +60,7 @@
       <div class="finds">
         <input type="search" placeholder="Search" aria-label="Search the sessions" data-finds="cards">
         <form class="shows" method="get" action="{{ frame.address }}">
-          {% if run %}<input type="hidden" name="run" value="{{ run }}">{% endif %}
+          {% if choosing %}<input type="hidden" name="choose" value="{{ choosing.count }}">{% elif run %}<input type="hidden" name="run" value="{{ run }}">{% endif %}
           {% if platforms %}
           <select name="from" aria-label="Show the sessions of" data-sends><option value="">All platforms</option>{% for one in platforms %}<option value="{{ one.id }}"{% if one.id == platform %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select>
           {% endif %}
@@ -106,7 +110,7 @@
       {% if asked %}
       <div class="for-this" data-key="asked"><h3 class="part-name">Sent for this verification</h3>{{ asked_groups(asked.groups, asked.query) }}</div>
       {% endif %}
-      {{ asked_groups(session.groups, "report=" ~ panel.result.report if panel.result else "") }}
+      {{ asked_groups(session.groups, "choose=" ~ choosing.gone if choosing else "report=" ~ panel.result.report if panel.result else "") }}
       {% if session.proven %}
       <div class="proven" data-key="proven">
         <h3 class="part-name">Prompt</h3><p class="proven-text">{{ session.proven.question }}</p>
@@ -121,8 +125,8 @@
         <summary><h3>Messages</h3><span class="count">{{ session.messages|length }}</span>{{ ui.icon("down", 18) }}</summary>
         <ul>
         {% for m in session.messages %}
-          <li data-key="m{{ m.at }}"><details class="asked" data-src="/sessions/{{ session.id }}/messages/{{ m.at }}">
-            <summary><span class="asked-text">{{ m.text }}</span><span class="asked-count">{{ m.calls }}</span>{{ ui.icon("down", 16) }}</summary>
+          <li data-key="m{{ m.at }}">{% if choosing and m.box %}{{ tick(m.box, "Response to " ~ m.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/messages/{{ m.at }}">
+            <summary><span class="asked-text">{{ m.text }}</span><span class="asked-count">{{ "Sent" if choosing and m.sent else m.calls }}</span>{{ ui.icon("down", 16) }}</summary>
             <div data-body></div>
           </details></li>
         {% endfor %}
@@ -137,10 +141,54 @@
     </div>
   </section>
 
-  {% if session %}
+  {% if session and choosing %}
+  {% set state = "few" if choosing.count < choosing.least else "many" if choosing.count > choosing.most else "all" if choosing.count == choosing.left else "drawn" %}
+  <section class="pane check" aria-label="Authentication">
+    {{ pane_head("check", "Authentication") }}
+    <div class="pane-body">
+      {# A number outside the limits goes out all the same, since the line under the button says what is wrong with it. #}
+      <form class="number" method="get" action="/sessions/{{ session.id }}" novalidate>
+        <label class="field"><span>Responses</span><input type="number" name="choose" value="{{ choosing.count }}" min="{{ choosing.least }}" max="{{ choosing.most }}" data-sends></label>
+        <noscript><button class="button" type="submit">Pick</button></noscript>
+      </form>
+      <form class="picked" method="post" action="/sessions/{{ session.id }}/send">
+        <input type="hidden" name="picked" value="{{ choosing.picked }}" data-least="{{ choosing.least }}" data-most="{{ choosing.most }}" data-all="{{ choosing.left }}">
+        <input type="hidden" name="drawn" value="{{ choosing.picked }}">
+        <input type="hidden" name="request" value="{{ choosing.request }}">
+        <button class="button main wide large" type="submit"{% if state in ("few", "many") %} disabled{% endif %}>Send {{ words.plural(choosing.count, "response") }}</button>
+        <p class="under" role="status">
+          <span data-says="few"{% if state != "few" %} hidden{% endif %}>Choose at least {{ choosing.least }}.</span>
+          <span data-says="many"{% if state != "many" %} hidden{% endif %}>Choose at most {{ choosing.most }}.</span>
+          <span data-says="all"{% if state != "all" %} hidden{% endif %}>This session holds no others. Nothing leaves this computer.</span>
+          <span data-says="drawn"{% if state != "drawn" %} hidden{% endif %}>OIV picked these at random. Nothing leaves this computer.</span>
+          <span data-says="hand" hidden>You picked these by hand. That can make an honest host look different. Nothing leaves this computer.</span>
+        </p>
+        <a class="link" href="/sessions/{{ session.id }}">Cancel</a>
+      </form>
+    </div>
+  </section>
+  {% elif session %}
   <section class="pane check" aria-label="Verification">
     {{ pane_head("check", "Verification") }}
     <form class="pane-body" method="post" action="/sessions/{{ session.id }}/verify"{% if panel.state == "running" %} data-live{% endif %}>
+      {% if sent %}
+      <section class="sent" aria-label="Authentication" data-key="sent" role="status"{% if sent.state != "done" %} data-live="3000"{% endif %}>
+        {% if sent.state == "open" %}
+        <p>You sent {{ words.plural(sent.count, "response") }} for authentication.</p>
+        <p class="small soft">{{ sent.at }}</p>
+        {% elif sent.state == "asked" %}
+        <p>The authenticator needs {{ words.number(sent.needs) }} more response{{ "" if sent.needs == 1 else "s" }}.{% if sent.left == 0 %} This session holds no more responses.{% elif sent.left and sent.left < sent.needs %} This session holds {{ words.number(sent.left) }} more.{% endif %}</p>
+        {% if sent.left %}{% set offer = [sent.needs, sent.left]|min %}<a class="button main" href="/sessions/{{ session.id }}?choose={{ offer }}">Choose {{ words.number(offer) }} more</a>{% endif %}
+        {% else %}
+        <h3 class="group-name">Authentication</h3>
+        {{ ui.outcome(sent.outcome) }}
+        {% if sent.report %}
+        <p>{{ sent.said }}</p>
+        <a class="button" href="/reports/{{ sent.report }}">Open the report</a>
+        {% endif %}
+        {% endif %}
+      </section>
+      {% endif %}
       {% if panel.state == "done" %}
       <div class="result" data-outcome="{{ panel.result.outcome }}" role="status">
         {{ ui.outcome(panel.result.outcome, big=true, proof=session.kind == "proof") }}
@@ -182,7 +230,8 @@
       {% elif panel.state == "done" %}
       <a class="button wide" href="/sessions/{{ session.id }}">Verify again</a>
       {% endif %}
-      {% if panel.last %}<p class="under"><a href="/reports/{{ panel.last.id }}">Last report</a>, {{ panel.last.at }}</p>{% endif %}
+      {% if sends %}<a class="button wide" href="/sessions/{{ session.id }}?choose={{ sends }}">Send for authentication</a>{% endif %}
+      {% if panel.last and not (sent and sent.report == panel.last.id) %}<p class="under"><a href="/reports/{{ panel.last.id }}">Last report</a>, {{ panel.last.at }}</p>{% endif %}
     </form>
   </section>
   {% endif %}
