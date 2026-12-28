@@ -232,6 +232,7 @@
       <a class="button wide" href="/sessions/{{ session.id }}">Verify again</a>
       {% endif %}
       {% if sends %}<a class="button wide" href="/sessions/{{ session.id }}?choose={{ sends }}">Send for authentication</a>{% endif %}
+      {% if short %}<p class="under">An authentication takes at least {{ least }} responses. This session holds {{ short }}.</p>{% endif %}
       {% if panel.last and not (sent and sent.report == panel.last.id) %}<p class="under"><a href="/reports/{{ panel.last.id }}">Last report</a>, {{ panel.last.at }}</p>{% endif %}
     </form>
   </section>

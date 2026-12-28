@@ -457,7 +457,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         context = {"days": cards(now.workspace, homes, platform, sort, time.time()), "platforms": listed, "platform": platform, "sorts": SORTS, "sort": sort, "run": run,
                    "total": len(now.workspace.sessions), "config": words.shown(str(now.workspace.config_path)), "session": None, "panel": None, "opened": "",
                    "from_opencode": any(source.adapter == opencode.KIND for source in now.workspace.config.sources), "asked": None, "trouble": "",
-                   "choosing": None, "sent": None, "sends": 0}
+                   "choosing": None, "sent": None, "sends": 0, "short": 0, "least": authentication.LEAST}
         title = "Sessions"
         if session is not None:
             turns, exchanges, trouble, unread = [], [], opened.said.pop(session.id, ""), ""
@@ -484,7 +484,8 @@ def add(app: FastAPI, studio: Studio) -> None:
                     trouble = trouble or str(error)
                 if can:
                     context["sent"] = sent_view(can, not unread) if can.newest else None
-                    context["sends"] = authentication.USUAL if can.now and not can.going and view["state"] != "running" else 0
+                    if not can.going and view["state"] != "running":
+                        context["sends" if can.now else "short"] = authentication.USUAL if can.now else len(can.left)
             context.update(session=shown, panel=view, opened=session.id, trouble=words.shown(trouble), asked=asked)
             title = shown["name"]
             if session.kind == proofs.KIND and not session.error:

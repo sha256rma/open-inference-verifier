@@ -157,18 +157,19 @@ def test_a_session_that_no_mechanism_fits_can_still_be_sent(reading):
     assert "Verify inference" not in said and "Send for authentication" in said, "it holds 10 responses, the fewest a request takes"
 
 
-def test_a_session_with_too_few_responses_that_came_back_cannot_be_sent(client):
+def test_a_session_with_too_few_responses_that_came_back_says_how_many_it_takes(client):
     nine = late(client, "nine", [line("t1-fruit", "Pear", ts=LATE + n) for n in range(9)] + [line("t1-fruit", "", status=502, ts=LATE + 9)])
-    for chosen in (session_id(client, None, "gamma"), nine):
+    for chosen, holds in ((session_id(client, None, "gamma"), 3), (nine, 9)):
         plain = page(client, f"/sessions/{chosen}")
         assert "Send for authentication" not in plain and page(client, f"/sessions/{chosen}?choose=10") == plain
+        assert words(part(plain, "Verification")).endswith(f"An authentication takes at least 10 responses. This session holds {holds}.")
 
 
 def test_a_response_with_a_proof_cannot_be_sent(tmp_path, proofs_world):  # noqa: F811
     client = with_a_proof(tmp_path)
     chosen = proof_of(client).id
     plain = page(client, f"/sessions/{chosen}")
-    assert "Verify inference" in plain and "Send for authentication" not in plain and page(client, f"/sessions/{chosen}?choose=10") == plain
+    assert "Verify inference" in plain and "uthentication" not in words(plain) and page(client, f"/sessions/{chosen}?choose=10") == plain
     assert send(client, chosen, "0-9") is None
 
 
@@ -610,6 +611,7 @@ def test_without_admin_no_page_names_links_or_answers_any_of_it(client, some):
     plain = page(client, f"/sessions/{some}")
     assert "choose.js" in owned and "choose.js" not in plain and "uthentic" not in plain
     assert page(client, f"/sessions/{some}?choose=5") == plain and "pickbox" not in page(client, address)
+    assert "uthentic" not in page(client, f"/sessions/{session_id(client, None, 'gamma')}"), "nor does it say that a session holds too few"
     before, missing = book(client).of(some), client.post("/no/such/page")
     answer = client.post(f"/sessions/{some}/send", data={"picked": "10-14"}, follow_redirects=False)
     assert (answer.status_code, words(answer.text)) == (404, words(missing.text)) and book(client).of(some) == before
