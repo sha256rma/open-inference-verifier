@@ -8,8 +8,9 @@ import pytest
 
 from conftest import build_audit_world, line, press, write_jsonl
 from helpers import EVERY, QUESTIONS, Maker, make_reference
-from oiv import attack, evidence
+from oiv import attack, authentication, evidence
 from oiv.references import folder
+from oiv.sessions.probe_runs import load_turns
 from oiv.studio.pages import attack as page_module
 from studio_kit import page, session_id, start, words
 
@@ -199,6 +200,22 @@ def test_an_attacked_session_is_as_long_as_the_one_that_was_verified(own, monkey
     for held in (other, replace(session, kind="proof"), None):
         assert page_module.length_of(studio.library, held, stored, note) is None and page_module.length_of(studio.library, held, stored, scale) is None
     assert opened == ["probe-run"] * 2, "the file of another kind of session is never read as if it held responses"
+
+
+def test_an_attack_on_the_result_of_an_authentication_holds_as_many_responses_as_the_buyer_sent(own, monkeypatch):
+    client, report = own
+    studio = studio_of(client)
+    stored = studio.reports.load(report)
+    session, note, scale = studio.workspace.session(stored["session"]["id"]), target_of(studio, stored, TOKENS), target_of(studio, stored, TEXT)
+    requests = authentication.Authentications(studio.home)
+    kept = requests.open(session, "Alpha", *authentication.sending(session, load_turns(session), set(), range(12)))
+    sent = {**stored, "authentication": {"id": kept, "record": [], "held_back": None}}
+    monkeypatch.setattr(page_module, "load_turns", lambda one: pytest.fail("the session holds more than the buyer sent"))
+    for target in (note, scale):
+        assert sum(page_module.length_of(studio.library, session, sent, target).values()) == 12 < session.ok
+    requests.forget(kept)
+    for odd in (sent, {**stored, "authentication": {}}, {**stored, "authentication": {"id": 7}}):
+        assert page_module.length_of(studio.library, session, odd, scale) is None, "nobody knows how many it held"
 
 
 def test_for_the_scale_a_host_that_was_asked_gives_sessions_as_long_as_it_is_asked_at_most(own):

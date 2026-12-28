@@ -199,7 +199,7 @@ def test_a_file_that_somebody_broke_is_passed_over(world):
     for name, text in (("broken", "{"), ("list", "[]"), ("empty", "{}"), ("older", json.dumps({"format": "oiv-authentication/0", "id": "older"}))):
         library.home.write(library.home.place("authentications", f"{name}.json"), text)
     whole = json.loads(book.path(id).read_text())
-    for name, change in (("odd-sent", {"sent": [["x"]]}), ("odd-record", {"record": "x"}), ("odd-buyer", {"buyer": 3}), ("nothing-sent", {"sent": []})):
+    for name, change in (("too-late", {"at": 10 ** 400}), ("odd-sent", {"sent": [["x"]]}), ("odd-record", {"record": "x"}), ("odd-buyer", {"buyer": 3}), ("nothing-sent", {"sent": []})):
         library.home.write(book.path(name), json.dumps({**whole, "id": name, **change}))
     ran = {"did": "ran", "mechanisms": ["Text audit"], "read": 20, "of": 20, "before": 0.0, "after": 4.5, "outcome": "unclear"}
     for at, step in enumerate(({"did": "dance"}, {"did": "asked"}, {"did": "asked", "count": "-3"}, {"did": "asked", "count": 0}, {"did": "asked", "count": True},

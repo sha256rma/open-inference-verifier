@@ -11,7 +11,7 @@ from oiv.reports import seal
 from oiv.studio import words as studio_words
 from studio_kit import page, part, session_id, start, words
 
-GONE = "OIV can no longer show the responses. The session changed or is gone, or what OIV compared it with did."
+GONE = "OIV can no longer show the responses. They changed or are gone, or what OIV compared them with did."
 
 
 @pytest.fixture(scope="module")

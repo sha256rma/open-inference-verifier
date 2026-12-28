@@ -153,7 +153,7 @@ from the session and the reference each time. For an authentication it takes the
 in the request. When they do not give the same trail, the page says so.
 
 ```text
-OIV can no longer show the responses. The session changed or is gone, or what OIV compared it with did.
+OIV can no longer show the responses. They changed or are gone, or what OIV compared them with did.
 ```
 
 The seal shows a file that someone damaged or

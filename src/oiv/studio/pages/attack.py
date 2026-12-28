@@ -27,6 +27,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import RedirectResponse
 
 from oiv import asking, attack
+from oiv.authentication import Authentications
 from oiv.config import ConfigError
 from oiv.library import PROOF, Held, Library, Mechanism, NotALine
 from oiv.pipeline import _model
@@ -154,14 +155,18 @@ def length_of(library: Library, session: Session | None, report: dict, target: T
     A host that was asked for a verification left its answers in a run of their own. A note read
     what came. The scale stopped the asking as soon as it had enough, so what came says little
     about how far it could have read, and a session is as long as a host is asked at most. Of the
-    past sessions only one kind holds such answers, so the file of any other stays closed.
+    past sessions only one kind holds such answers, so the file of any other stays closed. For an
+    authentication it counts what the buyer sent, which is less than the session holds.
     """
-    run, turns = (report.get("asked") or {}).get("run"), []
+    run, turns, sent = (report.get("asked") or {}).get("run"), [], report.get("authentication")
     if run and target.method == SCALE:
         info = library.info(target.reference)
         return asking.wanted(info, library.questions_of(info), [SCALE], False, asking.SIZE) or None
     if run:
         turns = asking.answers_of(library.home, run)
+    elif sent is not None:
+        request = Authentications(library.home).load(str(sent.get("id")))
+        turns = request.turns() if request else []
     elif session is not None and session.kind == PROBES and not session.error:
         turns = load_turns(session)
     return Counter(turn.question for turn in turns if turn.ok and turn.question) or None

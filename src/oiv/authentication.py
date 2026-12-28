@@ -253,7 +253,7 @@ def _read(path: str, stamp: tuple) -> Authentication | None:
                  and all(_PART <= part.keys() and (part["value"] is None or _number(part["value"])) for part in kept.parts)
                  and isinstance(kept.references, list) and (kept.report is None or isinstance(kept.report, str)))
         return kept if sound else None
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError, RecursionError):
         return None
 
 

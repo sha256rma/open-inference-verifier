@@ -33,7 +33,7 @@ FINGERPRINT = 12  # how many letters of a fingerprint are enough to recognize it
 KEPT = 6  # readings that stay in memory once they were made again, so that somebody can go through one quickly
 PROMPT, RESPONSE = 80, 110  # letters of a prompt and of a response in the table of all of them
 SILENT = "This report does not say more."
-GONE = "OIV can no longer show the responses. The session changed or is gone, or what OIV compared it with did."
+GONE = "OIV can no longer show the responses. They changed or are gone, or what OIV compared them with did."
 BACK = ("/reports", "Reports")
 
 
