@@ -121,6 +121,7 @@ Every verification leaves a report, one JSON file in the studio's data folder.
 | `reference` | for each reference its id, label, kind, model, weights, the source it came from and the hash of its responses |
 | `mechanisms` | for each mechanism its `name`, `method`, `outcome`, `value`, `mark`, `unit`, `answers`, `detail` and `why`, and `run` when OIV asked the host |
 | `asked` | what OIV asked the host for this and what that cost |
+| `authentication` | how the result came about, when a buyer sent the responses to an authenticator |
 | `seal` | the SHA-256 of everything else in the report, written with sorted keys and no spaces |
 
 For the text audit, `value` holds where the pointer stood, `mark` holds the line and `detail`
@@ -136,6 +137,10 @@ holds the reading.
 | `leading`, `setups` | the honest setup the pointer stands for, and every setup that was a scale |
 | `passed` | how many responses OIV passed over, by the reason |
 
+In `authentication`, `id` names the request with the responses. `record` lists every step with its
+time, from the first sending to the result. `held_back` names what the evidence said when the
+authenticator sent Can't tell in its place, and is null otherwise.
+
 OIV still reads a report in `oiv-report/1`, the format from before the scale. It shows that
 report in its own words. Every mechanism decided then, and none stopped early.
 
@@ -144,8 +149,8 @@ The fields keep older words. In them `answers` means responses and `questions` m
 A report holds no prompt and no response. With the rule and the seed, the same responses and the
 same reference give the same trail again. So the studio opens each response beside the
 reference's own responses to the same prompt, with the points it added. It takes these texts
-from the session and the reference each time. When they do not give the same trail, the page
-says so.
+from the session and the reference each time. For an authentication it takes them from the copies
+in the request. When they do not give the same trail, the page says so.
 
 ```text
 OIV can no longer show the responses. The session changed or is gone, or what OIV compared it with did.
