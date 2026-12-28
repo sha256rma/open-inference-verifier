@@ -36,6 +36,20 @@
   {% endif %}
 
   {% for part in r.parts if part.scale %}
+  {% if part.method == "program" %}
+  {% with title = part.name if frame.admin else "How well the responses fit the model" %}
+  <section class="box evidence" aria-label="{{ title }}">
+    <h2>{{ title }}</h2>
+    <p class="evidence-how">A response that fits the model moves the pointer up. One that does not fit moves it down.</p>
+    {{ ui.scale(part.scale) }}
+    <dl class="facts">
+      <div><dt>Read</dt><dd>{{ part.reading.read }}</dd></div>
+      <div><dt>Moves</dt><dd>{{ part.reading.moves }}</dd></div>
+      {% if frame.admin %}<div><dt>Lines {{ ui.info("The pointer starts at 0. The reading stops at the first line the pointer reaches.") }}</dt><dd>{{ part.reading.lines }}</dd></div>{% endif %}
+    </dl>
+  </section>
+  {% endwith %}
+  {% else %}
   {% if frame.admin %}
   <section class="box evidence" aria-label="{{ part.name }}">
     <h2>{{ part.name }}{% if part.against %}<span class="cell-sub">Compared with {{ part.against }}</span>{% endif %}</h2>
@@ -71,6 +85,7 @@
       <div data-body>{% with rows = part.reading.rows, texts = false, gone = "" %}{% include "responses.html" %}{% endwith %}</div>
     </details>
   </section>
+  {% endif %}
   {% endfor %}
 
   {% if r.parts %}
@@ -93,6 +108,7 @@
   {% elif not r.who or r.outcome != "unclear" %}
   <p class="box soft">This report lists nothing that OIV compared.</p>
   {% endif %}
+  {% if r.ways > 1 %}<p class="note">OIV judged these responses in {{ r.ways }} ways. Each way has its own line, fixed before anybody read a response. The first one at its line gives the result.</p>{% endif %}
 
   <div class="behind">
     <section class="box" aria-label="What OIV compared with">

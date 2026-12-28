@@ -312,7 +312,7 @@ def test_too_little_evidence_asks_for_as_many_more_as_most_honest_hosts_need(des
     text = right(run(desk, id))
     kept = book(desk).load(id)
     more = int(re.search(r'<input[^>]*name="count"[^>]*value="(\d+)"', text)[1])
-    assert more == au.worth(kept.position, kept.line) and more % 10 == 0
+    assert more == kept.more == au.worth(kept.position) and more % 10 == 0
     asked = words(right(page(desk, post(desk, id, "ask", count=str(more)))))
     assert book(desk).load(id).state == au.ASKED and f"The authenticator asked for {more} more responses." in asked and "Ask for" not in asked
     assert f"Waits for {more} more responses" in asked

@@ -158,13 +158,21 @@ def points(value: float) -> str:
     return "0.0" if text in ("+0.0", "-0.0") else text.replace("-", "\u2212")
 
 
-def finding(part: dict, unit: str = "points") -> str:
-    """What one mechanism measured, in one or two short sentences. `part` is a part of a report, and `unit` is what the reader knows the pointer by."""
+def far(line: float) -> str:
+    """How far out a line lies, with a digit after the point only where it takes one."""
+    return f"{line:.1f}".removesuffix(".0")
+
+
+def finding(part: dict, unit: str = "points", beside: bool = False) -> str:
+    """What one mechanism measured, in one or two short sentences. `part` is a part of a report, and `unit` is what the reader knows the pointer by.
+    With `beside` others can move the pointer too, so it says where this one stands."""
     # An older report gives a distance for the text audit, with no unit that says points, and it is read as a distance further down.
-    if part["method"] == "text-audit" and part.get("unit") == "points" and part["value"] is not None and part["outcome"] != "cannot":
+    if part["method"] in ("text-audit", "program") and part.get("unit") == "points" and part["value"] is not None and part["outcome"] != "cannot":
         read = plural(part["answers"], "response")
         if part["outcome"] in ("match", "differs"):
             return f"Enough after {read}, at {points(part['value'])} {unit}."
+        if beside:
+            return f"It stands at {points(part['value'])} {unit} after {read}."
         return f"{part['why']} The pointer stood at {points(part['value'])} {unit} after {read}."
     if part["outcome"] in ("cannot", "not-enough") or part["value"] is None:
         return part["why"]  # a proof's verifier speaks for itself here
@@ -220,20 +228,25 @@ def conclusion(report: dict, who: str = "The authenticator") -> str:
     proof = next((part for part in report["mechanisms"] if part["method"] == "proof"), None)
     if proof is not None:
         return proved(proof, report["outcome"])
-    decides = [part for part in report["mechanisms"] if part["method"] in DECIDES]
-    seen = {part.get("reference") for part in decides if part["outcome"] == report["outcome"]}
-    labels = dict.fromkeys(shown(held["label"]) for held in [r for r in report["reference"] if r["id"] in seen] or report["reference"])
+    decides = [part for part in report["mechanisms"] if part["method"] in DECIDES or part["method"] == "program" and not part.get("note")]
+    gave = [part for part in decides if part["outcome"] == report["outcome"]]
+    named = [held for held in report["reference"] if held["id"] in {part.get("reference") for part in gave}]
+    if not named and any(part["method"] == "program" for part in gave):  # a program judges by itself and names no reference
+        against = "the claimed model"
+    else:
+        against = " and ".join(dict.fromkeys(shown(held["label"]) for held in named or report["reference"])) or "what it compared with"
     if report["outcome"] == "match":
-        return f"OIV found no difference from {' and '.join(labels) or 'what it compared with'}."
+        return f"OIV found no difference from {against}."
     if report["outcome"] == "differs":
-        return (f"OIV found a difference from {' and '.join(labels) or 'what it compared with'}. It cannot say why. "
-                "The host may run another version, another setup or another model.")
+        return f"OIV found a difference from {against}. It cannot say why. The host may run another version, another setup or another model."
     sent = report.get("authentication")
     sent = sent if isinstance(sent, dict) else {}
     if sent.get("held_back") in ("match", "differs"):
         return f"The evidence said {OUTCOMES[sent['held_back']]}. {who} held it back."
     if sent and not report["mechanisms"]:
         return f"{who} sent this result before OIV compared anything."
+    if not decides and any(part["method"] == "program" for part in report["mechanisms"]):
+        return "Only notes ran, and a note decides nothing."
     if not decides and report["mechanisms"]:
         return f"Nothing {'that ran' if sent else 'you chose'} reads the responses themselves. What a host says about itself decides nothing."
     if any(part["outcome"] == "not-enough" for part in decides):
@@ -263,11 +276,11 @@ def often(share: float) -> str:
     return f"{plural(tenths, 'time')} in 10" if tenths and abs(share * 10 - tenths) < 1e-9 else f"{share:.0%} of the time"
 
 
-def reach(outcome: str, line: float | None, share: float) -> str:
+def reach(outcome: str, line: float | None, share: float | None) -> str:
     """How far a result goes, in one or two short sentences. Nothing for a reading that ended between its lines.
-    Without a `line` nobody can say how often the result comes by chance."""
+    Without a `line` nobody can say how often the result comes by chance. `share` is what the text audit looks for, where nothing else can decide."""
     if outcome == "match":
-        return f"This result can miss a small change. OIV looks for hosts that give unusual responses {often(share)} or more."
+        return "This result can miss a small change." + (f" OIV looks for hosts that give unusual responses {often(share)} or more." if share is not None else "")
     return f"A host that serves the same model gets this result at most {chance(line)}." if outcome == "differs" and line is not None else ""
 
 

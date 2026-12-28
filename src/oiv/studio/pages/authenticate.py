@@ -6,13 +6,14 @@ responses, or hold the result back as Can't tell. On this page the pointer count
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from oiv import authentication as au
-from oiv import behind, guide
+from oiv import behind, guide, programs
 from oiv.config import ConfigError
 from oiv.evidence import Rule
 from oiv.library import Library
@@ -21,7 +22,7 @@ from oiv.studio import chart, records, words
 from oiv.studio.core import Kept, Now, Studio, form, whole
 from oiv.studio.pages.reports import Again, Links, response_view
 from oiv.studio.pages.sessions import message_view
-from oiv.verify import DECIDES, SCALE, UNCLEAR
+from oiv.verify import DIFFERS, MATCH, SCALE, UNCLEAR
 
 UNIT = "decibans"
 BACK = ("/authenticate", "Requests")
@@ -48,14 +49,9 @@ def cards(requests: list[au.Authentication]) -> list[dict]:
 
 
 # the responses ------------------------------------------------------------------------------
-def _leading(kept: au.Authentication) -> dict | None:
-    """The reading the pointer stands for. With several it is the one that explains the responses best."""
-    return max((part for part in kept.parts if part["method"] == SCALE and part["value"] is not None), key=lambda part: part["value"], default=None)
-
-
 def _again(library: Library, kept: au.Authentication) -> Again | None:
-    """The reading behind the pointer, made once more. None before the first one, and once what it was held against changed."""
-    part = _leading(kept)
+    """The reading of the text audit, made once more. None before the first one, and once what it was held against changed."""
+    part = kept.audit
     if part is None:
         return None
     digest = next((one["digest"] for one in kept.references if one["id"] == part.get("reference")), None)
@@ -70,9 +66,16 @@ def _again(library: Library, kept: au.Authentication) -> Again | None:
         return None
 
 
-def groups(kept: au.Authentication, again: Again | None) -> list[dict]:
+def moves(kept: au.Authentication, again: Again | None) -> dict[int, float]:
+    """How far each response moved the pointer, by its place in the session."""
+    if not kept.leading or kept.leading["method"] != programs.METHOD:
+        return {step.turn.index: step.points for step in again.steps} if again else {}
+    turns, detail = kept.turns(), kept.leading["detail"]
+    return {turns[place].index: after - before for place, before, after in zip(detail["places"], [0.0, *detail["trail"]], detail["trail"])}
+
+
+def groups(kept: au.Authentication, moved: dict[int, float]) -> list[dict]:
     """The responses by kind, each on a row with how far it moved the pointer. The numbers are the places they count in."""
-    moved = {step.turn.index: step.points for step in again.steps} if again else {}
     runs, found = sum(step["did"] == "ran" for step in kept.record), {}
     for place, copy in enumerate(kept.responses, start=1):
         kind = found.setdefault(copy["kind"], {"rows": [], "moved": []})
@@ -92,7 +95,7 @@ def _moved(points: float | None) -> dict | None:
     return None if points is None else {"points": words.points(points), "side": "up" if points > 0 else "down" if points < 0 else ""}
 
 
-def opened(copy: dict, again: Again | None) -> dict:
+def opened(copy: dict, again: Again | None, moved: float | None) -> dict:
     """One response in full, with how it was asked for and, once it was read, what the real model says to the same prompt."""
     count = next((step.count for step in again.steps if step.turn.index == copy["index"]), None) if again else None
     settings = ", ".join(f"{words.shown(key).replace('_', ' ')} {words.shown(value, key)}" for key, value in (copy.get("settings") or {}).items())
@@ -106,16 +109,24 @@ def opened(copy: dict, again: Again | None) -> dict:
         "thinking": words.shown(copy.get("reasoning") or "").strip(),
         "facts": [(name, value) for name, value in (("Sent with", settings), ("The host counted", counted), ("It ended with", words.shown(copy.get("finish") or ""))) if value],
         "likely": [{"word": words.shown(one["token"]), "share": round(one["percent"], 1)} for one in likely],
-        "beside": response_view(again, count, Links("")) if count else None,
+        "beside": response_view(again, count, Links("")) if count else None, "moved": _moved(moved),
     }
 
 
 # the mechanisms -------------------------------------------------------------------------------
-def rows(kept: au.Authentication, offered: list[au.Offered]) -> list[dict]:
-    """Every mechanism with what it can read, where it runs, what it costs and what it found. One that has read every response is done."""
+def _beside(one: au.Offered, offered: list[au.Offered]) -> str:
+    """The other text audits that this one decides together with. They share a line, and the one that stands highest speaks for all of them."""
+    audit = lambda other: other.line and other.reads and SCALE in other.choice.mechanism.methods
+    return words.several([other.choice.mechanism.name for other in offered if audit(one) and audit(other) and other is not one])
+
+
+def rows(kept: au.Authentication, offered: list[au.Offered], costs: dict[str, str]) -> list[dict]:
+    """Every mechanism with what it can read, where it runs, what it costs and what it found. One that has read every response is done.
+    `costs` says it for each program of the config."""
     last = max(at for at, step in enumerate(kept.record) if step["did"] == "sent")
     done = {name for step in kept.record[last:] if step["did"] == "ran" for name in step["mechanisms"]}
-    parts, total, found = {}, len(kept.responses), []
+    parts, total, found, several = {}, len(kept.responses), [], len(kept.lines) > 1
+    alone = not any(one.reads and SCALE in one.choice.mechanism.methods for one in offered)  # nothing but a program can decide
     for part in kept.parts:
         parts.setdefault(part["mechanism"], []).append(part)
     for one in offered:
@@ -123,24 +134,31 @@ def rows(kept: au.Authentication, offered: list[au.Offered]) -> list[dict]:
         over = bool(one.reads) and mechanism.name in done  # it stops where the pointer reaches a line, so it may have read fewer than it can
         read = f"Read {words.number(max(part['answers'] or 0 for part in mine))}" if over and mine else f"Reads {words.number(one.reads)}"
         found.append({
-            "id": mechanism.id, "name": mechanism.name, "what": mechanism.what, "decides": any(method in DECIDES for method in mechanism.methods),
+            "id": mechanism.id, "name": mechanism.name, "what": mechanism.what,
+            "decides": one.decides, "tag": f"Decides at {words.far(one.line)} {UNIT}" if several and one.line else "Decides" if one.decides else "Note",
+            "cost": words.shown(costs.get(mechanism.id, "free")), "beside": _beside(one, offered) if several else "",
             "reads": f"{read} of {words.number(total)}" if one.reads else "",
             "why": "" if one.reads else one.choice.why or "It can read none of these responses.",
-            "done": over, "on": bool(one.reads) and (bool(mine) if kept.parts else mechanism.on),
-            "said": [words.finding(part, UNIT) for part in mine]})
+            # A program can take long, so it waits for a tick where a text audit can decide without it.
+            "done": over, "on": bool(one.reads) and (bool(mine) if kept.parts else mechanism.on and (alone or one.choice.how != programs.METHOD)),
+            "said": [words.finding(part, UNIT, beside=several or not one.decides) for part in mine]})
     return sorted(found, key=lambda row: (not row["reads"], not row["decides"]))
 
 
-def beyond(path: Path | None, responses: list[dict]) -> dict | None:
-    """What the guide lists beside the mechanisms of OIV, with what these responses hold for each. None without a guide."""
+def beyond(path: Path | None, responses: list[dict], here: set[str]) -> dict | None:
+    """What the guide lists beside the mechanisms of OIV, with what these responses hold for each. None without a guide.
+    `here` holds the ids of the programs that OIV can run now."""
     if path is None:
         return None
     try:
         listed = guide.load(path)
     except guide.GuideError as error:
         return {"trouble": words.shown(str(error)), "rows": []}
+    left = [one for one in listed if one.id not in here]
+    if listed and not left:
+        return None
     held, found = [guide.holds(copy) for copy in responses], []
-    for one in listed:
+    for one in left:
         count, lacks = guide.reads(one, held)
         prompts = [guide.PROMPTS[need] for need in one.needs if need in guide.PROMPTS]
         found.append({**words.listed(one), "key": (bool(lacks), bool(prompts), -count, one.gives != guide.DECIDES), "why": (
@@ -150,24 +168,29 @@ def beyond(path: Path | None, responses: list[dict]) -> dict | None:
     return {"trouble": "", "rows": sorted(found, key=lambda row: row["key"])}
 
 
+def pointer(kept: au.Authentication, found: dict[str, list[dict]]) -> dict | None:
+    """The finding that the scale on top draws. While a run goes on, `found` holds what it has found so far."""
+    live = [part for parts in found.values() for part in parts]
+    return replace(kept, parts=[*(part for part in kept.parts if part["mechanism"] not in found), *live]).leading
+
+
 def request_view(kept: au.Authentication, library: Library, job, trouble: str, listed: Path | None = None) -> dict:
     """Everything the pane beside the responses shows."""
-    running = job is not None and job.busy
-    offered = [] if kept.state == au.DONE else rows(kept, au.mechanisms(library, kept))
-    sent, leading, outcome = _sent(kept), _leading(kept), kept.outcome
+    running, costs = job is not None and job.busy, {program.id: program.cost for program in library.config.programs}
+    offered = [] if kept.state == au.DONE else rows(kept, au.mechanisms(library, kept), costs)
+    sent, outcome, shown = _sent(kept), kept.outcome, pointer(kept, job.view.get("found", {}) if running else {})
+    follows = f"{words.shown(shown['name'])}, which {'reached' if shown['outcome'] in (MATCH, DIFFERS) else 'stands closest to'} its line" if shown and len(kept.lines) > 1 else ""
     left = min(sent["of"] - sent["count"], au.MOST)
     asks = kept.state == au.OPEN and outcome == UNCLEAR and left > 0
     waiting = [row for row in offered if row["reads"] and not row["done"]]
-    live = [part for parts in job.view.get("found", {}).values() for part in parts if part["method"] == SCALE] if running else []
-    shown = max(live, key=lambda part: part["value"] or 0.0, default=None) if running else leading
     return {
         "id": kept.id, "model": words.shown(kept.model) or "Not named", "state": kept.state, "running": running, "trouble": trouble,
         "said": job.said if running else "", "answers": job.view.get("answers", 0) if running else 0, "total": job.view.get("total", 0) if running else 0,
-        "scale": chart.scale(shown, unit=UNIT), "sent": f"{words.number(len(kept.responses))}, {words.several(list(dict.fromkeys('picked ' + step['how'] for step in kept.record if step['did'] == 'sent')))}",
+        "scale": chart.scale(shown, unit=UNIT), "follows": follows, "sent": f"{words.number(len(kept.responses))}, {words.several(list(dict.fromkeys('picked ' + step['how'] for step in kept.record if step['did'] == 'sent')))}",
         "trusted": library.trusted().name, "against": words.several([words.shown(one["label"]) for one in kept.references]),
-        "rows": offered, "beyond": beyond(listed, kept.responses) if kept.state != au.DONE else None, "can_run": bool(waiting), "ready": any(row["on"] for row in waiting), "outcome": outcome, "decided": outcome != UNCLEAR,
+        "rows": offered, "beyond": beyond(listed, kept.responses, set(costs)) if kept.state != au.DONE else None, "can_run": bool(waiting), "ready": any(row["on"] for row in waiting), "outcome": outcome, "decided": outcome != UNCLEAR,
         "result": kept.record[-1]["outcome"] if kept.state == au.DONE else "", "report": kept.report,
-        "ask": {"count": min(au.worth(kept.position or 0.0, kept.line), left), "most": left} if asks else None,
+        "ask": {"count": min(kept.more, left), "most": left} if asks else None,
         "waits": words.plural(kept.record[-1]["count"], "more response") if kept.state == au.ASKED else "",
         "history": words.history(kept.record, UNIT),
     }
@@ -190,7 +213,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             trouble = said.pop(kept.id, "")
             if job is not None and job.state == "failed":
                 trouble = trouble or (str(job.error) if isinstance(job.error, au.Refused) else f"The run stopped. {words.sentence(words.shown(str(job.error)))}")
-            context.update(a=request_view(kept, now.library, job, trouble, studio.guide), kinds=groups(kept, again_of(now.library, kept)))
+            context.update(a=request_view(kept, now.library, job, trouble, studio.guide), kinds=groups(kept, moves(kept, again_of(now.library, kept))))
         return studio.page(request, "authenticate.html", place="authenticate", title=context["a"]["model"] if kept else "Authenticate", **context)
 
     @app.get("/authenticate")
@@ -216,7 +239,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         if kept.kind == opencode.KIND:
             message = message_view(opencode.Exchange(copy["index"], None, copy["prompt"], au.steps(copy)))
             return studio.part("message.html", m={**message, "text": words.shown(copy["prompt"])})
-        return studio.part("submitted.html", s=opened(copy, again_of(now.library, kept)), unit=UNIT)
+        again = again_of(now.library, kept)
+        return studio.part("submitted.html", s=opened(copy, again, moves(kept, again).get(copy["index"])), unit=UNIT)
 
     def press(request: Request, id: str, act) -> RedirectResponse:
         """Does what a button is for and goes back to the request. What the request does not allow is told on its page."""
@@ -254,7 +278,9 @@ def add(app: FastAPI, studio: Studio) -> None:
 
     @app.post("/authenticate/{id}/end")
     def end(request: Request, id: str, sent=Depends(form)):
-        return press(request, id, lambda now: book().end(id, sent.get("outcome", ""), studio.reports) and None)
+        def act(now: Now) -> None:
+            book().end(id, sent.get("outcome", ""), studio.reports, {program.id: words.shown(program.name) for program in now.library.config.programs})
+        return press(request, id, act)
 
     @app.post("/authenticate/{id}/forget")
     def forget(request: Request, id: str):

@@ -52,12 +52,14 @@
         <td class="cell-sub">{{ m.needs }}</td>
         <td>{% if m.models.first %}{{ m.models.first|join(", ") }}{% if m.models.rest %} <span class="unbroken"><span class="cell-sub">and {{ m.models.rest|length }} more</span> {{ ui.info(m.models.rest|join(", ")) }}</span>{% endif %}{% else %}<span class="cell-sub">None yet</span>{% endif %}</td>
         <td>{{ m.source }}</td>
+        {% if m.fixed %}<td></td><td></td>{% else %}
         <td><form method="post" action="/mechanisms/{{ m.id }}/switch">{{ ui.switch("on", "yes", m.on, "Use " ~ m.name, sends=true) }}<noscript><button class="button" type="submit">Save</button></noscript></form></td>
         <td><div class="row-acts"><a class="button" href="/attack?mechanism={{ m.id|urlencode }}">ATTACK</a>{% if m.own or m.line or m.marked %}<details class="menu"><summary aria-label="More for {{ m.name }}">{{ ui.icon("dots") }}</summary><div class="menu-items">
           {% if m.own %}<a href="/mechanisms/references/{{ m.reference|urlencode }}">{{ ui.icon("report", 17) }}Open its reference</a>{% endif %}
           {% if m.line or m.marked %}<form method="post" action="/mechanisms/{{ m.id }}/usual"><button type="submit">{{ ui.icon("refresh", 17) }}Back to the usual {{ "line and mark" if m.line and m.marked else "line" if m.line else "mark" }}</button></form>{% endif %}
           {% if m.own %}<form method="post" action="/mechanisms/{{ m.id }}/remove" data-sure="Remove {{ m.name }}? OIV keeps its reference."><button class="danger" type="submit">{{ ui.icon("trash", 17) }}Remove</button></form>{% endif %}
         </div></details>{% endif %}</div></td>
+        {% endif %}
       </tr>
     {% endfor %}
     </tbody>

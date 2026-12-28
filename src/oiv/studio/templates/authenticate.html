@@ -15,8 +15,8 @@
 <li class="tick" data-key="{{ row.id }}"{% if not row.reads %} data-off{% endif %}>
   {% if row.done %}<span class="tick-done">{{ ui.icon("check", 18) }}</span>{% else %}<input type="checkbox" name="mechanism" value="{{ row.id }}" id="tick-{{ row.id }}"{% if row.on %} checked{% endif %}{% if not row.reads or a.running %} disabled{% endif %}>{% endif %}
   <div>
-    <p class="tick-name"><label{% if not row.done %} for="tick-{{ row.id }}"{% endif %}>{{ row.name }}</label>{{ ui.info(row.what) }}<span class="tag">{{ "Decides" if row.decides else "Note" }}</span></p>
-    {% if row.reads %}<p class="tick-line">{{ row.reads }}. This computer, free.</p>{% else %}<p class="tick-line">{{ row.why }}</p>{% endif %}
+    <p class="tick-name"><label{% if not row.done %} for="tick-{{ row.id }}"{% endif %}>{{ row.name }}</label>{{ ui.info(row.what) }}<span class="tag">{{ row.tag }}</span></p>
+    {% if row.reads %}<p class="tick-line">{{ row.reads }}. This computer, {{ row.cost }}.{% if row.beside %} Decides together with {{ row.beside }}.{% endif %}</p>{% else %}<p class="tick-line">{{ row.why }}</p>{% endif %}
     {% for said in row.said %}<p class="tick-said">{{ said }}</p>{% endfor %}
   </div>
 </li>
@@ -87,7 +87,7 @@
       {% elif a.running %}
       <div class="working" role="status"><p><strong>{{ a.said }}</strong>{% if a.total %}<span>{{ words.number(a.answers) }} of up to {{ words.number(a.total) }}</span>{% endif %}</p></div>
       {% endif %}
-      {% if a.scale %}<div class="pointer">{{ ui.scale(a.scale, a.running) }}<p class="under">The pointer counts in decibans.</p></div>{% endif %}
+      {% if a.scale %}<div class="pointer">{{ ui.scale(a.scale, a.running) }}<p class="under">The pointer counts in decibans.{% if a.follows %} It follows {{ a.follows }}.{% endif %}</p></div>{% endif %}
       <dl class="facts">
         <div><dt>Claims to be</dt><dd>{{ a.model }}</dd></div>
         <div><dt>Responses</dt><dd>{{ a.sent }}</dd></div>
@@ -111,7 +111,8 @@
           {% endfor %}</ul>
         </details>
         {% endif %}
-        {% if a.can_run and not a.running %}<button class="button wide{% if a.ready and not a.decided %} main large{% endif %}" type="submit">Run mechanisms</button>{% endif %}
+        {% if a.running %}<button class="button wide" type="button" disabled>{{ a.said }}</button>
+        {% elif a.can_run %}<button class="button wide{% if a.ready and not a.decided %} main large{% endif %}" type="submit">Run mechanisms</button>{% endif %}
       </form>
       {% endif %}
       {% if not a.result and not a.running %}

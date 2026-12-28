@@ -11,7 +11,7 @@ from typing import NamedTuple
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
-from oiv import asking, behind
+from oiv import asking, behind, programs, together
 from oiv.authentication import AT_RANDOM, BY_HAND, Authentications
 from oiv.config import ConfigError
 from oiv.evidence import LINE, LINES, SHARE, Rule, in_turn
@@ -28,6 +28,7 @@ from oiv.verify import RAN_OUT, SCALE
 
 SHOWN = ("match", "differs", "unclear")  # the outcomes a report can have, in the order the page names them
 LARGEST = 1e12  # no count and no distance is larger, so a number that is comes from a broken file
+FARTHEST = 10 * LINES[1]  # points. No line lies farther out, however small a share of the decision a mechanism has
 MOST_STEPS = 20_000  # steps of a pointer's way that a page draws and lists
 FINGERPRINT = 12  # how many letters of a fingerprint are enough to recognize it
 KEPT = 6  # readings that stay in memory once they were made again, so that somebody can go through one quickly
@@ -109,27 +110,35 @@ def _reading(detail: dict, way: list[float], line: float) -> dict:
             "rows": [{"count": count, "points": words.points(step), "pointer": words.points(position)} for count, (step, position) in enumerate(zip(steps, way), start=1)]}
 
 
-def _part(stored: dict, older: bool) -> dict:
+def _lines(stored) -> dict[str, float]:
+    """The line of each mechanism that could decide in an authentication, by its name. Empty where only the text audit could."""
+    return {_text(name): line for name, value in _dict(stored).items() if (line := _number(value)) is not None and LINES[0] <= line <= FARTHEST}
+
+
+def _part(stored: dict, older: bool, lines: dict[str, float]) -> dict:
     """What one mechanism found, in the form words.finding reads. A value nothing can be said about is left out.
-    In a report of the format before this one the text audit gave a distance, so its number is not read as points."""
+    In a report of the format before this one the text audit gave a distance, so its number is not read as points.
+    `lines` holds the lines of the mechanisms that could decide."""
     method, outcome, detail = _text(stored.get("method")), stored.get("outcome"), _dict(stored.get("detail"))
     value, mark, compared = _number(stored.get("value")), _number(stored.get("mark")), _count(detail.get("compared"))
-    reads = method == SCALE and not older and stored.get("unit") == "points"
+    reads = method in (SCALE, programs.METHOD) and not older and stored.get("unit") == "points"
     way = _way(detail.get("trail")) if reads else []
     if method == "token-count":
         value, mark = _count(value) if compared else None, _count(mark) or 0
     elif reads:
-        mark = mark if mark is not None and LINES[0] <= mark <= LINES[1] else LINE
+        mark = mark if mark is not None and LINES[0] <= mark <= (FARTHEST if lines else LINES[1]) else LINE
         value = way[-1] if way else None  # where the pointer stood is the end of its way
     elif mark is None:
         value = None
     pairs = {name: pair for name, pair in _dict(detail.get("examples")).items() if isinstance(pair, list) and len(pair) == 2 and None not in map(_count, pair)}
-    return {"name": _text(stored.get("name"), "Not named"), "method": method, "value": value, "mark": mark, "why": _text(stored.get("why"), SILENT),
+    name = _text(stored.get("name"), "Not named")
+    note = name not in lines if method == programs.METHOD else method not in words.DECIDES and not older
+    return {"name": name, "method": method, "value": value, "mark": mark, "why": _text(stored.get("why"), SILENT),
             "outcome": outcome if isinstance(outcome, str) and outcome in words.OUTCOMES else "unclear", "unit": "points" if reads else "",
             "answers": len(way) if reads else _count(stored.get("answers")) or 0,
             "detail": {"compared": compared or 0, "examples": pairs, "lacks": _texts(detail["lacks"]) if isinstance(detail.get("lacks"), list) else None,
                        "weak": _texts(detail.get("weak")), "trail": way},
-            "reading": _reading(detail, way, mark) if way else None, "note": method not in words.DECIDES and not older,
+            "reading": _reading(detail, way, mark) if way and not (method == programs.METHOD and note) else None, "note": note,
             "reference": _text(stored.get("reference")), "proof": _proof(detail) if method == PROOF else None}
 
 
@@ -199,32 +208,37 @@ def read(report: dict, admin: bool = True) -> dict:
     ways = [step.get("how") for step in _dicts(sent.get("record")) if step.get("did") == "sent"]
     fair = not sent or (bool(ways) and all(how == AT_RANDOM for how in ways))  # the chance behind a line holds for no other pick
     who, buyer = ("The authenticator", "The buyer") if admin else ("Somebody", "Somebody")
-    parts = [dict(_part(stored, older), place=place) for place, stored in enumerate(_dicts(report.get("mechanisms")))]
+    lines = _lines(sent.get("lines"))
+    parts = [dict(_part(stored, older, lines), place=place) for place, stored in enumerate(_dicts(report.get("mechanisms")))]
     references = [_reference(stored) for stored in _dicts(report.get("reference"))]
-    parts.sort(key=lambda part: part["method"] not in words.DECIDES)  # what decides comes first, and the notes keep their order after it
+    scales = [part for part in parts if part["reading"]]
+    leading = together.leading(scales) if lines else None  # it gave the result, or stood closest to it
+    parts.sort(key=lambda part: (part is not leading, part["method"] not in words.DECIDES and (part["note"] or older)))  # the notes come last, in their order
     labels = {held["id"]: held["label"] for held in references} if len(references) > 1 else {}  # one reference needs no telling apart
     for part in parts:
         part["why"] = words.NOT_ENOUGH if sent and part["why"] == RAN_OUT else part["why"]
-        part.update(said=words.finding(part), scale=chart.scale(part, *chart.WIDE) if part["reading"] else None, against=labels.get(part["reference"], ""),
+        part.update(said=words.finding(part, beside=len(lines) > 1 or part["note"]), scale=chart.scale(part, *chart.WIDE) if part["reading"] else None, against=labels.get(part["reference"], ""),
                     what=STANDARD[part["method"]][1] if part["method"] in STANDARD else "")
     model, answers, total = _text(report.get("model")), _count(report.get("answers")), _count(report.get("total"))
-    if sent:  # a note can run on more responses than the scale took, and only a scale reads them
-        scales = [part for part in parts if part["reading"]]
-        answers = max((part["answers"] for part in [one for one in scales if one["outcome"] == (held_back or outcome)] or scales), default=None)
+    if sent:  # a note can run on more responses than a scale took, and only a scale gives a result
+        took = [leading] if leading else [part for part in scales if part["outcome"] == (held_back or outcome)] or scales
+        answers = max((part["answers"] for part in took), default=None)
     counted = bool(answers) and total is not None and total >= answers and not any(part["proof"] for part in parts)
-    line, share = next(((part["mark"], part["reading"]["share"]) for part in parts if part["reading"]), (LINE, None))
+    line = together.joint(lines.values()) if lines else next((part["mark"] for part in scales), LINE)
+    share = None if lines else next((part["reading"]["share"] for part in scales), None)
     return {
         "id": report["id"], "outcome": outcome, "changed": not intact(report), "at": words.when(_number(report.get("at"))) or "Undated",
         "said": words.conclusion({"outcome": outcome, "reference": [held for held in references if held["label"]], "mechanisms": parts,
                                   "authentication": sent and {**sent, "held_back": held_back}}, who),
         "took": words.took({"outcome": outcome, "answers": answers, "total": total, "mechanisms": parts}) if counted and not older else "",
         "read": f"{words.number(answers)} of {words.number(total)}" if counted else "", "older": older,
-        "chance": words.chance(line) if fair else "", "reach": words.reach(outcome, line if fair else None, share) if share is not None else "",
+        "chance": words.chance(line) if fair else "", "reach": words.reach(outcome, line if fair else None, share) if scales else "",
         "by_hand": words.by_hand(any(how != BY_HAND for how in ways), buyer) if BY_HAND in ways else "",
         "who": who.lower() if sent else "", "record": words.history(_record(sent.get("record"), held_back or outcome, outcome)) if sent and admin else [],
         "host": _text(report.get("host"), "Unknown host"), "model": model or "Not named", "short": words.short_model(model) or "Not named",
-        "parts": parts, "notes": any(part["note"] for part in parts),
-        "distances": any(part["method"] not in (SCALE, PROOF, "token-count") and part["value"] is not None and part["outcome"] not in ("cannot", "not-enough")
+        "parts": parts, "notes": any(part["note"] and part["method"] != programs.METHOD for part in parts),
+        "ways": len({part["method"] if part["method"] == SCALE else part["name"] for part in scales}),
+        "distances": any(part["method"] not in (SCALE, PROOF, programs.METHOD, "token-count") and part["value"] is not None and part["outcome"] not in ("cannot", "not-enough")
                          for part in parts),
         "references": references, "proofs": [part["proof"] for part in parts if part["proof"]], "session": _session(_dict(report.get("session"))), "asked": _asked(report.get("asked")),
         "trouble": _text(_dict(report.get("asked")).get("trouble")), "live": report.get("kind") == "live",
@@ -322,8 +336,8 @@ def add(app: FastAPI, studio: Studio) -> None:
             return None
 
     def scale_of(report: dict, scale: str) -> tuple[dict | None, Links]:
-        """One scale of a report and where its responses open. The first one where an address names none."""
-        scales = [part for part in report["parts"] if part["reading"]]
+        """One scale of the text audit in a report and where its responses open. The first one where an address names none."""
+        scales = [part for part in report["parts"] if part["reading"] and part["method"] == SCALE]
         found = next((part for part in scales if not scale or scale == str(part["place"])), None)
         return found, Links(report["id"], str(found["place"]) if found and len(scales) > 1 else "")
 
@@ -388,7 +402,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             report["session"]["platform"] = _platform(now.workspace, report["session"]["source"])
         asked, _ = scale_of(report, scale)
         for part in report["parts"]:
-            if part["reading"]:
+            if part["reading"] and part["method"] == SCALE:  # a program holds nothing that a response could stand beside
                 _, links = scale_of(report, str(part["place"]))
                 chosen = whole(response) if part is asked else None
                 named = chosen is not None and 1 <= chosen <= len(part["reading"]["rows"])  # else the one that moved the pointer most stands ready

@@ -54,12 +54,24 @@ def _set(mechanism: Mechanism) -> dict:
     return {"line": f"{line:g}" if line != LINE else "", "marked": any(method in mechanism.marks for method in mechanism.methods if method in NOTES)}
 
 
+def _programs(library: Library) -> list[dict]:
+    """The programs of the config. Nothing here changes them, so their rows hold nothing to press."""
+    found = []
+    for program in library.config.programs:
+        needs, models = words.several([guide.HOLDS[need] for need in program.needs]), [words.short_model(model) for model in program.models]
+        gives = "This mechanism decides." if program.gives == guide.DECIDES else "It gives a note and decides nothing."
+        found.append({"id": program.id, "name": words.shown(program.name), "what": f"{words.sentence(words.shown(program.looks_for))} {gives}",
+                      "needs": f"{needs[:1].upper()}{needs[1:]}", "source": "Named in your config", "models": {"first": models[:MODELS], "rest": models[MODELS:]},
+                      "line": "", "marked": False, "fixed": True})
+    return found
+
+
 def _rows(now: Now, trusted: Trusted) -> list[dict]:
     library = now.library
     held = library.references(trusted)
     read = _read(library, held)
     return [{"id": m.id, "name": m.name, "what": m.what, "needs": m.needs, "source": m.source.name, "on": m.on, "own": m.reference is not None,
-             **_set(m), "reference": m.reference, "models": _models(now, m, held, read)} for m in library.mechanisms()]
+             **_set(m), "reference": m.reference, "models": _models(now, m, held, read), "fixed": False} for m in library.mechanisms()] + _programs(library)
 
 
 def _sources(studio: Studio, library: Library, trusted: Trusted) -> list[dict]:
@@ -90,14 +102,16 @@ def _added(sent) -> tuple[dict, str]:
     return {"name": name or urlsplit(address).hostname, "address": address, "token": token}, "" if token else "Type the token the source gave you."
 
 
-def _guide(path: Path | None) -> dict | None:
-    """The mechanisms that OIV cannot run yet. None without a list of them."""
+def _guide(path: Path | None, here: set[str]) -> dict | None:
+    """The mechanisms that OIV cannot run yet. None without a list of them, or when programs of the config, whose ids are `here`, run them all."""
     if path is None:
         return None
     try:
-        return {"rows": [words.listed(one) for one in guide.load(path)], "trouble": ""}
+        listed = guide.load(path)
     except guide.GuideError as error:
         return {"rows": [], "trouble": words.shown(str(error))}
+    left = [words.listed(one) for one in listed if one.id not in here]
+    return {"rows": left, "trouble": ""} if left or not listed else None
 
 
 def _references(library: Library) -> list[dict]:
@@ -138,12 +152,13 @@ def add(app: FastAPI, studio: Studio) -> None:
         if waiting is not None:
             return waiting
         library, tab, asked = now.library, "mechanisms", request.query_params.get("tab")
-        if asked == "references" or asked == "guide" and studio.guide:
+        listed = _guide(studio.guide, {program.id for program in library.config.programs})
+        if asked == "references" or asked == "guide" and listed:
             tab = asked
         trusted = library.trusted()
         return studio.page(request, "mechanisms.html", place="mechanisms", title="Verification mechanisms", status=status, tab=tab, trouble=trouble,
                            adding=adding, sources=_sources(studio, library, trusted), rows=_rows(now, trusted), references=_references(library),
-                           usual=f"{LINE:g}", guide=_guide(studio.guide))
+                           usual=f"{LINE:g}", guide=listed)
 
     def bring(library: Library, source: Trusted) -> None:
         """Fetches the references of a source that was added here, and trusts it once they are there."""
