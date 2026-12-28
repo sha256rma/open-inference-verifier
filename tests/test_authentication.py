@@ -291,8 +291,8 @@ def test_the_first_run_fixes_the_line(world):
     library.set_mark(SCALE, SCALE, 30.0)
     first = run(library, id)
     library.set_mark(SCALE, SCALE, 10.0)
-    assert first.line == 30.0 and run(library, id).line == 30.0, "a line that moves with the pointer keeps no promise"
-    assert run(library, sent(library, sessions["same"], 40)).line == 10.0
+    assert first.leading["mark"] == 30.0 and run(library, id).leading["mark"] == 30.0, "a line that moves with the pointer keeps no promise"
+    assert run(library, sent(library, sessions["same"], 40)).leading["mark"] == 10.0
 
 
 def test_responses_that_come_in_during_a_run_are_not_taken_as_read(world):

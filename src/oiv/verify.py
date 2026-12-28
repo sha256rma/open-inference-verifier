@@ -110,16 +110,17 @@ def line_of(marks: dict | None) -> float:
     return float(line) if usable else LINE
 
 
-def held(part: Part, marks: dict[str, float]) -> Part:
+def held(part: Part, marks: dict[str, float], line: float | None = None) -> Part:
     """The same measurement held against other marks. One that measured nothing stays as it is.
 
     A reading of the scale can be held against a nearer line than the one it was read up to, since it
-    keeps the way the pointer took. Against a farther one it stays as it was read.
+    keeps the way the pointer took. Against a farther one it stays as it was read. `line` takes the
+    place of a line that somebody set, and can lie farther than anybody can set one.
     """
     if part.value is None:
         return part
     if part.method == SCALE:
-        line = min(line_of(marks), float(part.mark))
+        line = min(line or line_of(marks), float(part.mark))
         outcome, read, position = stop_at(part.detail["trail"], line)
         return replace(part, outcome=outcome or NOT_ENOUGH, value=position, mark=line, answers=read, why="" if outcome else part.why or RAN_OUT)
     mark = marks.get(part.method, DEFAULT_MARKS[part.method])
