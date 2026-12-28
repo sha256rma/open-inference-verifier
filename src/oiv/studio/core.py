@@ -136,6 +136,7 @@ class Studio:
         self.stale = ""  # what could not be read again, while the pages still show an earlier read
         self.owner: bool | None = None  # the config's admin switch, unknown until a read succeeds
         self.models: Path | None = None  # the folder of the daily list of models, when the config names one
+        self.guide: Path | None = None  # the list of mechanisms that OIV cannot run yet, when the config names one
         self.jobs = Jobs(threaded)
         self._watched: list[Path] = [self.config_path]
         self._seen: dict | None = None
@@ -203,7 +204,7 @@ class Studio:
         marked = [session.path for session in workspace.sessions if session.error]
         self._watched += marked
         self._seen = {**self._seen, **{str(path): _stamp(path) for path in marked}}
-        self._show(workspace=workspace, library=library, owner=config.admin, models=config.models, state="ready", where="", stale="")
+        self._show(workspace=workspace, library=library, owner=config.admin, models=config.models, guide=config.guide, state="ready", where="", stale="")
 
     def start(self) -> threading.Thread | None:
         """Reads on a thread of its own, so pages answer in the meantime. None when one is at it already."""

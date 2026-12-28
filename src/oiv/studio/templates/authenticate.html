@@ -98,6 +98,19 @@
       <form class="ticks" method="post" action="/authenticate/{{ a.id }}/run">
         <h3 class="group-name">Mechanisms</h3>
         <ul class="mechanisms">{% for row in a.rows %}{{ mechanism(row) }}{% endfor %}</ul>
+        {% if a.beyond %}
+        <details class="beyond" data-key="guide">
+          <summary><h3 class="group-name">{{ words.plural(a.beyond.rows|length, "more mechanism") }}</h3>{{ ui.icon("down", 16) }}</summary>
+          <p class="soft">OIV cannot run these yet.</p>
+          {% if a.beyond.trouble %}<p class="trouble" role="alert">{{ a.beyond.trouble }}</p>{% endif %}
+          <ul class="mechanisms">{% for row in a.beyond.rows %}
+            <li class="tick" data-off data-key="guide-{{ row.id }}"><input type="checkbox" disabled aria-label="{{ row.name }}"><details>
+              <summary><span class="tick-name"><span>{{ row.name }}</span><span class="tag">{{ row.gives }}</span></span> <span class="tick-line">{{ row.why }}</span></summary>
+              <dl class="facts">{% for name, said in row.facts %}<div><dt>{{ name }}</dt><dd>{{ said }}</dd></div>{% endfor %}</dl>
+            </details></li>
+          {% endfor %}</ul>
+        </details>
+        {% endif %}
         {% if a.can_run and not a.running %}<button class="button wide{% if a.ready and not a.decided %} main large{% endif %}" type="submit">Run mechanisms</button>{% endif %}
       </form>
       {% endif %}

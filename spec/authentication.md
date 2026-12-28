@@ -85,6 +85,31 @@ The text audit compares responses to the same prompt, so it needs a reference th
 buyer's prompt. No reference holds the prompts of somebody's own work. The responses of a
 coding session can go out, and their request can only end at Can't tell.
 
+## The guide
+
+An authenticator knows more ways to look at a response than OIV can run. `guide` under
+`[studio]` in the config names a file that lists them. The Authenticate page shows that list
+under the mechanisms of OIV. It says how many of the sent responses hold what each one needs.
+Verification mechanisms shows the list as a table. OIV runs none of them.
+
+The file holds one JSON object on each line. `id`, `name`, `looks_for`, `runs_on` and `cost` are
+text. `gives` says `decides` or `note`. `needs` is a list of words from this table. `measured` and
+`source` can stand there too, and OIV skips every other field.
+
+| Word | A response holds it when its copy has |
+|---|---|
+| `text` | a response that is not empty |
+| `prompt` | the text of its prompt |
+| `request` | the settings of its request. No message of a coding session has them |
+| `prompt_count` | the count of tokens in the prompt |
+| `response_count` | the count of tokens in the response |
+| `seed` | a seed in its settings |
+| `probabilities` | how likely each word was. No copy has this, since OIV keeps the first word's alone |
+| `times` | the time of its first and its last word. No copy has them |
+| `signature` | what a host signed. No copy has one |
+| `maths` | OIV cannot tell. The mechanism reads only responses to maths prompts |
+| `long_context` | OIV cannot tell. The mechanism reads only responses to prompts with a long context |
+
 ## The file of a request
 
 The studio keeps one JSON file for each request, `authentications/<id>.json` in its data folder.

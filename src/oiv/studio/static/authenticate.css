@@ -40,3 +40,16 @@
 .history ol { display: grid; gap: 9px; margin-top: 14px; }
 .history li { font-size: 14px; line-height: 1.45; }
 .history time { color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* the mechanisms of the guide, which all rest */
+.beyond > summary { display: flex; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; }
+.beyond > summary .group-name { margin: 0; }
+.beyond > summary .icon { color: var(--ink-3); transition: transform .15s; }
+.beyond[open] > summary .icon { transform: rotate(180deg); }
+.beyond > .soft { margin: 2px 0 8px; font-size: 13.5px; }
+.beyond .tick summary { display: block; list-style: none; cursor: pointer; }
+.beyond summary::-webkit-details-marker { display: none; }
+.beyond .tick-name { align-items: start; color: var(--ink-2); }
+.beyond .tick input { align-self: start; }
+.beyond .tick-line { display: block; }
+.beyond .tick .facts { margin: 10px 0 4px; font-size: 13.5px; }

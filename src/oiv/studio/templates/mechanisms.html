@@ -38,6 +38,7 @@
   <nav class="tabs" aria-label="Tables">
     <a href="/mechanisms"{% if tab == "mechanisms" %} aria-current="page"{% endif %}>{{ ui.icon("shield", 18) }}Mechanisms <span class="count">{{ rows|length }}</span></a>
     <a href="/mechanisms?tab=references"{% if tab == "references" %} aria-current="page"{% endif %}>{{ ui.icon("report", 18) }}References <span class="count">{{ references|length }}</span></a>
+    {% if guide %}<a href="/mechanisms?tab=guide"{% if tab == "guide" %} aria-current="page"{% endif %}>{{ ui.icon("loupe", 18) }}Not here yet <span class="count">{{ guide.rows|length }}</span></a>{% endif %}
   </nav>
 
   {% if tab == "mechanisms" %}
@@ -63,6 +64,19 @@
   </table></div>
   {% else %}
   <div class="box empty"><h2>You have built no mechanism yet</h2><p>Build one from a past session you trust, or from a host you name. Or choose another reference source.</p><a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a></div>
+  {% endif %}
+  {% elif tab == "guide" %}
+  <p class="soft">OIV cannot run these yet. The list comes from your guide.</p>
+  {% if guide.trouble %}<p class="trouble" role="alert">{{ guide.trouble }}</p>{% endif %}
+  {% if guide.rows %}
+  <div class="table-wrap"><table class="guide-table">
+    <thead><tr><th scope="col">Mechanism</th><th scope="col">Needs {{ ui.info("What a response has to hold for it.") }}</th><th scope="col">Result</th><th scope="col">Runs on</th><th scope="col">Cost</th></tr></thead>
+    <tbody>
+    {% for m in guide.rows %}
+      <tr data-key="{{ m.id }}"><td><span class="cell-main">{{ m.name }}</span><p class="cell-sub">{{ m.looks_for }}</p></td><td class="cell-sub" data-name="Needs">{{ m.needs }}</td><td data-name="Result">{{ m.gives }}</td><td class="cell-sub" data-name="Runs on">{{ m.runs_on }}</td><td class="cell-sub" data-name="Cost">{{ m.cost }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
   {% endif %}
   {% else %}
   {% if references %}

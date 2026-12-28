@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from oiv import weights
+from oiv import guide, weights
 from oiv.config import ConfigError
 from oiv.evidence import LINE
 from oiv.fetch import FetchError, fetch, usable
@@ -89,6 +90,16 @@ def _added(sent) -> tuple[dict, str]:
     return {"name": name or urlsplit(address).hostname, "address": address, "token": token}, "" if token else "Type the token the source gave you."
 
 
+def _guide(path: Path | None) -> dict | None:
+    """The mechanisms that OIV cannot run yet. None without a list of them."""
+    if path is None:
+        return None
+    try:
+        return {"rows": [words.listed(one) for one in guide.load(path)], "trouble": ""}
+    except guide.GuideError as error:
+        return {"rows": [], "trouble": words.shown(str(error))}
+
+
 def _references(library: Library) -> list[dict]:
     held = library.references()
     read = _read(library, held)
@@ -126,11 +137,13 @@ def add(app: FastAPI, studio: Studio) -> None:
         now, waiting = studio.taken(request)
         if waiting is not None:
             return waiting
-        library, tab = now.library, "references" if request.query_params.get("tab") == "references" else "mechanisms"
+        library, tab, asked = now.library, "mechanisms", request.query_params.get("tab")
+        if asked == "references" or asked == "guide" and studio.guide:
+            tab = asked
         trusted = library.trusted()
         return studio.page(request, "mechanisms.html", place="mechanisms", title="Verification mechanisms", status=status, tab=tab, trouble=trouble,
                            adding=adding, sources=_sources(studio, library, trusted), rows=_rows(now, trusted), references=_references(library),
-                           usual=f"{LINE:g}")
+                           usual=f"{LINE:g}", guide=_guide(studio.guide))
 
     def bring(library: Library, source: Trusted) -> None:
         """Fetches the references of a source that was added here, and trusts it once they are there."""

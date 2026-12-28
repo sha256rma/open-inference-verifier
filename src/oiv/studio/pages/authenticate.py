@@ -6,11 +6,13 @@ responses, or hold the result back as Can't tell. On this page the pointer count
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from oiv import authentication as au
-from oiv import behind
+from oiv import behind, guide
 from oiv.config import ConfigError
 from oiv.evidence import Rule
 from oiv.library import Library
@@ -129,14 +131,33 @@ def rows(kept: au.Authentication, offered: list[au.Offered]) -> list[dict]:
     return sorted(found, key=lambda row: (not row["reads"], not row["decides"]))
 
 
-def request_view(kept: au.Authentication, library: Library, job, trouble: str) -> dict:
+def beyond(path: Path | None, responses: list[dict]) -> dict | None:
+    """What the guide lists beside the mechanisms of OIV, with what these responses hold for each. None without a guide."""
+    if path is None:
+        return None
+    try:
+        listed = guide.load(path)
+    except guide.GuideError as error:
+        return {"trouble": words.shown(str(error)), "rows": []}
+    held, found = [guide.holds(copy) for copy in responses], []
+    for one in listed:
+        count, lacks = guide.reads(one, held)
+        prompts = [guide.PROMPTS[need] for need in one.needs if need in guide.PROMPTS]
+        found.append({**words.listed(one), "key": (bool(lacks), bool(prompts), -count, one.gives != guide.DECIDES), "why": (
+            f"These responses lack {words.several([guide.HOLDS[need] for need in lacks])}." if lacks else f"It reads only responses to {words.several(prompts)}." if prompts
+            else "Every response holds what it needs." if count == len(held) else "No response holds all it needs." if not count
+            else f"{words.number(count)} of {words.number(len(held))} responses hold what it needs.")})
+    return {"trouble": "", "rows": sorted(found, key=lambda row: row["key"])}
+
+
+def request_view(kept: au.Authentication, library: Library, job, trouble: str, listed: Path | None = None) -> dict:
     """Everything the pane beside the responses shows."""
     running = job is not None and job.busy
-    listed = [] if kept.state == au.DONE else rows(kept, au.mechanisms(library, kept))
+    offered = [] if kept.state == au.DONE else rows(kept, au.mechanisms(library, kept))
     sent, leading, outcome = _sent(kept), _leading(kept), kept.outcome
     left = min(sent["of"] - sent["count"], au.MOST)
     asks = kept.state == au.OPEN and outcome == UNCLEAR and left > 0
-    waiting = [row for row in listed if row["reads"] and not row["done"]]
+    waiting = [row for row in offered if row["reads"] and not row["done"]]
     live = [part for parts in job.view.get("found", {}).values() for part in parts if part["method"] == SCALE] if running else []
     shown = max(live, key=lambda part: part["value"] or 0.0, default=None) if running else leading
     return {
@@ -144,7 +165,7 @@ def request_view(kept: au.Authentication, library: Library, job, trouble: str) -
         "said": job.said if running else "", "answers": job.view.get("answers", 0) if running else 0, "total": job.view.get("total", 0) if running else 0,
         "scale": chart.scale(shown, unit=UNIT), "sent": f"{words.number(len(kept.responses))}, {words.several(list(dict.fromkeys('picked ' + step['how'] for step in kept.record if step['did'] == 'sent')))}",
         "trusted": library.trusted().name, "against": words.several([words.shown(one["label"]) for one in kept.references]),
-        "rows": listed, "can_run": bool(waiting), "ready": any(row["on"] for row in waiting), "outcome": outcome, "decided": outcome != UNCLEAR,
+        "rows": offered, "beyond": beyond(listed, kept.responses) if kept.state != au.DONE else None, "can_run": bool(waiting), "ready": any(row["on"] for row in waiting), "outcome": outcome, "decided": outcome != UNCLEAR,
         "result": kept.record[-1]["outcome"] if kept.state == au.DONE else "", "report": kept.report,
         "ask": {"count": min(au.worth(kept.position or 0.0, kept.line), left), "most": left} if asks else None,
         "waits": words.plural(kept.record[-1]["count"], "more response") if kept.state == au.ASKED else "",
@@ -169,7 +190,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             trouble = said.pop(kept.id, "")
             if job is not None and job.state == "failed":
                 trouble = trouble or (str(job.error) if isinstance(job.error, au.Refused) else f"The run stopped. {words.sentence(words.shown(str(job.error)))}")
-            context.update(a=request_view(kept, now.library, job, trouble), kinds=groups(kept, again_of(now.library, kept)))
+            context.update(a=request_view(kept, now.library, job, trouble, studio.guide), kinds=groups(kept, again_of(now.library, kept)))
         return studio.page(request, "authenticate.html", place="authenticate", title=context["a"]["model"] if kept else "Authenticate", **context)
 
     @app.get("/authenticate")

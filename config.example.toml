@@ -23,6 +23,9 @@ port = 8740
 # A folder with a daily list of open models that another program writes. The admin sees it as
 # the page Hot models.
 #models = "/path/to/hot-models"
+# A list of mechanisms that OIV cannot run yet, with one JSON object on each line. The admin sees
+# it beside the mechanisms of OIV (spec/authentication.md).
+#guide = "/path/to/guide.jsonl"
 
 # Sessions of open models that OpenCode saved. OIV opens its database read-only.
 [[source]]

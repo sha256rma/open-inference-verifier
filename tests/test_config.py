@@ -76,6 +76,13 @@ def test_the_config_names_the_folder_of_the_daily_list(tmp_path):
     assert load_config(tmp_path / "config.toml").models == Path.home() / "market"
 
 
+def test_the_config_names_the_file_of_the_guide(tmp_path):
+    (tmp_path / "config.toml").write_text(GOOD, encoding="utf-8")
+    assert load_config(tmp_path / "config.toml").guide is None
+    (tmp_path / "config.toml").write_text(GOOD.replace("port = 9001", 'port = 9001\nguide = "~/guide.jsonl"'), encoding="utf-8")
+    assert load_config(tmp_path / "config.toml").guide == Path.home() / "guide.jsonl"
+
+
 def test_the_admin_pages_stay_off_unless_the_config_turns_them_on(tmp_path):
     (tmp_path / "config.toml").write_text(GOOD, encoding="utf-8")
     assert load_config(tmp_path / "config.toml").admin is False
@@ -309,7 +316,7 @@ def test_a_name_the_program_does_not_know_is_refused_where_it_stands(tmp_path):
     assert "reference 'model-x.maker'" in words and "'lable'" in words and "label" in words
     assert "[studio]" in refused(tmp_path, GOOD.replace("port = 9001", "prot = 9001"))
     # The studio had a switch of this name once, so a config from then says so by name.
-    assert "[studio]: 'presenting' is not a setting. Settings are port, rules, cache, data, admin and models" in refused(
+    assert "[studio]: 'presenting' is not a setting. Settings are port, rules, cache, data, admin, models and guide" in refused(
         tmp_path, GOOD.replace("port = 9001", "presenting = false"))
 
 

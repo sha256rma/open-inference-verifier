@@ -87,6 +87,7 @@ class Config:
     service_token_file: Path | None = None
     admin: bool = False  # turns on the pages for the owner alone
     models: Path | None = None  # the folder with the daily list of open models, for one of these pages
+    guide: Path | None = None  # the file that lists the mechanisms OIV cannot run yet, for two of them
 
 
 def default_path() -> Path:
@@ -111,7 +112,7 @@ ADAPTERS = {
 }
 # The sections written once, as [name], and the settings each may hold.
 _ONCE = {
-    "studio": {"port": _WHOLE, "rules": _TEXT, "cache": _TEXT, "data": _TEXT, "admin": _YES_OR_NO, "models": _TEXT},
+    "studio": {"port": _WHOLE, "rules": _TEXT, "cache": _TEXT, "data": _TEXT, "admin": _YES_OR_NO, "models": _TEXT, "guide": _TEXT},
     "service": {"name": _TEXT, "url": _TEXT, "token_file": _TEXT},
     "display": {"routers": _NAMES, "hosts": _NAMES, "providers": _NAMES},
 }
@@ -264,5 +265,5 @@ def load_config(path: Path | None = None) -> Config:
         rules=_path(studio.get("rules")), cache=_path(studio.get("cache")) or Path(os.path.expanduser("~/.cache/oiv")),
         data=_path(studio.get("data")) or Path(os.path.expanduser(DEFAULT_DATA)), port=int(studio.get("port", DEFAULT_PORT)),
         service_name=service.get("name") or None, service_url=service.get("url"), service_token_file=_path(service.get("token_file")),
-        admin=studio.get("admin", False), models=_path(studio.get("models")),
+        admin=studio.get("admin", False), models=_path(studio.get("models")), guide=_path(studio.get("guide")),
     )

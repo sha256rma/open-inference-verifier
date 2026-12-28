@@ -23,6 +23,18 @@
   .mechanism-table td:nth-child(3) { grid-column: 1 / -1; }
   .mechanism-table td:nth-child(4) { grid-column: 1; color: var(--ink-2); }
 }
+/* the mechanisms of the guide. On a narrow window each is a block, and every line says what it is */
+.tabs + .soft { margin-bottom: 14px; }
+.guide-table td:first-child { width: 30%; }
+.guide-table td:nth-child(2) { width: 18%; }
+@media (max-width: 720px) {
+  .guide-table, .guide-table tbody { display: block; }
+  .guide-table thead { display: none; }
+  .guide-table tr { display: grid; gap: 4px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .guide-table tr:last-child { border-bottom: 0; }
+  .guide-table td, .guide-table td:first-child, .guide-table td:nth-child(2) { width: auto; padding: 0; border: 0; }
+  .guide-table td[data-name]::before { content: attr(data-name) " "; color: var(--ink-3); }
+}
 .cell-open a { display: inline-grid; place-items: center; width: 32px; height: 32px; color: var(--ink-2); }
 .page.narrow { max-width: 900px; }
 .page.narrow .page-head { margin-top: 10px; }

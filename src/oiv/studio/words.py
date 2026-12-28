@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from oiv import guide
 from oiv.redact import redact
 
 # What a finding is called. The last two are what a note found, which is no outcome.
@@ -111,6 +112,17 @@ def sentence(text) -> str:
     """An error's own words as a sentence. They are written to follow the name of a file or a folder."""
     text = str(text).strip().rstrip(".")
     return f"{text[:1].upper()}{text[1:]}."
+
+
+def listed(one: guide.Listed) -> dict:
+    """A mechanism of the guide, as the pages show it."""
+    said = lambda text: shown(text)[:1].upper() + shown(text)[1:] or "Not said"
+    needs = several([guide.HOLDS[need] for need in one.needs if need in guide.HOLDS]) or "Any response"
+    prompts = several([guide.PROMPTS[need] for need in one.needs if need in guide.PROMPTS])
+    found = {"id": one.id, "name": shown(one.name), "looks_for": said(one.looks_for), "gives": "Decides" if one.gives == guide.DECIDES else "Note",
+             "needs": said(f"{needs}, for {prompts}" if prompts else needs), "runs_on": said(one.runs_on), "cost": said(one.cost)}
+    facts = [("Looks for", found["looks_for"]), ("Needs", found["needs"]), ("Runs on", found["runs_on"]), ("Cost", found["cost"])]
+    return {**found, "facts": facts + [(name, said(text)) for name, text in (("Measured", one.measured), ("Source", one.source)) if text]}
 
 
 def excerpt(text, limit: int) -> str:

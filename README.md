@@ -188,6 +188,9 @@ work in one studio, for the admin alone, and no request leaves your machine.
 3. Ask the buyer for more responses, or send the result that the evidence gives. You can hold a
    result back as Can't tell and never send another one.
 
+`guide` under `[studio]` names a list of mechanisms that OIV cannot run yet. The page then says
+which of the responses hold what each one needs.
+
 [spec/authentication.md](spec/authentication.md) says what goes out and what a request keeps.
 
 ### Hot models

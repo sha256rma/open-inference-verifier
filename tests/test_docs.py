@@ -15,7 +15,7 @@ import pytest
 
 from conftest import line, write_jsonl
 from helpers import WIDE, Source as Sampler, make_reference, turns, wide_reference
-from oiv import ask, asking, attack, authentication, cli, config as settings, evidence, fetch, gate, home, library, pipeline, reports, verify, verifying
+from oiv import ask, asking, attack, authentication, cli, config as settings, evidence, fetch, gate, guide, home, library, pipeline, reports, verify, verifying
 from oiv.config import DEFAULT_PORT, Config, Source, load_config
 from oiv.evidence import Evidence, Rule
 from oiv.mechanisms import first_token, samples, text_audit, token_count
@@ -1141,3 +1141,10 @@ def test_the_readme_says_where_the_validation_table_is_kept_and_what_a_failed_fe
     assert "A fetch that fails or is stopped from the keyboard leaves the folder as it was" in fetching
     assert "for this account alone" in fetching
 
+
+def test_the_spec_of_an_authentication_names_every_word_of_the_guide():
+    spec = part(doc("spec/authentication.md"), "The guide")
+    assert set(table(spec, "Word")) == {*guide.HOLDS, *guide.PROMPTS}
+    for name in [*guide.TEXTS, *guide.MORE, "gives", "needs", guide.DECIDES, guide.NOTE]:
+        assert f"`{name}`" in spec, name
+    assert "`guide` under `[studio]`" in flat(spec) and "OIV runs none of them." in flat(spec)

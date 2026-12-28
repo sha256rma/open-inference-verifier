@@ -14,6 +14,7 @@ from oiv.references import folder
 from oiv import hub, weights, wire
 from studio_kit import page, part, session_id, start, words
 from test_fetch import TOKEN, Service
+from test_guide import line, written
 from test_hub import COMMIT, ONE, TWO, large, listing
 
 
@@ -380,3 +381,22 @@ def test_the_page_offers_no_other_source_until_the_public_call_for_sources(studi
     template = (Path(__file__).parents[1] / "src/oiv/studio/templates/mechanisms.html").read_text(encoding="utf-8")
     kept = " ".join(re.findall(r"(?s)\{#(.*?)#\}", template))
     assert "Another source" in kept and 'action="/mechanisms/sources"' in kept and "public call for sources" in kept, "both wait in a comment"
+
+
+# the guide ------------------------------------------------------------------------------------
+def test_the_guide_has_a_table_of_its_own_once_the_config_names_one(own, tmp_path):
+    assert "tab=guide" not in page(own, "/mechanisms") and "Mechanism" in words(page(own, "/mechanisms?tab=guide"))
+    root = build_audit_world(tmp_path / "guided")
+    config = root / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace("[studio]\n", f'[studio]\nguide = "{root}/guide.jsonl"\n', 1), encoding="utf-8")
+    written(root / "guide.jsonl", line(), line("sums", name="Sums <b>", needs=["text", "maths"], gives="note", runs_on="", cost="free"))
+    client = start(root, admin=True)
+    assert re.search(r"Not here yet 2\b", words(page(client, "/mechanisms")))
+    text = page(client, "/mechanisms?tab=guide")
+    found = rows(text)
+    assert found[0] == "Lamp test How warm the words are. The text and the full request Decides Trusted source, GPU About $1"
+    assert found[1] == "Sums <b> How warm the words are. The text, for maths prompts Note Not said Free" and "<b>" not in text
+    assert "OIV cannot run these yet." in words(text)
+    written(root / "guide.jsonl", "{")
+    text = page(client, "/mechanisms?tab=guide")
+    assert "guide.jsonl, line 1. This is no JSON." in words(text) and not rows(text) and len(rows(page(client, "/mechanisms"))) == 3

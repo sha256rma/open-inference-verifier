@@ -1,4 +1,5 @@
 """The page of whoever finds out what a buyer's responses show. It names no host, and the rule gives the result."""
+import json
 import re
 
 import pytest
@@ -12,6 +13,7 @@ from oiv.studio.words import points
 from oiv.verify import SCALE
 from studio_kit import page, part, session_id, start, words
 from test_authentication import MESSAGES, message_session
+from test_guide import line, written
 
 NAMES = ("Host of", "Other", "node.example", "hub", "audit1", "wl_node", "fp8")  # what would tell who served the responses
 
@@ -349,3 +351,62 @@ def test_a_request_whose_file_broke_is_not_found(desk):
     id = send(desk)
     book(desk).path(id).write_text("{", encoding="utf-8")
     assert desk.get(f"/authenticate/{id}").status_code == 404 and "No requests yet" in words(page(desk, "/authenticate"))
+
+
+# the guide ------------------------------------------------------------------------------------
+@pytest.fixture
+def guided(tmp_path):
+    """A desk whose config names a guide with four mechanisms that OIV cannot run."""
+    root = build_audit_world(tmp_path / "guided", wide=True)
+    config = root / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace("[studio]\n", f'[studio]\nguide = "{root}/guide.jsonl"\n', 1), encoding="utf-8")
+    written(root / "guide.jsonl", line("seeded", name="Seed test", needs=["text", "seed", "signature"]), line("lamp"),
+            line("sums", name="Sums", needs=["text", "maths"], gives="note"), line("counts", name="Recount", needs=["response_count"], gives="note", measured="Nothing <yet>."))
+    client = start(root, admin=True)
+    client.guide = root / "guide.jsonl"
+    return client
+
+
+def more(text: str) -> str:
+    return right(text).partition('data-key="guide"')[2]
+
+
+def test_the_guide_lists_what_oiv_cannot_run_and_what_these_responses_lack(guided):
+    text = page(guided, f"/authenticate/{send(guided)}")
+    listed = more(text).partition("Run mechanisms")[0]
+    said = words(listed)
+    assert "4 more mechanisms" in said and "OIV cannot run these yet." in said
+    assert re.search(r"Lamp test Decides Every response holds what it needs\..*Looks for How warm the words are\. Needs The text and the full request Runs on Trusted source, GPU Cost About \$1", said), said
+    assert "Seed test Decides These responses lack a seed and a signature." in said and "Recount Note Every response holds what it needs." in said
+    assert "Sums Note It reads only responses to maths prompts." in said and "Measured Nothing <yet>." in said and "<yet>" not in listed
+    assert [found for found in re.findall(r'data-key="guide-([^"]+)"', listed)] == ["lamp", "counts", "sums", "seeded"]  # what these responses suit comes first
+    assert listed.count("<input") == 4 and all("disabled" in one and "name=" not in one for one in re.findall(r"<input[^>]*>", listed))
+    assert "<details open" not in listed and " open" not in re.search(r"<details[^>]*$", right(text).partition('data-key="guide"')[0])[0]
+
+
+def test_the_messages_of_a_coding_session_lack_the_full_request(guided):
+    assert "Lamp test Decides These responses lack the full request." in words(more(page(guided, f"/authenticate/{messages(guided)}")))
+
+
+def test_some_responses_can_hold_what_the_others_lack(guided, monkeypatch):
+    id = send(guided)
+    path = book(guided).path(id)
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    for copy in kept["sent"][0][:12]:
+        copy["settings"] = {}
+    path.write_text(json.dumps(kept), encoding="utf-8")
+    assert "48 of 60 responses hold what it needs." in words(more(page(guided, f"/authenticate/{id}")))
+
+
+def test_a_broken_guide_is_told_and_the_page_goes_on(guided):
+    id = send(guided)
+    written(guided.guide, line(), "{")
+    said = words(right(page(guided, f"/authenticate/{id}")))
+    assert "guide.jsonl, line 2. This is no JSON." in said and "Run mechanisms" in said and "Lamp test" not in said
+
+
+def test_without_a_guide_and_after_the_end_nothing_of_it_shows(desk, guided):
+    assert 'data-key="guide"' not in page(desk, f"/authenticate/{send(desk)}")
+    id = send(guided)
+    book(guided).end(id, "unclear", guided.app.state.studio.reports)
+    assert 'data-key="guide"' not in page(guided, f"/authenticate/{id}")

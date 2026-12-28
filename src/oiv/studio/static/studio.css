@@ -213,7 +213,7 @@ input[type="range"], input[type="radio"], input[type="checkbox"] { accent-color:
 .tile[data-outcome="differs"] .tile-name::before { background: var(--toward-differ); }
 
 /* tabs */
-.tabs { display: flex; gap: 2px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
 .tabs a { display: flex; align-items: center; gap: 8px; padding: 8px 14px 10px; color: var(--ink-2); font-weight: 600; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs a:hover { color: var(--ink); }
 .tabs a[aria-current] { color: var(--ink); border-color: var(--ink); }
