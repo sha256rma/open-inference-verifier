@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
 from oiv import asking, behind
+from oiv.authentication import AT_RANDOM, BY_HAND, Authentications
 from oiv.config import ConfigError
 from oiv.evidence import LINE, LINES, SHARE, Rule, in_turn
 from oiv.home import HomeError
@@ -23,7 +24,7 @@ from oiv.sessions import proofs
 from oiv.studio import chart, words
 from oiv.studio.core import Kept, Now, Studio, form, whole
 from oiv.studio.pages.sessions import Opened, made_here
-from oiv.verify import SCALE
+from oiv.verify import RAN_OUT, SCALE
 
 SHOWN = ("match", "differs", "unclear")  # the outcomes a report can have, in the order the page names them
 LARGEST = 1e12  # no count and no distance is larger, so a number that is comes from a broken file
@@ -159,27 +160,68 @@ def _platform(workspace, name: str) -> str:
     return home.name if home else ""
 
 
-def read(report: dict) -> dict:
-    """A kept report as the pages show it. What the file does not say, the page does not say either."""
+def _step(stored: dict) -> dict | None:
+    """One step of an authentication in the form words.history reads, or None for one that makes no sense."""
+    did, outcome = stored.get("did"), stored.get("outcome")
+    step, names = {"did": did, "at": _number(stored.get("at"))}, _texts(stored.get("mechanisms"))
+    count, of, read = (_count(stored.get(name)) for name in ("count", "of", "read"))
+    before, after = (_number(stored.get(name)) for name in ("before", "after"))
+    if did == "sent" and count and of and count <= of and stored.get("how") in (AT_RANDOM, BY_HAND):
+        return {**step, "count": count, "of": of, "how": stored["how"]}
+    if did == "asked" and count:
+        return {**step, "count": count}
+    # a run of notes alone moved no pointer, and its step says so with a null
+    if did == "ran" and names and of and read is not None and read <= of and outcome in SHOWN and (None not in (before, after) or stored.get("after", 0) is None):
+        return {**step, "mechanisms": names, "read": read, "of": of, "before": before, "after": after, "outcome": outcome}
+    return {**step, "outcome": outcome} if did == "ended" and outcome in SHOWN else None
+
+
+def _record(stored, said: str, outcome: str) -> list[dict]:
+    """The steps of an authentication that make sense. `said` is what the evidence gave and `outcome` what the authenticator sent. An
+    end that tells of something else is left out, so that no two sentences of a page disagree."""
+    steps, last = [], "unclear"
+    for step in filter(None, map(_step, _dicts(stored)[:MOST_STEPS])):
+        if step["did"] == "ran":
+            last = step["outcome"]
+        if step["did"] != "ended" or (last, step["outcome"]) == (said, outcome):
+            steps.append(step)
+    return steps
+
+
+def read(report: dict, admin: bool = True) -> dict:
+    """A kept report as the pages show it. What the file does not say, the page does not say either.
+    Only the admin's pages know of authentications, so without `admin` nothing here names one or who took part in it."""
     outcome = report.get("outcome")
     outcome = outcome if isinstance(outcome, str) and outcome in SHOWN else "unclear"
     older = report.get("format") != FORMAT
+    sent = _dict(report.get("authentication"))  # empty unless a buyer sent the responses
+    held_back = sent.get("held_back") if outcome == "unclear" and sent.get("held_back") in ("match", "differs") else None
+    ways = [step.get("how") for step in _dicts(sent.get("record")) if step.get("did") == "sent"]
+    fair = not sent or (bool(ways) and all(how == AT_RANDOM for how in ways))  # the chance behind a line holds for no other pick
+    who, buyer = ("The authenticator", "The buyer") if admin else ("Somebody", "Somebody")
     parts = [dict(_part(stored, older), place=place) for place, stored in enumerate(_dicts(report.get("mechanisms")))]
     references = [_reference(stored) for stored in _dicts(report.get("reference"))]
     parts.sort(key=lambda part: part["method"] not in words.DECIDES)  # what decides comes first, and the notes keep their order after it
     labels = {held["id"]: held["label"] for held in references} if len(references) > 1 else {}  # one reference needs no telling apart
     for part in parts:
+        part["why"] = words.NOT_ENOUGH if sent and part["why"] == RAN_OUT else part["why"]
         part.update(said=words.finding(part), scale=chart.scale(part, *chart.WIDE) if part["reading"] else None, against=labels.get(part["reference"], ""),
                     what=STANDARD[part["method"]][1] if part["method"] in STANDARD else "")
     model, answers, total = _text(report.get("model")), _count(report.get("answers")), _count(report.get("total"))
+    if sent:  # a note can run on more responses than the scale took, and only a scale reads them
+        scales = [part for part in parts if part["reading"]]
+        answers = max((part["answers"] for part in [one for one in scales if one["outcome"] == (held_back or outcome)] or scales), default=None)
     counted = bool(answers) and total is not None and total >= answers and not any(part["proof"] for part in parts)
     line, share = next(((part["mark"], part["reading"]["share"]) for part in parts if part["reading"]), (LINE, None))
     return {
         "id": report["id"], "outcome": outcome, "changed": not intact(report), "at": words.when(_number(report.get("at"))) or "Undated",
-        "said": words.conclusion({"outcome": outcome, "reference": [held for held in references if held["label"]], "mechanisms": parts}),
+        "said": words.conclusion({"outcome": outcome, "reference": [held for held in references if held["label"]], "mechanisms": parts,
+                                  "authentication": sent and {**sent, "held_back": held_back}}, who),
         "took": words.took({"outcome": outcome, "answers": answers, "total": total, "mechanisms": parts}) if counted and not older else "",
-        "read": f"{words.number(answers)} of {words.number(total)}" if counted else "", "older": older, "chance": words.chance(line),
-        "reach": words.reach(outcome, line, share) if share is not None else "",
+        "read": f"{words.number(answers)} of {words.number(total)}" if counted else "", "older": older,
+        "chance": words.chance(line) if fair else "", "reach": words.reach(outcome, line if fair else None, share) if share is not None else "",
+        "by_hand": words.by_hand(any(how != BY_HAND for how in ways), buyer) if BY_HAND in ways else "",
+        "who": who.lower() if sent else "", "record": words.history(_record(sent.get("record"), held_back or outcome, outcome)) if sent and admin else [],
         "host": _text(report.get("host"), "Unknown host"), "model": model or "Not named", "short": words.short_model(model) or "Not named",
         "parts": parts, "notes": any(part["note"] for part in parts),
         "distances": any(part["method"] not in (SCALE, PROOF, "token-count") and part["value"] is not None and part["outcome"] not in ("cannot", "not-enough")
@@ -244,29 +286,39 @@ def rows_view(rows: list[dict], again: Again | None, links: Links) -> list[dict]
 def add(app: FastAPI, studio: Studio) -> None:
     opened, readings = Opened(), Kept(KEPT)
 
+    def responses_of(now: Now, kept: dict, stored: dict, seed: str) -> tuple | None:
+        """The responses behind a reading. A stamp that changes with them, a way to get them in the order they were read, and the digest
+        of the run that the reading left out. None when they are gone."""
+        if "/authentication/" in seed:  # a buyer sent them, and the request holds copies of its own
+            book, name = Authentications(studio.home), _text(_dict(kept.get("authentication")).get("id"))
+            request = book.load(name)
+            return (book.path(name).stat().st_mtime_ns, request.turns, request.buyer.get("digest") or None) if request else None
+        if "/asked/" in seed:  # its host was asked for it, and what it said lies in a run of its own
+            run = asking.run_of(studio.home, _text(stored.get("run")) or _text(_dict(kept.get("asked")).get("run")))
+            return (Opened.stamp(run), lambda: made_here(run), None) if run else None
+        session = now.workspace.session(_text(_dict(kept.get("session")).get("id")))
+        return (Opened.stamp(session), lambda: in_turn(opened.turns(session)), session.digest or None) if session else None
+
     def read_again(now: Now, kept: dict, place: int) -> Again | None:
-        """The reading behind one scale of a report, or None when the session or what it was compared with no longer leads there."""
+        """The reading behind one scale of a report, or None when the responses or what they were compared with no longer lead there."""
         stored = _dicts(kept.get("mechanisms"))[place]
         detail, name, seed = _dict(stored.get("detail")), stored.get("reference"), _dict(stored.get("detail")).get("seed")
         digest = next((held.get("digest") for held in _dicts(kept.get("reference")) if held.get("id") == name), None)
         if not isinstance(name, str) or not isinstance(seed, str) or not digest:
             return None
         try:
-            info = now.library.info(name)
-            asked = "/asked/" in seed  # its host was asked for it, and what it said lies in a run of its own
-            session = asking.run_of(studio.home, _text(stored.get("run")) or _text(_dict(kept.get("asked")).get("run"))) if asked else \
-                now.workspace.session(_text(_dict(kept.get("session")).get("id")))
-            if session is None or info.run_digest != digest:
+            info, found = now.library.info(name), responses_of(now, kept, stored, seed)
+            if found is None or info.run_digest != digest:
                 return None
+            stamp, turns, left_out = found
 
             def work() -> Again | None:
                 reference = now.library.judge(info, ()).reference
-                turns = made_here(session) if asked else in_turn(opened.turns(session))
-                steps = behind.steps(reference, detail, turns, None if asked else session.digest or None)
+                steps = behind.steps(reference, detail, turns(), left_out)
                 return Again(steps, reference, _text(detail.get("leading")), Rule(**detail["rule"]).even) if steps else None
 
-            return readings.once((kept["id"], place, studio.reports.path(kept["id"]).stat().st_mtime_ns, info.fingerprint, Opened.stamp(session)), work)
-        except (ConfigError, OSError, ValueError):
+            return readings.once((kept["id"], place, studio.reports.path(kept["id"]).stat().st_mtime_ns, info.fingerprint, stamp), work)
+        except (ConfigError, OSError, ValueError, TypeError, AttributeError, OverflowError):  # copies changed by hand can hold anything
             return None
 
     def scale_of(report: dict, scale: str) -> tuple[dict | None, Links]:
@@ -280,10 +332,10 @@ def add(app: FastAPI, studio: Studio) -> None:
         now, waiting = studio.taken(request)
         if waiting is not None:
             return waiting
-        found, show = [read(report) for report in studio.reports.all()], show if show in SHOWN else ""
+        found, show = [read(report, studio.admin()) for report in studio.reports.all()], show if show in SHOWN else ""
         tiles = [("Reports", len(found), "")] + [(words.OUTCOMES[kind], sum(report["outcome"] == kind for report in found), kind) for kind in SHOWN]
         return studio.page(request, "reports.html", place="reports", title="Reports", tiles=tiles, kinds=SHOWN, show=show, total=len(found),
-                           reports=[report for report in found if show in ("", report["outcome"])])
+                           who=next((report["who"] for report in found if report["who"]), ""), reports=[report for report in found if show in ("", report["outcome"])])
 
     @app.get("/reports/{report_id}.json")
     def download(request: Request, report_id: str):
@@ -328,7 +380,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         kept = studio.reports.load(report_id)
         if kept is None:
             return studio.not_found(request, "report", BACK)
-        report, held = read(kept), {reference.id for reference in now.library.references()}
+        report, held = read(kept, studio.admin()), {reference.id for reference in now.library.references()}
         for reference in report["references"]:
             reference["there"] = reference["id"] in held
         if report["session"]:

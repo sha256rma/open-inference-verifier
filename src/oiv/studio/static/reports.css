@@ -15,6 +15,8 @@ a.report-line:focus-visible { outline-offset: -2px; }
 .report:last-child > .report-line { border-radius: 0 0 9px 9px; }
 .report-acts { position: absolute; top: 8px; right: 12px; display: flex; gap: 2px; }
 .report-host { font-weight: 600; }
+.report-whose { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.report-whose .tag { margin: 0; white-space: nowrap; }
 .report-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .report-read, .report-when { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
@@ -29,6 +31,13 @@ a.report-line:focus-visible { outline-offset: -2px; }
 .sealed { display: flex; align-items: center; gap: 5px; margin-top: 4px; margin-left: -3px; color: var(--ink-2); font-size: 13.5px; }
 .sealed[data-changed] { margin-left: 0; padding: 8px 14px 8px 9px; border: 1px solid var(--line-strong); border-left: 3px solid var(--trouble); border-radius: var(--round); color: var(--ink); font-size: 15px; }
 .sealed[data-changed] .icon { color: var(--trouble); }
+
+/* the steps that led to the result of an authentication */
+.came-about { margin-bottom: 14px; }
+.came-about ol { display: grid; grid-template-columns: max-content minmax(0, 76ch); gap: 7px 22px; }
+.came-about li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.came-about span { overflow-wrap: anywhere; }
+.came-about .came-at { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 /* the scale a result rests on, with one of its responses beside it */
 .evidence { container-type: inline-size; margin-bottom: 14px; scroll-margin-top: 14px; }
@@ -118,7 +127,7 @@ a.report-line:focus-visible { outline-offset: -2px; }
   .report-head { display: none; }
   .report-line { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 92px 14px 14px; }
   .report:first-child { border-top: 0; }
-  .behind { grid-template-columns: minmax(0, 1fr); }
+  .behind, .came-about ol { grid-template-columns: minmax(0, 1fr); }
   .beside, .beside tbody, .beside tr, .beside th, .beside td { display: block; width: auto !important; }
   .beside thead { display: none; }
   .beside tr { padding: 12px 0; }
