@@ -12,6 +12,9 @@ OUTCOMES = {"match": "Matches", "differs": "Differs", "unclear": "Can\u2019t tel
             "same": "Same", "other": "Not the same"}
 DECIDES = ("text-audit", "proof")  # the methods whose finding is an outcome. The others are notes beside them
 PROOF_OUTCOMES = {**OUTCOMES, "match": "Holds", "differs": "Does not hold"}  # a proof holds or does not, where answers match or differ
+# What responses are called, by the kinds of `oiv.authentication`.
+KINDS = {"one-word": "One-word prompts", "first-word": "Texts to continue", "hamming-full": "Random texts", "hamming-50": "Short tasks",
+         "text": "Text", "code": "Code", "tools": "Tool calls", "other": "Prompts"}
 
 
 def number(value) -> str:
@@ -280,3 +283,26 @@ def took(report: dict) -> str:
     if report["outcome"] in ("match", "differs"):
         return f"Enough after {number(read)} of {plural(total, 'response')}."
     return f"Read {'all ' if read == total and total > 1 else ''}{plural(read, 'response')}." if read == total else f"Read {number(read)} of {plural(total, 'response')}."
+
+
+def history(record: list[dict], unit: str = "points") -> list[dict]:
+    """Every step of an authentication as a sentence, with what was done and when. `unit` is what the reader knows the pointer by."""
+    lines, sent, said = [], False, "unclear"
+    for step in record:
+        did, held_back = step["did"], False
+        if did == "sent":
+            count = f"{number(step['count'])} more" if sent else f"{number(step['count'])} of {plural(step['of'], 'response')}"
+            text, sent = f"The buyer sent {count}, picked {step['how']}.", True
+        elif did == "ran":
+            on = plural(step["of"], "response") if step["read"] == step["of"] else f"{number(step['read'])} of {plural(step['of'], 'response')}"
+            text = f"The authenticator ran {several(step['mechanisms'])} on {on}. "
+            text += "It moves no pointer." if step["after"] is None else f"The pointer moved from {points(step['before'])} to {points(step['after'])} {unit}."
+            said = step["outcome"]
+        elif did == "asked":
+            text = f"The authenticator asked for {number(step['count'])} more response{'' if step['count'] == 1 else 's'}."
+        else:
+            held_back = step["outcome"] != said
+            text = (f"The evidence said {OUTCOMES[said]}. The authenticator held it back and sent {OUTCOMES[step['outcome']]}." if held_back else
+                    f"The authenticator sent the result {OUTCOMES[step['outcome']]}.")
+        lines.append({"did": did, "at": minute(step["at"]), "text": text})
+    return lines

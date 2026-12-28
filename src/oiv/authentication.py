@@ -62,7 +62,7 @@ def offers(session: Session, turns: list, known: set[str]) -> list[Offer]:
     if session.kind == opencode.KIND:
         return [Offer(turn.index, kind, kind, False) for turn in turns if (kind := _did(session, turn.steps))]
     tests = question_tests(session)
-    return [Offer(turn.index, turn.question or "", _way(tests, turn.test), turn.question in known) for turn in turns if turn.ok]
+    return [Offer(turn.index, turn.question or "", way_of(tests, turn.test), turn.question in known) for turn in turns if turn.ok]
 
 
 def _did(session: Session, steps: list[opencode.Step]) -> str:
@@ -76,7 +76,8 @@ def _did(session: Session, steps: list[opencode.Step]) -> str:
     return "" if not texts else CODE if any("```" in text for text in texts) else TEXT
 
 
-def _way(tests: dict, test: str | None) -> str:
+def way_of(tests: dict, test: str | None) -> str:
+    """The kind of the responses to a test's prompts, by the way that test compares them."""
     ways = (tests.get(test) or {}).get("statistics") or DEFAULT_STATISTICS.get(test or "", [])
     return next((way for way in WAYS if way in ways), OTHER)
 
@@ -127,7 +128,7 @@ def copies(session: Session, turns: list, places: Iterable[int]) -> list[dict]:
 
 
 def _turn(turn: Turn, tests: dict) -> dict:
-    return {"index": turn.index, "kind": _way(tests, turn.test), "test": turn.test, "question": turn.question, "prompt": turn.prompt or "",
+    return {"index": turn.index, "kind": way_of(tests, turn.test), "test": turn.test, "question": turn.question, "prompt": turn.prompt or "",
             "settings": dict(turn.settings or {}), "response": turn.answer, "reasoning": turn.reasoning, "finish": turn.finish,
             "prompt_tokens": turn.prompt_tokens, "completion_tokens": turn.completion_tokens, "reasoning_tokens": turn.reasoning_tokens,
             "first_token": turn.first_token}

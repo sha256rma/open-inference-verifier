@@ -18,6 +18,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 from oiv import asking, hosts
+from oiv.authentication import way_of
 from oiv.config import ConfigError
 from oiv.library import Choice, Library
 from oiv.naming import host_label, route_numbers
@@ -38,8 +39,6 @@ KEPT = 6  # sessions whose lines stay in memory
 RECENT = 30 * 60  # seconds after its last change in which a card says that its session was active
 SORTS = (("updated", "Last updated"), ("created", "Created"), ("name", "Name"))  # the orders of the list, with the usual one first
 CHOICE = "oiv-list"  # the cookie that keeps the platform and the order somebody chose, as two words with a dot between them
-# What a test's questions are called, by the way its answers are compared.
-KINDS = (("one-word", "One-word prompts"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
 STOPPED = {
     "config": "OIV could not read the settings file. Fix it and press the button again.",
     "reference": "OIV could not load what it compares with.",
@@ -170,10 +169,9 @@ def groups(tests: dict, turns: list) -> list[dict]:
     order = {test: place for place, test in enumerate(tests)}
     out = []
     for test, questions in sorted(found.items(), key=lambda item: order.get(item[0], len(order))):
-        ways = (tests.get(test) or {}).get("statistics") or DEFAULT_STATISTICS.get(test, [])
         for row, text in zip(questions.values(), told_apart([row["text"] for row in questions.values()])):
             row["text"] = text
-        out.append({"key": words.shown(test or "none"), "name": next((name for way, name in KINDS if way in ways), "Prompts"),
+        out.append({"key": words.shown(test or "none"), "name": words.KINDS[way_of(tests, test)],
                     "questions": list(questions.values())})
     return out
 

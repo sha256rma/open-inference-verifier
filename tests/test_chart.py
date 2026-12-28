@@ -93,3 +93,9 @@ def test_a_trail_somebody_wrote_by_hand_is_drawn_as_far_as_it_holds_numbers():
     assert len(points(chart.scale(odd)["path"])) == 2 and chart.scale(odd)["count"]["text"] == "1 response"
     odd["detail"]["trail"] = "none"
     assert chart.scale(odd) is None
+
+
+def test_the_picture_names_the_unit_it_is_drawn_in():
+    part = {"method": "text-audit", "mark": 20.0, "detail": {"trail": [1.0, 2.0]}}
+    assert chart.scale(part)["said"].startswith("The pointer stands at +2.0 points after 2 responses.")
+    assert chart.scale(part, unit="dB")["said"] == "The pointer stands at +2.0 dB after 2 responses. The lines stand at +20 and \u221220 dB."

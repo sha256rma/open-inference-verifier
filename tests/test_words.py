@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import DECOY_SECRETS
+from oiv import authentication
 from oiv.studio import records, words
 
 UTC = timezone.utc
@@ -280,3 +281,38 @@ def test_a_file_in_the_readers_own_folder_is_named_the_short_way(monkeypatch):
     monkeypatch.setenv("HOME", "/people/ada")
     assert words.short_path("/people/ada/.config/x.json") == "~/.config/x.json"
     assert words.short_path("/people/adam/x.json") == "/people/adam/x.json" and words.short_path("/etc/x") == "/etc/x"
+
+
+# an authentication ----------------------------------------------------------------------
+def step(did, **more):
+    return {"did": did, "at": 1_800_000_000.0, **more}
+
+
+def test_the_record_of_an_authentication_reads_as_sentences():
+    record = [step("sent", count=20, of=1709, how="at random"),
+              step("ran", mechanisms=["Token count"], read=20, of=20, before=0.0, after=None, outcome="unclear"),
+              step("ran", mechanisms=["Text audit", "First-token probabilities"], read=20, of=20, before=0.0, after=5.04, outcome="unclear"),
+              step("asked", count=54), step("sent", count=54, of=1689, how="by hand"),
+              step("ran", mechanisms=["Text audit"], read=61, of=74, before=5.04, after=20.3, outcome="match"),
+              step("ended", outcome="match")]
+    assert [line["text"] for line in words.history(record)] == [
+        "The buyer sent 20 of 1,709 responses, picked at random.",
+        "The authenticator ran Token count on 20 responses. It moves no pointer.",
+        "The authenticator ran Text audit and First-token probabilities on 20 responses. The pointer moved from 0.0 to +5.0 points.",
+        "The authenticator asked for 54 more responses.",
+        "The buyer sent 54 more, picked by hand.",
+        "The authenticator ran Text audit on 61 of 74 responses. The pointer moved from +5.0 to +20.3 points.",
+        "The authenticator sent the result Matches."]
+    assert [line["did"] for line in words.history(record)][:2] == ["sent", "ran"] and all(line["at"] for line in words.history(record))
+    assert words.history(record, "dB")[2]["text"].endswith("The pointer moved from 0.0 to +5.0 dB.")
+
+
+def test_a_result_that_was_held_back_says_so():
+    ran = step("ran", mechanisms=["Text audit"], read=9, of=20, before=0.0, after=-20.4, outcome="differs")
+    sent = step("sent", count=20, of=20, how="at random")
+    assert words.history([sent, ran, step("ended", outcome="unclear")])[-1]["text"] == "The evidence said Differs. The authenticator held it back and sent Can’t tell."
+    assert words.history([sent, step("ended", outcome="unclear")])[-1]["text"] == "The authenticator sent the result Can’t tell."
+
+
+def test_every_kind_of_response_has_a_name():
+    assert set(words.KINDS) == {*authentication.WAYS, authentication.TEXT, authentication.CODE, authentication.TOOLS, authentication.OTHER}
