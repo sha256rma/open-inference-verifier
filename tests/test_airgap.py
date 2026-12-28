@@ -1,7 +1,8 @@
 """The studio works with the network off. A page that somebody only looks at opens no connection, whatever it shows.
 
-One made-up studio holds every kind of session, a finished verification and a report. With every connection to
-another machine blocked, the test walks each address a page points to, and then says which pages it never reached.
+One made-up studio holds every kind of session, a finished verification and a report, requests for an authentication,
+a day of the list of models and a list of more mechanisms. With every connection to another machine blocked, the test
+walks each address a page points to, and then says which pages it never reached.
 It walks once as the owner, whose config turns the admin pages on, and once as anybody else."""
 import html
 import ipaddress
@@ -11,11 +12,18 @@ import socket
 import pytest
 
 from conftest import DECOY_SECRETS, build_audit_world, press
+from oiv import authentication
+from oiv.sessions.probe_runs import load_turns
 from oiv.studio.app import OPEN, OWNED
+from oiv.verify import SCALE, UNCLEAR
 from studio_kit import session_id, start
+from test_guide import line as mechanism_line
+from test_guide import written as guide_file
+from test_market import written as day_file
 from test_opencode import Database, text, thought, tool
 from test_page_proofs import WEIGHTS, finish, proof_of
 from test_proofs import world as proofs_world  # noqa: F401
+from test_verifying import Told
 
 LOCAL = ("127.0.0.1", "::1", "localhost")
 POINTS = re.compile(r'\b(?:href|data-src)="(/[^"#]*)')
@@ -67,9 +75,31 @@ def offline(monkeypatch):
     return tried
 
 
+def requests(client):
+    """Three requests for an authentication. One waits for somebody, one waits for the buyer, and one ended with a report."""
+    studio = client.app.state.studio
+    session, book = studio.workspace.session(session_id(client, "audit1", "fp8_other2")), authentication.Authentications(studio.home)
+    turns = load_turns(session)
+    known = authentication.known(studio.library, session, turns)
+    for did in ("nothing", "asked", "ended"):
+        id = book.open(session, "Example Host", *authentication.sending(session, turns, known, range(12)))
+        if did != "nothing":
+            choices = authentication.mechanisms(studio.library, book.load(id))
+            authentication.run(studio.library, book, id, {one.choice.mechanism.id for one in choices}, Told())
+            assert any(part["method"] == SCALE for part in book.load(id).parts)
+        if did == "asked":
+            book.ask(id, 5)
+        if did == "ended":
+            book.end(id, UNCLEAR, studio.reports)
+
+
 def made(tmp_path, admin: bool):
-    """A studio with run files, a session of OpenCode, an answer with a proof, and one verification of each."""
+    """A studio with run files, a session of OpenCode, an answer with a proof, one verification of each and requests for an authentication."""
     root = build_audit_world(tmp_path / "audit")
+    day_file(root / "market")
+    guide_file(root / "guide.jsonl", mechanism_line())
+    config = (root / "config.toml").read_text(encoding="utf-8")
+    (root / "config.toml").write_text(config.replace("[studio]\n", f'[studio]\nmodels = "{root}/market"\nguide = "{root}/guide.jsonl"\n', 1), encoding="utf-8")
     database = Database(root / "code.db")
     made = database.session(title="Fruit for a pie")
     database.user(made, "Which fruit goes in a pie?", 10)
@@ -84,6 +114,7 @@ def made(tmp_path, admin: bool):
     assert press(client, session_id(client, "audit1", "wl_node_same1")).status_code == 303
     mechanism = next(m for m in client.app.state.studio.library.mechanisms() if m.methods == ("proof",))
     finish(client, f"/sessions/{proof_of(client).id}/verify", mechanism=mechanism.id)
+    requests(client)
     return client
 
 

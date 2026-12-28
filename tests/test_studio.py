@@ -21,7 +21,7 @@ from oiv.studio.app import POLICY, create_app
 from studio_kit import page, session_id, start, words
 
 PLACES = ["/", "/live", "/reports", "/settings"]
-ADMIN = ["/mechanisms", "/attack"]  # the owner's pages, last in the sidebar under a divider
+ADMIN = ["/authenticate", "/mechanisms", "/attack"]  # the owner's pages, last in the sidebar under a divider
 
 
 @pytest.fixture(scope="module")
@@ -87,14 +87,14 @@ def test_the_sidebar_holds_every_place_and_marks_the_one_that_is_open(small):
 def test_the_admin_sees_the_owners_pages_last_in_the_sidebar_under_a_divider(small):
     side = lambda text: re.search(r'(?s)<nav class="side".*?</nav>', text)[0]
     client = start(small, admin=True)
-    for path, marked in (("/", "/"), ("/mechanisms", "/mechanisms"), ("/attack", "/attack")):
+    for path, marked in (("/", "/"), ("/authenticate", "/authenticate"), ("/mechanisms", "/mechanisms"), ("/attack", "/attack")):
         text = side(page(client, path))
         links = re.findall(r'<a href="([^"]+)"( aria-current="page")?', text)
         assert [address for address, _ in links] == PLACES + ADMIN and [address for address, mark in links if mark] == [marked], path
     admin = re.search(r'(?s)<ul class="side-admin" aria-label="Admin">(.*?)</ul>\s*</nav>', text)
     assert admin and re.findall(r'href="([^"]+)"', admin[1]) == ADMIN, "the owner's pages form the last list"
-    assert "<h" not in admin[1] and words(admin[1]) == "Verification mechanisms Attack"
-    assert "M12 3.5 5 6v5.5" in admin[1] and 'r="4.2"' in admin[1], "both keep their icons"
+    assert "<h" not in admin[1] and words(admin[1]) == "Authenticate Verification mechanisms Attack"
+    assert "M12 3.5 5 6v5.5" in admin[1] and 'r="4.2"' in admin[1], "they keep their icons"
     css = (Path(core.__file__).parent / "static" / "studio.css").read_text(encoding="utf-8")
     rule = re.search(r"\.side-admin \{([^}]*)\}", css)
     assert rule and "border-top" in rule[1], "a divider stands over the owner's pages"
