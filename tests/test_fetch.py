@@ -294,7 +294,7 @@ def test_the_list_is_asked_for_at_the_path_as_typed_and_a_file_one_slash_below_i
 
 def test_a_refusal_names_the_address_as_it_was_typed(service, token_file, tmp_path):
     service.fixed["/refs/"] = (500, {}, b"")
-    assert f"The service at {service.url}/ answered 500" in refused(service.url + "/", token_file, tmp_path / "references")
+    assert f"The service at {service.url}/ responded with 500" in refused(service.url + "/", token_file, tmp_path / "references")
 
 
 # what a file has to be --------------------------------------------------------------------
@@ -1129,7 +1129,7 @@ SENT_BACK = {
     "in same_service": lambda service: repack(service, same_service=[f"generic:{TOKEN}"]),
     "in a value of reference.json that does not load": lambda service: repack(service, label=[TOKEN]),
     "in a value of reference.json that is cut short": lambda service: repack(service, label=["x" * 45 + TOKEN]),
-    "in an answer line that does not load": lambda service: rewrite_answers(service, lambda row: {**row, "q": [TOKEN]}),
+    "in a response line that does not load": lambda service: rewrite_answers(service, lambda row: {**row, "q": [TOKEN]}),
 }
 ASKED_ONLY_FOR_THE_LIST = ("as an id", "inside an id", "as an id that is no plain name", "as the name of a file",
                            "as the name of a file that is no plain name")
@@ -1204,8 +1204,8 @@ def test_a_token_that_comes_back_the_way_an_address_writes_it_is_never_shown(ser
 def test_text_is_shown_with_a_token_taken_out_in_each_way_it_can_be_written():
     token = 'made"up\\token-77'
     for written in (token, json.dumps(token)[1:-1], repr(token)[1:-1]):
-        assert fetching.without_token(token, f"answered with {written}.") == "answered with [token]."
-        assert fetching.without_token(token, f"answered with {written[:9]}...") == "answered with [token]..."
+        assert fetching.without_token(token, f"responded with {written}.") == "responded with [token]."
+        assert fetching.without_token(token, f"responded with {written[:9]}...") == "responded with [token]..."
     assert fetching.without_token(token, "a made thing, made...") == "a made thing, [token]..."
     assert fetching.without_token(token, "a mad thing, mad...") == "a mad thing, mad..."      # three characters are let through
 
@@ -1385,7 +1385,7 @@ def test_the_time_limits_are_the_ones_the_spec_states():
 
 # four answers a reviewer held a fetch open with for as long as the service liked, each piece arriving inside the wait for one read
 HANGS = {
-    "interim answers with no end": (b"", b"HTTP/1.1 100 Continue\r\n\r\n"),
+    "interim responses with no end": (b"", b"HTTP/1.1 100 Continue\r\n\r\n"),
     "a body that comes one byte at a time": (b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000000\r\n\r\n", b" "),
     "header bytes that come one at a time": (b"HTTP/1.1 200 OK\r\n", b"X"),
     "trailer lines with no end": (b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n", b"X-T: 1\r\n"),

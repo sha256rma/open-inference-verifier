@@ -29,7 +29,7 @@ def _port(text: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="oiv", description="Find out if a host gives you the answers of the open model you pay for. Start with oiv studio.")
+    parser = argparse.ArgumentParser(prog="oiv", description="Find out if a host gives you the responses of the open model you pay for. Start with oiv studio.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("studio", "Open the local studio in a browser."),
                        ("replay", "Replay every past session through the rules and print the results."),
@@ -294,7 +294,7 @@ def _fetch(args, path: Path) -> int:
         say("\n".join(entry(f) for f, _, _ in new), end="")
     for f, ours, settings in replace:
         gives = " and ".join(f"gives {s} as {shown(getattr(ours, s))} where the folder now gives {shown(getattr(f, s))}" for s in settings)
-        say(f"\nThe entry for {f.id} in {path} {gives}. The folder says what its answers are, and the next replay would refuse "
+        say(f"\nThe entry for {f.id} in {path} {gives}. The folder says what its responses are, and the next replay would refuse "
             f"the config. Put this entry in place of it.\n\n{entry(f)}", end="")
     for f, ours, settings in keep:
         say(f"\nThe folder for {f.id} now gives another {' and another '.join(settings)} than its entry in {path}. The config "

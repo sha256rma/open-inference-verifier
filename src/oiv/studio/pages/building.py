@@ -30,8 +30,8 @@ from oiv.wire import WireError
 
 ADDRESS = "/mechanisms/new"
 KIND, ABOUT = "build", "mechanism"
-STEPS = (("What to compare", "A name, a model and the methods"), ("The real model", "Whose answers count as the real ones"),
-         ("Questions", "What OIV asks and how often"), ("Build", "What it costs, and the building itself"))
+STEPS = (("What to compare", "A name, a model and the methods"), ("The real model", "Whose responses count as the real ones"),
+         ("Prompts", "What OIV sends and how often"), ("Build", "What it costs, and the building itself"))
 GIVERS = {"host": "A host on OpenRouter that I trust", "maker": "The maker's own service", "server": "Another server",
           "session": "A past session I trust", "reference": "A reference you already have"}
 SIZES = {"small": "Small", "usual": "Usual", "large": "Large"}
@@ -72,7 +72,7 @@ def _often(session: Session) -> bool:
 
 def _short(workspace: Workspace, session: Session) -> str:
     name, router = name_of(workspace, session)
-    return ", ".join(part for part in (f"{name} via {router}" if router else name, words.when(session.started), words.plural(session.ok, "answer")) if part)
+    return ", ".join(part for part in (f"{name} via {router}" if router else name, words.when(session.started), words.plural(session.ok, "response")) if part)
 
 
 def _per_million(text) -> float | None:
@@ -149,13 +149,13 @@ class Draft:
                     "Choose at least one thing to compare." if not self.get("methods") else "")
         if step == 2:
             if self.giver not in GIVERS:
-                return "Choose whose answers count as the real model's."
+                return "Choose whose responses count as the real model's."
             if self.giver == "host":
                 return "Choose a host." if self.listing is None else "Add your OpenRouter key. OIV asks the host through it." if not self.key else ""
             if self.giver in ("maker", "server"):
                 at = urlsplit(self.get("address"))
                 if at.scheme not in ("http", "https") or not at.hostname:
-                    return "Give the address the server answers at. It starts with http:// or https:// and mostly ends with /v1."
+                    return "Give the address the server responds at. It starts with http:// or https:// and mostly ends with /v1."
                 if None in (_per_million(self.get("in")), _per_million(self.get("out"))):
                     return "Give the prices as numbers, in dollars for a million tokens."
                 return "" if self.get("there") else "Say what the server calls the model."
@@ -165,7 +165,7 @@ class Draft:
         if step == 3 and self.asks:
             if self.get("questions") == "session" and not self.session("asks"):
                 return "Choose a session."
-            return "" if self.get("questions") and self.get("size") in SIZES else "Choose the questions and a size."
+            return "" if self.get("questions") and self.get("size") in SIZES else "Choose the prompts and a size."
         return ""
 
     @property
@@ -215,9 +215,9 @@ class Draft:
         found = [("Name", self.get("name")), ("Model", words.short_model(self.get("model")) if self.get("model") else ""),
                  ("Methods", ", ".join(STANDARD[m][0] for m in self.get("methods", [])))]
         if self.giver in GIVERS and not self.lacks(2):
-            found.append(("Real answers", next(h.label for h in self.references() if h.id == self.get("reference")) if self.giver == "reference" else self.label))
+            found.append(("Real responses", next(h.label for h in self.references() if h.id == self.get("reference")) if self.giver == "reference" else self.label))
         if self.asks and self.get("questions") and self.get("size") in SIZES:
-            found.append(("Questions", "New ones" if self.get("questions") == "fresh" else "From a past session"))
+            found.append(("Prompts", "New ones" if self.get("questions") == "fresh" else "From a past session"))
             found.append(("Size", SIZES[self.get("size")]))
         return [(name, words.shown(value)) for name, value in found if value]
 
@@ -283,8 +283,8 @@ def add(app: FastAPI, studio: Studio) -> None:
             "host": "OIV asks it through your OpenRouter key. That costs a few cents.",
             "maker": "Asked at its own address, with a key you have there.",
             "server": "Such as the official weights on a GPU of yours, or on this computer.",
-            "session": "It holds its answers already, so it costs nothing.",
-            "reference": "Uses its answers under your own name, with a line of your own.",
+            "session": "It holds its responses already, so it costs nothing.",
+            "reference": "Uses its responses under your own name, with a line of your own.",
         }
         return {
             "givers": [{"id": g, "name": name, "text": texts[g], "on": g == draft.giver} for g, name in GIVERS.items()], "giver": draft.giver,
@@ -300,23 +300,23 @@ def add(app: FastAPI, studio: Studio) -> None:
         chosen, sizes = draft.get("questions", "fresh"), []
         for size, name in SIZES.items():
             if chosen == "session" and not draft.session("asks"):
-                sizes.append({"id": size, "name": name, "text": f"Up to {building.SIZES[size].questions} questions", "cost": "", "on": size == draft.get("size", "usual")})
+                sizes.append({"id": size, "name": name, "text": f"Up to {building.SIZES[size].questions} prompts", "cost": "", "on": size == draft.get("size", "usual")})
                 continue
             order = draft.order(size)
             (count, answers), cost = building.expected(order), building.most(draft.library, order).dollars
-            sizes.append({"id": size, "name": name, "text": f"{count} questions, {answers:,} answers",
+            sizes.append({"id": size, "name": name, "text": f"{count} prompts, {answers:,} responses",
                           "cost": f"At most {_money(cost)}" if cost else "Costs nothing", "on": size == draft.get("size", "usual")})
         return {"questions": chosen, "sizes": sizes,
                 "sessions": [{"id": s.id, "text": _short(draft.workspace, s), "on": s.id == draft.get("asks")} for s in sessions_of(draft.workspace, draft.get("model"), "asks")]}
 
     def fourth(draft: Draft) -> dict:
         if not draft.asks:
-            return {"line": "OIV holds the answers already. It costs nothing.", "most": ""}
+            return {"line": "OIV holds the responses already. It costs nothing.", "most": ""}
         order = draft.order()
         (count, answers), cost = building.expected(order), building.most(draft.library, order).dollars
         name = draft.label[:1].upper() + draft.label[1:] if draft.giver == "host" else draft.label
-        return {"line": f"Asks {name} {count} questions many times over and keeps {answers:,} answers.", "most": _money(cost) if cost else "",
-                "after": "OIV sends nothing from your sessions." if draft.get("questions") == "fresh" else "OIV sends the questions of the past session and none of its answers."}
+        return {"line": f"Sends {name} {count} prompts many times over and keeps {answers:,} responses.", "most": _money(cost) if cost else "",
+                "after": "OIV sends nothing from your sessions." if draft.get("questions") == "fresh" else "OIV sends the prompts of the past session and none of its responses."}
 
     def built(draft: Draft, mechanism_id: str) -> dict | None:
         """The page after building, with what the new reference is and where it can be used."""
@@ -329,7 +329,7 @@ def add(app: FastAPI, studio: Studio) -> None:
             return None
         found = _verifiable(draft, mechanism.model or "", set(info.questions))
         return {"id": mechanism.id, "name": mechanism.name, "reference": mechanism.reference, "label": info.label,
-                "holds": f"{words.plural(info.facts.get('answers') or 0, 'answer')} to {words.plural(len(info.questions), 'question')}",
+                "holds": f"{words.plural(info.facts.get('answers') or 0, 'response')} to {words.plural(len(info.questions), 'prompt')}",
                 "methods": [STANDARD[m][0] for m in mechanism.methods],
                 "sessions": [{"id": s.id, "name": name_of(draft.workspace, s)[0], "at": words.when(s.started)} for s in found[:SHOWN]], "more": max(0, len(found) - SHOWN)}
 

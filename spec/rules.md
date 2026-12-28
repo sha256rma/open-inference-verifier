@@ -1,8 +1,8 @@
 # The rules file
 
-A rules file says which mechanism runs on which answers of a session, and how often. It
+A rules file says which mechanism runs on which responses of a session, and how often. It
 serves `oiv replay`, which still measures with the older reading ([reading.md](reading.md)).
-The studio does not use it and reads answers on the scale of [evidence.md](evidence.md). The
+The studio does not use it and reads responses on the scale of [evidence.md](evidence.md). The
 file is TOML, with one `[[rule]]` table per rule and an optional `[result]` table.
 
 The config names the file as `rules` under `[studio]`. When the config names none, the rules
@@ -16,29 +16,29 @@ stays the same, it replays no session twice.
 |---|---|---|
 | `name` | Shown next to every reading the rule produces. No two rules can share it. | required |
 | `mechanism` | The mechanism the rule runs, one of `token-count`, `first-token` and `text-audit`. Under a rule, `text-audit` means the text audit of the older reading, not the scale. | required |
-| `every` | The rule fires on every Nth answer that meets its conditions. N is a whole number of 1 or more. | 1 |
-| `window` | Which answers the mechanism reads when the rule fires. | `"all"` |
-| `when` | Conditions an answer has to meet, written as a `[rule.when]` table under the rule. | no conditions |
+| `every` | The rule fires on every Nth response that meets its conditions. N is a whole number of 1 or more. | 1 |
+| `window` | Which responses the mechanism reads when the rule fires. | `"all"` |
+| `when` | Conditions a response has to meet, written as a `[rule.when]` table under the rule. | no conditions |
 
-A `window` of `"all"` reads every answer the rule has taken in so far. `"this-prompt"`
+A `window` of `"all"` reads every response the rule has taken in so far. `"this-prompt"`
 reads the latest of them alone. A number reads that many of the latest ones.
 
 ## Conditions
 
-An answer has to meet every condition a rule lists. A rule with no conditions takes in
-every answer.
+A response has to meet every condition a rule lists. A rule with no conditions takes in
+every response.
 
-| Condition | An answer meets it when |
+| Condition | A response meets it when |
 |---|---|
 | `tests` | its prompt's test, the `t` field of its line, appears in the list, as in `tests = ["t1", "t3"]` |
 | `probabilities` | the host returned token probabilities with it, for `true`, or returned none, for `false` |
 | `prompt_tokens` | the token count of its prompt falls inside the range |
 | `answer_tokens` | its own token count falls inside the range |
 | `session_turns` | the number of prompts the session has sent so far, this one included, falls inside the range |
-| `session_tokens` | the prompt and answer tokens of the session so far, this answer included, fall inside the range |
+| `session_tokens` | the prompt and response tokens of the session so far, this response included, fall inside the range |
 
 Write a range as `{ min = 1, max = 9 }`. You can leave out either end, and both ends count as
-inside. An answer whose host reported no count does not meet a range on that count.
+inside. A response whose host reported no count does not meet a range on that count.
 
 ## Result settings
 
@@ -53,12 +53,12 @@ decibans and how a session gets its result.
 ## How rules run
 
 - OIV replays a session in the order of the lines in its file, which is the order the
-  answers arrived.
-- A failed prompt has no answer to measure. It counts toward `session_turns`. OIV passes
+  responses arrived.
+- A failed prompt has no response to measure. It counts toward `session_turns`. OIV passes
   over it otherwise.
-- Each rule counts the answers that met its conditions. It fires when that count reaches a
+- Each rule counts the responses that met its conditions. It fires when that count reaches a
   multiple of `every`.
-- At the end of a session, a rule that took in answers since it last fired fires once more.
+- At the end of a session, a rule that took in responses since it last fired fires once more.
   OIV marks that reading as final.
 - When a rule gives the same outcome, value and mark several times in a row, OIV keeps the
   readings as one. It records the number of firings and the first and last prompt they
@@ -79,8 +79,8 @@ OIV refuses a file, with a message that names the problem, when the file holds o
 ### `src/oiv/rules/default.toml`
 
 The rules that ship with the program run the token count on every prompt. They also run
-first-token probabilities on every 10th answer that came with probabilities, and the text audit
-on every 200th answer.
+first-token probabilities on every 10th response that came with probabilities, and the text audit
+on every 200th response.
 
 ```toml
 [result]
@@ -108,14 +108,14 @@ every = 200
 window = "all"
 ```
 
-### A rule over the latest answers
+### A rule over the latest responses
 
-This rule fires on every 10th answer that came with probabilities and reads the latest 100 of
+This rule fires on every 10th response that came with probabilities and reads the latest 100 of
 them. So an early stretch of a long session stops counting once the session moves on.
 
 ```toml
 [[rule]]
-name = "First-token probabilities on the latest 100 answers"
+name = "First-token probabilities on the latest 100 responses"
 mechanism = "first-token"
 every = 10
 window = 100
@@ -126,9 +126,9 @@ probabilities = true
 ### One mechanism for short prompts and another for long tasks
 
 The first rule compares the token count of each short prompt of test `t1` on its own. The
-second rule takes in answers of 20 tokens or more, from the session's 100th prompt on. It takes
-an answer only while the session's tokens so far lie between 5000 and 90000. It
-fires on every 50th such answer and reads the latest 400 of them. The session needs 5 dB
+second rule takes in responses of 20 tokens or more, from the session's 100th prompt on. It takes
+a response only while the session's tokens so far lie between 5000 and 90000. It
+fires on every 50th such response and reads the latest 400 of them. The session needs 5 dB
 before OIV calls it a match or a difference.
 
 ```toml

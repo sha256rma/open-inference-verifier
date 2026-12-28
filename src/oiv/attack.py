@@ -62,7 +62,7 @@ ELSEWHERE = "honest-elsewhere"  # a kind of altered run that is honest, the real
 NEEDS = {
     "token-count": (lambda answer: answer.prompt_tokens is not None, "token counts"),
     "first-token": (lambda answer: answer.first_token is not None, "token probabilities"),
-    "text-audit": (lambda answer: True, "answers"),
+    "text-audit": (lambda answer: True, "responses"),
 }
 
 
@@ -192,13 +192,13 @@ def _usable(judge: Judge, method: str, other: list[Answer], profile: dict[str, i
     """How many answers a session takes to each question that the reference and the other's answers share."""
     sees, name = NEEDS[method]
     if not any(map(sees, other)):
-        raise ValueError(f"These answers hold no {name}, so this mechanism cannot see them.")
+        raise ValueError(f"These responses hold no {name}, so this mechanism cannot see them.")
     known = {question: len(found) for question, found in _by_question(judge.reference.run.answers).items()}
     wanted = {question: count for question, count in (profile or {}).items() if question in known} or known
     shared = {answer.question for answer in other if sees(answer)}
     usable = {question: count for question, count in wanted.items() if question in shared}
     if not usable:
-        raise ValueError("These answers cover other questions than the reference's.")
+        raise ValueError("These responses cover other prompts than the reference's.")
     return usable
 
 
@@ -249,7 +249,7 @@ def run(judge: Judge, method: str, other: Iterable[Answer] | None, share: float 
             if stopped():
                 return found
     if not found.attacked:
-        raise ValueError("OIV has too few answers to measure anything.")
+        raise ValueError("OIV has too few responses to measure anything.")
     return found
 
 

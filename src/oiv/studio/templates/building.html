@@ -9,7 +9,7 @@
 {% endmacro %}
 {% block main %}
 <div class="page"{% if v.running %} data-live{% endif %}>
-  {% call ui.head("Add a mechanism", "Build your own from answers you trust, and verify sessions with it.", "Attest", "shield") %}
+  {% call ui.head("Add a mechanism", "Build your own from responses you trust, and verify sessions with it.", "Attest", "shield") %}
   {% if choices and not v.running and not v.built %}<form method="post" action="/mechanisms/new/clear"><button class="button quiet" type="submit">Start over</button></form>{% endif %}
   {% endcall %}
   <div class="guide">
@@ -26,8 +26,8 @@
       {% if v.running %}
       <h2 data-heading>Building</h2>
       <p class="lede" role="status">{{ v.running.said }}.</p>
-      {{ ui.progress(v.running.done, v.running.total, "Answers so far") }}
-      <p class="building-count"><strong>{{ words.number(v.running.done) }}</strong> of {{ words.number(v.running.total) }} answers{% if v.running.spent %}<span class="soft">{{ v.running.spent }}</span>{% endif %}</p>
+      {{ ui.progress(v.running.done, v.running.total, "Responses so far") }}
+      <p class="building-count"><strong>{{ words.number(v.running.done) }}</strong> of {{ words.number(v.running.total) }} responses{% if v.running.spent %}<span class="soft">{{ v.running.spent }}</span>{% endif %}</p>
       <form class="guide-acts" method="post" action="/mechanisms/new/stop"><span class="soft">You can leave this page. The building goes on.</span><button class="button" type="submit"{% if v.running.stopping %} disabled{% endif %}>{{ "Stopping" if v.running.stopping else "Stop" }}</button></form>
       {% elif v.built %}
       <h2 data-heading>{{ v.built.name }} is ready</h2>
@@ -41,7 +41,7 @@
       {% if v.trouble %}<p class="trouble" role="alert">{{ v.trouble }}</p>{% endif %}
       {% if v.step == 1 %}
       <h2 data-heading>What should it compare?</h2>
-      <p class="lede">The text audit reads a host's answers. The other two compare what a host reports about itself.</p>
+      <p class="lede">The text audit reads a host's responses. The other two compare what a host reports about itself.</p>
       <form class="stack" method="post" action="/mechanisms/new"><input type="hidden" name="step" value="1">
         <div class="two"><label class="field"><span>Name</span><input type="text" name="name" value="{{ f.name }}" maxlength="80" placeholder="My own mechanism" autocomplete="off"></label>
         <label class="field"><span>Model</span><input type="text" name="model" value="{{ f.model }}" list="models" placeholder="maker/model" autocomplete="off" spellcheck="false"><datalist id="models">{% for m in f.models %}<option value="{{ m }}"></option>{% endfor %}</datalist></label></div>
@@ -49,7 +49,7 @@
         {{ acts(1) }}
       </form>
       {% elif v.step == 2 %}
-      <h2 data-heading>Whose answers count as the real model's?</h2>
+      <h2 data-heading>Whose responses count as the real model's?</h2>
       <p class="lede">OIV compares every other host with them. Choose somebody you trust.</p>
       <form class="stack" method="post" action="/mechanisms/new"><input type="hidden" name="step" value="2">
         <div class="choices">
@@ -67,7 +67,7 @@
             <div class="two"><label class="field"><span>Dollars for a million tokens in</span><input type="text" inputmode="decimal" name="in" value="{{ f.in }}" placeholder="0" autocomplete="off"></label>
             <label class="field"><span>Dollars for a million tokens out</span><input type="text" inputmode="decimal" name="out" value="{{ f.out }}" placeholder="0" autocomplete="off"></label></div>
           {% elif g.id == "session" %}
-            {{ picks("session", f.sessions, "Session", "No session of this model holds enough answers to its questions.") }}
+            {{ picks("session", f.sessions, "Session", "No session of this model holds enough responses to its prompts.") }}
           {% else %}
             {{ picks("reference", f.references, "Reference", "This model has no reference yet.") }}
           {% endif %}
@@ -77,15 +77,15 @@
         {{ acts(2) }}
       </form>
       {% elif v.step == 3 %}
-      <h2 data-heading>What should be asked?</h2>
-      <p class="lede">Short questions with many possible answers. How often a model gives each answer tells it from others.</p>
+      <h2 data-heading>Which prompts should OIV send?</h2>
+      <p class="lede">Short prompts with many possible responses. How often a model gives each response tells it from others.</p>
       <form class="stack" method="post" action="/mechanisms/new"><input type="hidden" name="step" value="3">
         <div class="choices">
-          <label class="choice"><input type="radio" name="questions" value="fresh"{% if f.questions == "fresh" %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">New questions <span class="tag">Recommended</span></span><span class="choice-text">The model writes them now, so no host has seen them yet. To verify a session, OIV asks its host the same ones.</span></span></label>
-          <label class="choice"><input type="radio" name="questions" value="session"{% if f.questions == "session" %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">The questions of a past session</span><span class="choice-text">OIV can then verify sessions that asked them, from the answers they saved.</span></span></label>
-          {% if f.questions == "session" %}<div class="under">{{ picks("asks", f.sessions, "Session", "No session of this model keeps the text of its questions.") }}</div>{% endif %}
+          <label class="choice"><input type="radio" name="questions" value="fresh"{% if f.questions == "fresh" %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">New prompts <span class="tag">Recommended</span></span><span class="choice-text">The model writes them now, so no host has seen them yet. To verify a session, OIV sends its host the same ones.</span></span></label>
+          <label class="choice"><input type="radio" name="questions" value="session"{% if f.questions == "session" %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">The prompts of a past session</span><span class="choice-text">OIV can then verify sessions that used them, from the responses they saved.</span></span></label>
+          {% if f.questions == "session" %}<div class="under">{{ picks("asks", f.sessions, "Session", "No session of this model keeps the text of its prompts.") }}</div>{% endif %}
         </div>
-        <fieldset class="sizes"><legend>How much is asked</legend><div class="choices across">{% for s in f.sizes %}
+        <fieldset class="sizes"><legend>How many prompts</legend><div class="choices across">{% for s in f.sizes %}
           <label class="choice"><input type="radio" name="size" value="{{ s.id }}"{% if s.on %} checked{% endif %}><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ s.name }}</span><span class="choice-text">{{ s.text }}</span>{% if s.cost %}<span class="choice-cost">{{ s.cost }}</span>{% endif %}</span></label>
         {% endfor %}</div></fieldset>
         {{ acts(3) }}

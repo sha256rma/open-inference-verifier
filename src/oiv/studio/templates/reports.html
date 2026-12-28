@@ -15,7 +15,7 @@
 
   {% if reports %}
   <div class="report-list">
-    <div class="report-line report-head"><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means OIV found no difference from what it compared with. Differs means it found one and cannot say why. Can’t tell means the answers ran out before the evidence was enough.") }}</span><span>Answers read {{ ui.info("OIV stops once it knows enough, so it seldom reads every answer.") }}</span><span>When</span></div>
+    <div class="report-line report-head"><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means OIV found no difference from what it compared with. Differs means it found one and cannot say why. Can’t tell means the responses ran out before the evidence was enough.") }}</span><span>Responses read {{ ui.info("OIV stops once it knows enough, so it seldom reads every response.") }}</span><span>When</span></div>
     <ul>
     {% for r in reports %}
       <li class="report" data-key="{{ r.id }}">

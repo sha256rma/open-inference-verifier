@@ -102,7 +102,7 @@ def _reading(detail: dict, way: list[float], line: float) -> dict:
             passed[why] = count
     upper, lower = (words.points(side * line).removesuffix(".0") for side in (1, -1))
     steps, share = _steps(way), _number(_dict(detail.get("rule")).get("share"))
-    return {"read": words.plural(len(way), "answer") + (f" to {words.plural(questions, 'question')}" if questions else ""),
+    return {"read": words.plural(len(way), "response") + (f" to {words.plural(questions, 'prompt')}" if questions else ""),
             "lines": f"{upper} and {lower} points", "passed": words.passed_over(passed), "seed": _text(detail.get("seed")),
             "moves": words.moves(steps), "most": _most(steps), "share": share if share is not None and 0 < share < 1 else SHARE,
             "rows": [{"count": count, "points": words.points(step), "pointer": words.points(position)} for count, (step, position) in enumerate(zip(steps, way), start=1)]}
@@ -135,7 +135,7 @@ def _part(stored: dict, older: bool) -> dict:
 def _reference(stored: dict) -> dict:
     answers, digest = _count(stored.get("answers")), _text(stored.get("digest"))
     return {"id": _text(stored.get("id")), "label": _text(stored.get("label")), "by": _text(stored.get("by")), "digest": digest, "short": digest[:FINGERPRINT],
-            "holds": words.plural(answers, "answer") if answers is not None else ""}
+            "holds": words.plural(answers, "response") if answers is not None else ""}
 
 
 def _asked(stored) -> str:
@@ -145,7 +145,7 @@ def _asked(stored) -> str:
     says = _dict(stored)
     count = next((found for name in ("questions", "requests", "answers", "done") if (found := _count(says.get(name))) is not None), None)
     cost = next((found for name in ("dollars", "cost") if (found := _number(says.get(name))) is not None), None)
-    return f"{words.plural(count, 'question') if count is not None else 'Some questions'} for {words.dollars(cost)}"
+    return f"{words.plural(count, 'prompt') if count is not None else 'Some prompts'} for {words.dollars(cost)}"
 
 
 def _session(stored: dict) -> dict | None:

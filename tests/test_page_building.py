@@ -71,8 +71,8 @@ def test_the_first_step_says_what_can_be_compared_and_what_it_needs(world):
     text = page(world, NEW)
     said = words(text)
     assert "Add a mechanism" in said and "Step 1 of 4" in said and "Needs token probabilities, which some hosts report." in said
-    assert said.count("It gives a note and decides nothing.") == 2 and said.count("This mechanism decides.") == 1 and "two answers" not in said
-    assert "The text audit reads a host's answers. The other two compare what a host reports about itself." in said
+    assert said.count("It gives a note and decides nothing.") == 2 and said.count("This mechanism decides.") == 1 and "two responses" not in said
+    assert "The text audit reads a host's responses. The other two compare what a host reports about itself." in said
     assert '<option value="model-x">' in text and 'name="name"' in text and len(re.findall(r'name="method"', text)) == 3
     assert 'aria-current="step"' in text
 
@@ -159,19 +159,19 @@ def test_the_third_step_shows_the_cost_of_each_size(world, monkeypatch):
     first(world)
     second(world, monkeypatch)
     said = words(page(world, f"{NEW}?step=3"))
-    assert "New questions" in said and "10 questions, 100 answers" in said and "20 questions, 240 answers" in said and said.count("At most $0.0") == 3
+    assert "New prompts" in said and "10 prompts, 100 responses" in said and "20 prompts, 240 responses" in said and said.count("At most $0.0") == 3
     assert send(world, step="3", questions="fresh", size="small", go="next") == f"{NEW}?step=4"
     said = words(page(world, f"{NEW}?step=4"))
-    assert "Asks Alpha 10 questions many times over and keeps 100 answers." in said and "It costs at most $0.0" in said and "OIV sends nothing from your sessions." in said
+    assert "Sends Alpha 10 prompts many times over and keeps 100 responses." in said and "It costs at most $0.0" in said and "OIV sends nothing from your sessions." in said
 
 
 def test_the_first_token_note_adds_the_honest_answers_it_needs_to_what_is_asked(world, monkeypatch):
     library(world).home.save_key("openrouter", KEY)
     first(world, method=ALL)
     second(world, monkeypatch)
-    assert f"10 questions, {10 * (10 + POOL)} answers" in words(page(world, f"{NEW}?step=3"))
+    assert f"10 prompts, {10 * (10 + POOL)} responses" in words(page(world, f"{NEW}?step=3"))
     send(world, step="3", questions="fresh", size="small", go="next")
-    assert f"Asks Alpha 10 questions many times over and keeps {10 * (10 + POOL)} answers." in words(page(world, f"{NEW}?step=4"))
+    assert f"Sends Alpha 10 prompts many times over and keeps {10 * (10 + POOL)} responses." in words(page(world, f"{NEW}?step=4"))
 
 
 # building -------------------------------------------------------------------------------
@@ -188,14 +188,14 @@ def test_a_mechanism_is_built_and_a_past_session_is_verified_with_it(world, monk
         text = page(world, where)
         assert host.requests and all(a.body["provider"] == {"only": ["alpha/us"], "allow_fallbacks": False} for a in host.requests)
     said = words(text)
-    assert "My model X is ready" in said and "It holds 100 answers to 10 questions from Alpha and uses token count and text audit." in said
+    assert "My model X is ready" in said and "It holds 100 responses to 10 prompts from Alpha and uses token count and text audit." in said
     assert "Verify a session with it" in said
     (made,) = [m for m in library(world).mechanisms() if m.reference]
     assert made.name == "My model X" and library(world).info(made.reference).label == "Alpha"
     assert "My model X" in words(page(world, "/mechanisms"))
     assert '<a class="button" href="/live">' in text and "Open Guardrails" in said and f'href="/mechanisms/references/{made.reference}"' in text
     assert "/live?with=" not in text and "Use it on live calls" not in said, "Guardrails take the model from the call, so no link names a mechanism"
-    assert "It can verify no session of this model yet" in said, "the past ones asked other questions, and nobody knows their hosts"
+    assert "It can verify no session of this model yet" in said, "the past ones asked other prompts, and nobody knows their hosts"
     assert "Step 1 of 4" in words(page(world, NEW)), "the next one starts anew"
 
 
@@ -226,14 +226,14 @@ def test_a_session_that_is_trusted_costs_nothing(wide):
     assert send(wide, step="2", **{"from": "session"}, go="") == f"{NEW}?step=2"
     text = page(wide, f"{NEW}?step=2")
     assert trusted in text and 'type="password"' not in text
-    assert send(wide, step="2", **{"from": "session"}, session=trusted, go="next") == f"{NEW}?step=4", "its questions are there already"
+    assert send(wide, step="2", **{"from": "session"}, session=trusted, go="next") == f"{NEW}?step=4", "its prompts are there already"
     assert "It costs nothing" in words(page(wide, f"{NEW}?step=4"))
     said = words(page(wide, wide.post(f"{NEW}/build", follow_redirects=False).headers["location"]))
     assert "From a run is ready" in said
     (made,) = [m for m in library(wide).mechanisms() if m.reference]
     info = library(wide).info(made.reference)
     assert info.label == "Maker API on 15 January 2027", "a result names it in the middle of a sentence"
-    assert set(info.honest_each.values()) == {POOL} and set(info.held_each.values()) == {40 - POOL}, "the last few answers are kept apart for the note"
+    assert set(info.honest_each.values()) == {POOL} and set(info.held_each.values()) == {40 - POOL}, "the last few responses are kept apart for the note"
     outcome = lambda route: words(part(page(wide, press(wide, session_id(wide, "audit1", route), made.id).headers["location"]), "Verification"))
     assert outcome("fp8_other2").startswith("Verification Differs") and outcome("wl_node_same1").startswith("Verification Matches")
 
@@ -242,7 +242,7 @@ def test_a_reference_that_exists_can_be_used_under_another_name(world):
     first(world, method="text-audit")
     known = library(world).references()[0].id
     assert send(world, step="2", **{"from": "reference"}, go="") == f"{NEW}?step=2"
-    assert "Uses its answers under your own name, with a line of your own." in words(page(world, f"{NEW}?step=2"))
+    assert "Uses its responses under your own name, with a line of your own." in words(page(world, f"{NEW}?step=2"))
     assert send(world, step="2", **{"from": "reference"}, reference=known, go="next") == f"{NEW}?step=4"
     world.post(f"{NEW}/build", follow_redirects=False)
     (made,) = [m for m in library(world).mechanisms() if m.reference]
@@ -282,11 +282,11 @@ def test_the_questions_of_a_past_session_can_be_asked(world, monkeypatch):
     assert "Step 2 of 4" in text and "Name My model-x Model model-x" in text
     second(world, monkeypatch)
     said = page(world, f"{NEW}?step=3")
-    assert "The questions of a past session" in words(said)
+    assert "The prompts of a past session" in words(said)
     send(world, step="3", questions="session", asks=chosen, size="small", go="next")
     said = words(page(world, f"{NEW}?step=4"))
-    assert f"Asks Alpha {len(QUESTIONS)} questions many times over and keeps {(10 + POOL) * len(QUESTIONS)} answers." in said
-    assert "OIV sends the questions of the past session and none of its answers." in said
+    assert f"Sends Alpha {len(QUESTIONS)} prompts many times over and keeps {(10 + POOL) * len(QUESTIONS)} responses." in said
+    assert "OIV sends the prompts of the past session and none of its responses." in said
     monkeypatch.setattr(building, "from_host", lambda library, order, job: building.from_session(
         library, order.name, order.methods, client_session(world, chosen), order.label, job))
     text = page(world, world.post(f"{NEW}/build", follow_redirects=False).headers["location"])
@@ -335,7 +335,7 @@ def test_somebody_who_is_no_admin_builds_from_one_page_that_first_reads_the_host
     page(everybody, NEW, status=404)
     text = page(everybody, SIMPLE)
     said = plain_words(text)
-    assert "short questions" in said and "OpenRouter key" in said and "this computer" in said
+    assert "short prompts" in said and "OpenRouter key" in said and "this computer" in said
     assert 'formaction="/mechanisms/new/hosts"' in text or 'action="/mechanisms/new/hosts"' in text
     assert "Build it for at most" not in said and 'action="/mechanisms/new/build"' not in text
     assert page(everybody, f"{NEW}?session={session_id(everybody, 'audit1', 'fp8_other2')}").count('action="/mechanisms/new/hosts"') == 1

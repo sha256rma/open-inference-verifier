@@ -60,7 +60,7 @@ def test_a_model_known_from_a_proof_alone_is_not_offered_for_a_mechanism(client,
 def test_it_shows_the_question_the_answer_and_what_the_proof_is(client):
     said = words(part(page(client, f"/sessions/{proof_of(client).id}"), "Session"))
     assert "Name one fruit." in said and "A ripe pear" in said and "Example Prover 1.0" in said
-    assert "It shows how a proof is verified." in said and "0 questions" not in said
+    assert "It shows how a proof is verified." in said and "0 prompts" not in said
 
 
 def test_it_can_be_verified_with_its_proof_and_with_nothing_else(client):
@@ -83,14 +83,14 @@ def test_other_sessions_are_not_offered_a_proof(client):
     assert "Example Prover" not in words(part(page(client, f"/sessions/{other.id}"), "Verification"))
 
 
-ONE_ANSWER = "A proof speaks for this one answer and says nothing about other answers of the same host."
+ONE_ANSWER = "A proof speaks for this one response and says nothing about other responses of the same host."
 
 
 def test_a_proof_that_holds_against_what_is_trusted_reads_holds_and_is_told_with_the_verifiers_own_words(client):
     text = page(client, verified(client))
     said = words(part(text, "Verification"))
     assert "Holds" in said and "Matches" not in said and "the proof holds" in said and "exactly" not in said
-    assert f"The proof holds for the model you trust. This answer fits that model, within the limits its verifier names. {ONE_ANSWER}" in said
+    assert f"The proof holds for the model you trust. This response fits that model, within the limits its verifier names. {ONE_ANSWER}" in said
     whole = page(client, re.search(r'href="(/reports/[\w-]+)"', text)[1])
     report = words(whole)
     assert "Holds" in report and "Matches" not in report and "the proof holds" in report and ONE_ANSWER in report and "exactly" not in report
@@ -131,7 +131,7 @@ def test_one_answer_that_is_consistent_is_too_few_to_judge(client):
     (proof_of(client).path / "few").touch()
     said = words(part(page(client, verified(client)), "Verification"))
     assert "Can\u2019t tell" in said and "Holds" not in said and "consistent, too few to judge" in said
-    assert "The answer fits what the proof commits to, but one answer is too few to judge." in said
+    assert "The response fits what the proof commits to, but one response is too few to judge." in said
 
 
 def test_a_verifier_that_names_no_weights_is_taken_at_its_word_that_it_used_the_trusted_ones(tmp_path, proofs_world):  # noqa: F811
@@ -148,7 +148,7 @@ def test_a_proof_that_does_not_hold_says_so(client):
     (proof_of(client).path / "answer.txt").write_text("A ripe plum")
     said = words(part(page(client, verified(client)), "Verification"))
     assert "Does not hold" in said and "Differs" not in said and "the proof does not hold" in said
-    assert f"The proof does not hold for this answer. OIV cannot say why. {ONE_ANSWER}" in said
+    assert f"The proof does not hold for this response. OIV cannot say why. {ONE_ANSWER}" in said
 
 
 def test_a_verifier_that_gives_no_result_leaves_no_report(client):
@@ -174,7 +174,7 @@ def test_a_changed_answer_and_a_changed_proof_are_caught(client, how):
     assert f"/attack?report={report}" in page(client, "/attack")
     assert "Holds" in words(re.search(rf'(?s)<a class="pick" href="/attack\?report={report}".*?</a>', page(client, "/attack"))[0])
     text = page(client, f"/attack?report={report}")
-    assert "OIV changes one letter of the answer" in words(text) and "OIV changes one byte of the proof" in words(text) and "Holds" in words(text)
+    assert "OIV changes one letter of the response" in words(text) and "OIV changes one byte of the proof" in words(text) and "Holds" in words(text)
     said = words(page(client, finish(client, "/attack", report=report, how=how, do="run")))
     assert "Caught" in said and "the proof does not hold" in said
     assert (proof_of(client).path / "answer.txt").read_text() == "A ripe pear"
@@ -207,7 +207,7 @@ def test_a_forged_proof_that_the_verifier_accepts_got_through_though_the_answer_
     report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
     said = words(page(client, finish(client, "/attack", report=report, how="proof", do="run")))
     assert "Got through" in said and "Caught" not in said and "The attack could not run." not in said
-    assert "The verifier accepted the changed proof, so it proves nothing." in said and "the proof is accepted, the answer did not pass" in said
+    assert "The verifier accepted the changed proof, so it proves nothing." in said and "the proof is accepted, the response did not pass" in said
 
 
 def test_a_forged_proof_that_holds_got_through_in_the_same_words(client, tmp_path):
@@ -238,7 +238,7 @@ def test_another_answer_that_did_not_pass_is_caught_when_the_original_passed(cli
     (folder / "lax").write_text(word)
     report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
     said = words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
-    assert "Caught" in said and "Got through" not in said and "The attack could not run." not in said and "the answer did not pass" in said
+    assert "Caught" in said and "Got through" not in said and "The attack could not run." not in said and "the response did not pass" in said
     assert "--answer" in json.loads((folder / "called").read_text()), "the report says how the original ended, so it is not verified again"
 
 
@@ -300,7 +300,7 @@ def test_a_copy_that_is_refused_for_its_fingerprints_shows_nothing_about_the_cha
 def test_a_session_that_is_gone_cannot_be_attacked(client):
     report = re.search(r'href="/reports/([\w-]+)"', page(client, verified(client)))[1]
     shutil.rmtree(proof_of(client).path)
-    assert "OIV no longer has this answer" in words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
+    assert "OIV no longer has this response" in words(page(client, finish(client, "/attack", report=report, how="answer", do="run")))
 
 
 def test_a_report_of_an_earlier_version_that_differs_says_that_the_proof_of_the_original_did_not_hold(client):

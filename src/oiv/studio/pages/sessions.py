@@ -39,7 +39,7 @@ RECENT = 30 * 60  # seconds after its last change in which a card says that its 
 SORTS = (("updated", "Last updated"), ("created", "Created"), ("name", "Name"))  # the orders of the list, with the usual one first
 CHOICE = "oiv-list"  # the cookie that keeps the platform and the order somebody chose, as two words with a dot between them
 # What a test's questions are called, by the way its answers are compared.
-KINDS = (("one-word", "One-word questions"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
+KINDS = (("one-word", "One-word prompts"), ("first-word", "Texts to continue"), ("hamming-full", "Random texts"), ("hamming-50", "Short tasks"))
 STOPPED = {
     "config": "OIV could not read the settings file. Fix it and press the button again.",
     "reference": "OIV could not load what it compares with.",
@@ -156,7 +156,7 @@ def told_apart(texts: list[str]) -> list[str]:
     flat = [" ".join(text.split()) for text in texts]
     opening = os.path.commonprefix(flat)
     same = opening.rfind(" ") + 1 if len(flat) > 1 and min(map(len, flat)) > WHOLE else 0
-    return [words.excerpt(f"\u2026 {text[same:]}" if same > WHOLE // 2 else text, LINE) or "A question without a name" for text in flat]
+    return [words.excerpt(f"\u2026 {text[same:]}" if same > WHOLE // 2 else text, LINE) or "A prompt without a name" for text in flat]
 
 
 def groups(tests: dict, turns: list) -> list[dict]:
@@ -173,7 +173,7 @@ def groups(tests: dict, turns: list) -> list[dict]:
         ways = (tests.get(test) or {}).get("statistics") or DEFAULT_STATISTICS.get(test, [])
         for row, text in zip(questions.values(), told_apart([row["text"] for row in questions.values()])):
             row["text"] = text
-        out.append({"key": words.shown(test or "none"), "name": next((name for way, name in KINDS if way in ways), "Questions"),
+        out.append({"key": words.shown(test or "none"), "name": next((name for way, name in KINDS if way in ways), "Prompts"),
                     "questions": list(questions.values())})
     return out
 
@@ -198,13 +198,13 @@ def session_view(workspace: Workspace, session: Session, turns: list, exchanges:
         view["host"] = host_view(session, found)
         router, said = workspace.config.display.router(session.via or ""), f"{words.plural(session.turns, 'message')}, {words.plural(session.ok, 'model call')}"
     elif session.kind == proofs.KIND:
-        said = "" if session.error else "1 answer with its proof"
+        said = "" if session.error else "1 response with its proof"
     else:
         view["groups"] = groups(question_tests(session), turns)
         count = sum(len(group["questions"]) for group in view["groups"])
-        said = f"{words.plural(count, 'question')}, {words.plural(session.ok, 'answer')}"
+        said = f"{words.plural(count, 'prompt')}, {words.plural(session.ok, 'response')}"
     said += f", {words.number(session.failed)} failed" if session.failed else ""
-    facts = [("Model", words.shown(session.claimed_model or "Not named")), ("Router", router), ("Asked", words.when(session.started)),
+    facts = [("Model", words.shown(session.claimed_model or "Not named")), ("Router", router), ("Started", words.when(session.started)),
              ("Holds", said), ("Cost", words.money(session.cost, session.cost_unit))]
     return dict(view, facts=[(key, words.shown(value)) for key, value in facts if value])
 
@@ -239,15 +239,15 @@ def question_view(session_id: str, tests: dict, turns: list, question: str, besi
     answered = [turn for turn in mine if turn.ok]
     rows, lists = [], []
     if beside:
-        rows = [{"word": words.shown(row["word"]) or "no answer", "host": round(100 * row["host"], 1), "reference": round(100 * row["reference"], 1)}
+        rows = [{"word": words.shown(row["word"]) or "no response", "host": round(100 * row["host"], 1), "reference": round(100 * row["reference"], 1)}
                 for row in beside["words"]]
         if rows and max(beside["rest"].values()) > 0:
             rows.append({"word": "other words", "host": round(100 * beside["rest"]["host"], 1), "reference": round(100 * beside["rest"]["reference"], 1)})
         lists = [words.shown(text) for text in beside["texts"]["reference"]]
     elif "one-word" in ways and answered:
         tally = Counter(words.shown(turn.answer or "").strip() for turn in answered)
-        rows = [{"word": word or "no answer", "host": round(100 * count / len(answered), 1), "reference": None} for word, count in tally.most_common(8)]
-    text = words.shown(mine[0].prompt or "This question has no saved text.")
+        rows = [{"word": word or "no response", "host": round(100 * count / len(answered), 1), "reference": None} for word, count in tally.most_common(8)]
+    text = words.shown(mine[0].prompt or "This prompt has no saved text.")
     first = ANSWERS + 1 if len(mine) == ANSWERS + 1 else ANSWERS  # one more takes no more room than the line that would hide it
     return {
         "text": text if words.excerpt(text, WHOLE) != text else "", "rows": rows, "reference_texts": lists,
@@ -283,13 +283,13 @@ def add(app: FastAPI, studio: Studio) -> None:
     def nothing(library: Library, session: Session, choices: list[Choice], shown: dict) -> dict:
         """Why no mechanism can run on a session, and what would help."""
         if session.kind == proofs.KIND:
-            shown["why"] = "OIV could not read this answer, so it has nothing to verify." if session.error else "The settings file names no verifier for this proof."
+            shown["why"] = "OIV could not read this response, so it has nothing to verify." if session.error else "The settings file names no verifier for this proof."
             return shown
         if session.kind == opencode.KIND and any(c.reference is not None for c in choices):
             found = opened.host(session, library)
-            shown["why"] = ("These hosts ask the same price, so nobody can say which of them answered." if found.alike else
+            shown["why"] = ("These hosts ask the same price, so nobody can say which of them responded." if found.alike else
                             "No host that serves this model now asks the price this session paid." if found.read_at else
-                            "OpenCode does not save which host answered. The price it paid can tell. Press Find the host.")
+                            "OpenCode does not save which host responded. The price it paid can tell. Press Find the host.")
             return shown
         whys = [c.why for c in choices]  # one mechanism can have a reason of its own, and what stands in the way of most is told
         shown["why"] = "No mechanism fits this session." if not whys else whys[0] if choices[0].reference is None else max(whys, key=whys.count)
@@ -484,7 +484,7 @@ def add(app: FastAPI, studio: Studio) -> None:
                 continue  # the reference is gone, and the session's own answers can still be shown
         view = question_view(session_id, question_tests(made) if made else {}, turns, question, beside, details=not asked)
         if view is None:
-            return PlainTextResponse("This session holds no such question.", status_code=404)
+            return PlainTextResponse("This session holds no such prompt.", status_code=404)
         return studio.part("question.html", q=view)
 
     @app.get("/sessions/{session_id}/turns/{index}")
@@ -495,13 +495,13 @@ def add(app: FastAPI, studio: Studio) -> None:
         session, position = now.workspace.session(session_id), whole(index)
         back = (f"/sessions/{session_id}", "Back to the session") if session else ("/", "Sessions")
         if session is None or position is None:
-            return studio.not_found(request, "session" if session is None else "answer", back)
+            return studio.not_found(request, "session" if session is None else "response", back)
         try:
             found = read_page(session, position, 1)
         except OSError:
             return studio.not_found(request, "session file", back)
         if not found:
-            return studio.not_found(request, "answer", back)
+            return studio.not_found(request, "response", back)
         asked, record = found[0]
         proxy, lifecycle, trouble = None, None, ""
         try:
@@ -511,4 +511,4 @@ def add(app: FastAPI, studio: Studio) -> None:
         except sqlite3.Error as error:  # not a database, or held just now by the program that writes it
             trouble = str(error) or type(error).__name__
         view = dict(records.turn_view(asked, record, lifecycle, proxy is not None), proxy_trouble=words.shown(trouble))
-        return studio.page(request, "turn.html", place="sessions", title=f"Answer {view['number']}", t=view, back=back, name=name_of(now.workspace, session)[0])
+        return studio.page(request, "turn.html", place="sessions", title=f"Response {view['number']}", t=view, back=back, name=name_of(now.workspace, session)[0])

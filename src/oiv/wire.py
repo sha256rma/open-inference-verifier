@@ -64,7 +64,7 @@ _REFUSALS = {
 _OTHER_NAME = "It belongs to another name. Make sure the address is right."
 _OUT_OF_DATE = "A certificate holds for a set time. Make sure this machine's clock shows the right time."
 _CERTIFICATE = {9: _OUT_OF_DATE, 10: _OUT_OF_DATE, 62: _OTHER_NAME, 64: _OTHER_NAME,
-                18: "It has no authority behind it, so it does not show who answers. Make sure the address is right."}
+                18: "It has no authority behind it, so it does not show who responds. Make sure the address is right."}
 
 
 class WireError(Exception):
@@ -337,7 +337,7 @@ def _why(error: BaseException) -> str:
     if isinstance(error, (socket.gaierror, UnicodeError)):
         return "the lookup of its name failed"
     if isinstance(error, TimeoutError):
-        return "it did not answer in time"
+        return "it did not respond in time"
     if isinstance(error, http.client.RemoteDisconnected):
         return "it hung up without a word"
     if isinstance(error, ssl.SSLError):
@@ -462,7 +462,7 @@ def _meaning(status: int, asks_a_model: bool) -> tuple[str, str, str]:
     if status in _REFUSALS:
         return _REFUSALS[status]
     if status == 200:
-        return "down", "sent an error in place of an answer", "Try again later."
+        return "down", "sent an error in place of a response", "Try again later."
     if status >= 500:
         return "down", "had a fault of its own", "Try again later."
     if not asks_a_model:
@@ -518,13 +518,13 @@ class _Call:
             return self.error(f"{where} did not show a certificate this machine trusts ({getattr(error, 'verify_message', '')}). {advice}")
         if went_out and isinstance(error, http.client.HTTPException) and not isinstance(
                 error, (http.client.IncompleteRead, http.client.RemoteDisconnected)):
-            return self.error(f"{where} answered in something other than HTTP. Make sure the address is right. Then try again.", kind="down",
+            return self.error(f"{where} responded in something other than HTTP. Make sure the address is right. Then try again.", kind="down",
                               maybe_billed=True)
         if went_out:
-            return self.error(f"{where} ended the connection before it sent its whole answer ({_why(error)}). Try again.", kind="down",
+            return self.error(f"{where} ended the connection before it sent its whole response ({_why(error)}). Try again.", kind="down",
                               maybe_billed=True)
         if self.address.local and isinstance(error, ConnectionRefusedError):
-            return self.error(f"Nothing answers at {where} ({_why(error).lower()}). Start the program that should answer there, or give another "
+            return self.error(f"Nothing responds at {where} ({_why(error).lower()}). Start the program that should respond there, or give another "
                               "address.", kind="down")
         advice = "Make sure the address is right and this machine is online. Then try again."
         if not self.address.local and any(os.environ.get(name) for name in _PROXIES):
@@ -549,8 +549,8 @@ class _Call:
             to = urlsplit(location or "")._replace(query="", fragment="").geturl() or "no address"
         except ValueError:
             to = "no address"
-        return self.error(f"{self.address.where} answered with a redirect ({status}) to {self.shown(to)}. OIV follows no redirect to "
-                          "another place. Use the address the service itself answers at.", status)
+        return self.error(f"{self.address.where} responded with a redirect ({status}) to {self.shown(to)}. OIV follows no redirect to "
+                          "another place. Use the address the service itself responds at.", status)
 
     def result(self, response: http.client.HTTPResponse, raw: bytes, most: int):
         """What an answer holds, or the error it amounts to."""
@@ -560,16 +560,16 @@ class _Call:
         if not 200 <= status < 300:
             raise self.refusal(status, _said(raw), _wait(response.getheader("Retry-After")))
         if len(raw) > most:
-            raise self.error(f"{where} sent more than the {most:,} bytes OIV reads of one answer. Make sure the address is right.", status,
+            raise self.error(f"{where} sent more than the {most:,} bytes OIV reads of one response. Make sure the address is right.", status,
                              maybe_billed=True)
         if not raw.strip():
-            raise self.error(f"{where} answered with nothing. Try again.", status, "down", maybe_billed=True)
+            raise self.error(f"{where} responded with nothing. Try again.", status, "down", maybe_billed=True)
         data = _parsed(raw)
         if fault := _fault(data):
             raise self.refusal(_code(fault), _words({"error": fault}), inside=True)
         if not isinstance(data, dict if self.method == "POST" else (dict, list)):
             hint = " (for a service like this, it often ends in /v1)" if self.method == "POST" else ""
-            raise self.error(f"{where} answered with something OIV cannot read. Make sure the address is right{hint}.", status,
+            raise self.error(f"{where} responded with something OIV cannot read. Make sure the address is right{hint}.", status,
                              maybe_billed=True)
         return data
 
@@ -650,7 +650,7 @@ class Upstream:
             raise trouble
 
     def _silent(self) -> WireError:
-        return self._call.error(f"{self._call.address.where} fell silent for {self._call.seconds:g} s in the middle of its answer. Try again later.",
+        return self._call.error(f"{self._call.address.where} fell silent for {self._call.seconds:g} s in the middle of its response. Try again later.",
                                 kind="timeout", maybe_billed=True)
 
     def close(self) -> None:

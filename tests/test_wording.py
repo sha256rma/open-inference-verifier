@@ -21,7 +21,7 @@ def test_a_strong_negative_result_reads_as_a_difference(reference):
 
 @pytest.mark.parametrize("db", [0.0, 2.9, -2.9, None])
 def test_a_weak_or_missing_result_reads_as_not_enough(reference, db):
-    assert verdict(reference, db, label_at=3.0).text == "Not enough answers yet"
+    assert verdict(reference, db, label_at=3.0).text == "Not enough responses yet"
 
 
 def test_readings_that_too_few_other_sessions_could_weigh_are_not_called_too_few_answers(reference):
@@ -43,7 +43,7 @@ def test_sessions_without_a_reference_and_the_reference_itself_say_so(reference)
 def test_distance_is_worded_per_mechanism():
     assert distance("text-audit", 8.2717, 2.772, {}) == "8.27 against a mark of 2.77"
     assert distance("first-token", 0.3127, 0.1548, {}) == "0.313 nats against a mark of 0.155"
-    assert distance("token-count", 170, 0, {"compared": 170}) == "170 of 170 questions"
+    assert distance("token-count", 170, 0, {"compared": 170}) == "170 of 170 prompts"
     assert distance("text-audit", None, 2.772, {}) == ""
 
 

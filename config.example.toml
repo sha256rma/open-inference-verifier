@@ -18,7 +18,7 @@ port = 8740
 # Without it, the rules that ship with the program run.
 #rules = "~/.config/oiv/rules.toml"
 # Shows the admin pages, Verification mechanisms and Attack. Without it their addresses
-# answer "not found".
+# respond with "not found".
 #admin = true
 
 # Sessions of open models that OpenCode saved. OIV opens its database read-only.
@@ -30,9 +30,9 @@ adapter = "opencode"
 #[[source]]
 #name = "past-sessions"
 #runs = "/path/to/sessions/runs"
-# The question file gives each question its text and each test its request settings.
+# The prompt file gives each prompt its text and each test its request settings.
 #questions = "/path/to/sessions/questions.json"
-# The model the sessions asked for. Without it, OIV takes the model most answers reported.
+# The model the sessions asked for. Without it, OIV takes the model most responses reported.
 #model = "model-name"
 # Details of each route, for the session page.
 #routes = "/path/to/sessions/routes.json"
@@ -41,7 +41,7 @@ adapter = "opencode"
 # The platform the studio lists these sessions under, opencode, routstr or openrouter.
 # Without it, the other settings of the source decide (spec/probe-runs.md).
 #platform = "routstr"
-# Request settings per test, where they differ from the question file.
+# Request settings per test, where they differ from the prompt file.
 #settings = { t1 = { temperature = 1.0, max_tokens = 16 } }
 
 # Another folder, flat this time, with sessions that all went through one router.
@@ -50,13 +50,13 @@ adapter = "opencode"
 #runs = "/path/to/direct/runs"
 #via = "openrouter"
 
-# Answers that came with a proof, one folder for each, and the program that verifies them
+# Responses that came with a proof, one folder for each, and the program that verifies them
 # (spec/proofs.md). The table holds the fingerprints you trust, under the names the verifier
 # knows them by. Take them from the model's maker or from somebody else you trust, and never
-# from the host. Without them a proof that holds says nothing about which model answered.
+# from the host. Without them a proof that holds says nothing about which model responded.
 # Toys are small models for trying a proof system out. A proof of one never counts.
 #[[source]]
-#name = "proved-answers"
+#name = "proved-responses"
 #adapter = "proofs"
 #runs = "/path/to/proofs"
 #verifier = "/path/to/open-inference-verifier/verifiers/flashprove-2"
@@ -73,7 +73,7 @@ adapter = "opencode"
 #url = "https://service.example/references"
 #token_file = "~/.config/oiv/service-token"
 
-# A reference holds answers from a source you trust, for one model (spec/reference.md). A
+# A reference holds responses from a source you trust, for one model (spec/reference.md). A
 # reference you build in the studio needs no entry here. OIV pairs a session with the first
 # reference listed for its model and reasoning mode. OIV reads this one in place from
 # probe-run files.
@@ -85,7 +85,7 @@ adapter = "opencode"
 #model = "model-name"
 #adapter = "probe-runs"
 #reference_run = "/path/to/sessions/runs/ref/maker.jsonl"
-# Honest runs hold more samples of the same source. One that holds 30 answers to a question
+# Honest runs hold more samples of the same source. One that holds 30 responses to a prompt
 # or more, in the median, is a scale of its own (spec/evidence.md).
 #honest_runs = ["/path/to/sessions/runs/self1/maker.jsonl", "/path/to/sessions/runs/self2/maker.jsonl"]
 #questions = "/path/to/sessions/questions.json"
@@ -93,14 +93,14 @@ adapter = "opencode"
 # command weighs its readings by this list.
 #same_service = ["generic:api.example.com", "openrouter:Example"]
 # The seed fixes how OIV splits the reference in halves, for the first-token note and for the
-# replay command. The scale places equal answers by a seed of its own, which every report
+# replay command. The scale places equal responses by a seed of its own, which every report
 # keeps (spec/evidence.md).
 #seed = 1
 # A mechanism can split with a seed of its own.
 #seeds = { first-token = 1 }
 
 # A reference kept as a folder, here one built from weights run on a machine of your own.
-# The folder says what its answers are. So kind, weights and model, when given, must agree
+# The folder says what its responses are. So kind, weights and model, when given, must agree
 # with it. label and same_service are yours to set.
 #[[reference]]
 #id = "other-model.own-gpu"
@@ -125,7 +125,7 @@ adapter = "opencode"
 
 # Score files an earlier scoring run left behind, made with the older reading
 # (spec/reading.md). The validate command scores the same sessions again, with the same
-# number of answers per test, and lists every difference.
+# number of responses per test, and lists every difference.
 #[[validation]]
 #reference = "model-name.maker-api"
 #source = "past-sessions"

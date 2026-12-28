@@ -120,7 +120,7 @@ def test_what_keeps_a_pass_from_counting_is_named(run, marks, weak):
 
 def test_a_sampled_answer_is_weak_since_its_seed_is_the_hosts(run):
     (run.folder / "requests").write_text(json.dumps({"seed": "11", "temperature": 256, "limit": 4}))
-    assert run()[1]["weak"] == ["the host chose the seed of a sampled answer"]
+    assert run()[1]["weak"] == ["the host chose the seed of a sampled response"]
 
 
 def test_the_clients_own_lines_on_what_it_verified_against_are_handed_on(run):
@@ -146,7 +146,7 @@ def test_a_proof_about_other_weights_than_the_trusted_ones_is_refused_and_is_no_
 
 @pytest.mark.parametrize("code, line, found, words", [
     (2, "NOT PASSED (one by one)", "not-passed", "accuses nobody"), (4, "ALARM (one by one)", "alarm", "far past its bar"),
-    (6, "CONSISTENT, too few to judge (one by one)", "consistent", "a group of 30 answers"), (5, "PENDING", None, "still due"),
+    (6, "CONSISTENT, too few to judge (one by one)", "consistent", "a group of 30 responses"), (5, "PENDING", None, "still due"),
     (3, "NO VERDICT: the kit is damaged", None, "NO VERDICT: the kit is damaged")])
 def test_each_way_the_client_can_end_has_words_of_its_own(run, code, line, found, words):
     (run.folder / "given" / "end").write_text(f"{code} {line}")

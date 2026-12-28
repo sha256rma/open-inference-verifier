@@ -37,13 +37,13 @@ KEPT_JUDGES = 3
 # For each method, its name, what it does and what a host has to send for it. The text audit reads the answers themselves and
 # is what decides. The other two are notes on what a host reports about itself, and a host can report any number it likes.
 STANDARD = {
-    "token-count": ("Token count", "Compares the token count the host reports for each question with the real model's. It gives a note and decides nothing.",
+    "token-count": ("Token count", "Compares the token count the host reports for each prompt with the real model's. It gives a note and decides nothing.",
                     "Token counts, which every host reports"),
     "first-token": ("First-token probabilities",
-                    "Compares the token probabilities the host reports for the first word of each answer with the real model's. "
+                    "Compares the token probabilities the host reports for the first word of each response with the real model's. "
                     "It gives a note and decides nothing.", "Token probabilities, which some hosts report"),
-    "text-audit": ("Text audit", "Places each answer of the host among the real model's answers to the same question. This mechanism decides.",
-                   "Answers to many questions of the reference"),
+    "text-audit": ("Text audit", "Places each response of the host among the real model's responses to the same prompt. This mechanism decides.",
+                   "Responses to many prompts of the reference"),
 }
 
 
@@ -225,14 +225,14 @@ class Library:
         path = Path(held.entry.questions if held.entry.adapter == "probe-runs" else held.entry.path / "questions.json")
         if not path.is_file():  # a run of probes names its question file, while a folder may hold none
             if held.entry.adapter == "probe-runs":
-                raise ValueError(f"OIV cannot read the questions of {reference.label}.")
+                raise ValueError(f"OIV cannot read the prompts of {reference.label}.")
             return {}
         try:
             tests = json.loads(path.read_text(encoding="utf-8"))["tests"]
             return {q["id"]: (test, q["text"], {k: v for k, v in spec.items() if k != "questions"})
                     for test, spec in tests.items() for q in spec.get("questions", []) if q["id"] in set(reference.questions)}
         except (OSError, TypeError, ValueError, KeyError, AttributeError) as error:
-            raise ValueError(f"OIV cannot read the questions of {reference.label}.") from error
+            raise ValueError(f"OIV cannot read the prompts of {reference.label}.") from error
 
     def judge(self, reference: ReferenceInfo, methods=METHODS) -> Judge:
         """The reference with its methods made ready. The last few stay in memory, since a large one takes seconds."""
@@ -256,7 +256,7 @@ class Library:
             for method, (name, what, needs) in STANDARD.items()]
         for source in self._proof_sources():
             name = proof_id(source.name)
-            found.append(Mechanism(name, "Proof", "Verifies the proof a host sent with its answer. In place of a reference it needs the fingerprints of what you trust.", "A proof, which few hosts send yet",
+            found.append(Mechanism(name, "Proof", "Verifies the proof a host sent with its response. In place of a reference it needs the fingerprints of what you trust.", "A proof, which few hosts send yet",
                                    (PROOF,), Trusted(name, redact(source.name), PROOF), name not in off))
         own = next(s for s in self.sources() if s.id == OWN)
         models = {held.id: held.model for held in self.references()}
@@ -354,13 +354,13 @@ class Library:
         if reference is None:
             return cannot(why)
         if session.ok and session.digest == reference.run_digest:
-            return cannot("These answers come from the reference itself. OIV has nothing to compare them with.")
+            return cannot("These responses come from the reference itself. OIV has nothing to compare them with.")
         if not any(reference.usable.get(method) for method in mechanism.methods):
             return cannot(REFERENCE_LACKS[mechanism.methods[0]] if len(mechanism.methods) == 1 else "The reference holds nothing this can compare.")
         shared = questions & set(reference.questions)
         if shared:
             if session.error:
-                return cannot("OIV could not read this session in full. It compares none of its answers.")
+                return cannot("OIV could not read this session in full. It compares none of its responses.")
             if mechanism.methods == ("first-token",) and not session.with_probabilities:
                 return cannot("The host sent no token probabilities.")
             if mechanism.methods == ("token-count",) and not session.prompt_tokens:
@@ -368,7 +368,7 @@ class Library:
             return Choice(mechanism, reference, "saved")
         if can_ask and self.questions_of(reference):
             return Choice(mechanism, reference, "ask")
-        return cannot(NO_QUESTION if session.ok else "This session holds no answers.")
+        return cannot(NO_QUESTION if session.ok else "This session holds no responses.")
 
 
 def _a_line(mark) -> bool:

@@ -577,7 +577,7 @@ class Gate:
             return
         found, trouble = reading.receipt(), trouble or reading.trouble
         state = FAILED if status >= 400 or trouble else ALLOWED if call.let else PASSED if not call.tag else PAID if whole or reading.done else STOPPED
-        why = trouble or f"The router answered with status {status}." if state == FAILED else call.why
+        why = trouble or f"The router responded with status {status}." if state == FAILED else call.why
         self.keep(call, state, **found, why=why)
         if state not in (PAID, STOPPED):
             return

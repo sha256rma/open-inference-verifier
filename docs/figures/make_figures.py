@@ -114,7 +114,7 @@ def reading(trail, x, y):
     left, right, top, bottom = LEFT, width - RIGHT, TOP, height - BOTTOM
     at = way(trail, left, right, top, bottom)
     end, rest = at["end"]
-    count = f"{len(trail)} answer{'' if len(trail) == 1 else 's'}"
+    count = f"{len(trail)} response{'' if len(trail) == 1 else 's'}"
     return (f'<g transform="translate({x} {y})">' + ground(at, left, right, top, bottom) + lines(at, left, right)
             + text(left + 5, at["upper"] - 6, f"Matches +{LINE}", 14, SECOND, 600) + text(left + 5, at["lower"] + 14, f"Differs \u2212{LINE}", 14, SECOND, 600)
             + pointer(at, trail) + text(end + 9, min(bottom, max(top + 9.0, rest + 4.0)), points(trail[-1]), 15.5, INK, 700)
@@ -128,10 +128,10 @@ def scale():
     for x, name, color, trail in ((left, "Matches", TOWARD_MATCH, MATCHES), (right, "Differs", TOWARD_DIFFER, DIFFERS)):
         out.append(f'<circle cx="{x + LEFT + 5}" cy="{top - 18}" r="5" fill="{color}"/>' + text(x + LEFT + 17, top - 12, name, 17, INK, 700))
         out.append(reading(trail, x, top))
-    out.append(text(left + LEFT, top + CHART[1] + 31, "Two readings of made-up answers. The pointer is measured in points.", 14, SECOND))
-    label = (f"Two readings of made-up answers on the scale, each drawn as the way the pointer took between two dotted lines. "
-             f"The first reaches the upper line, Matches +{LINE}, after {len(MATCHES)} answers. "
-             f"The second reaches the lower line, Differs \u2212{LINE}, after {len(DIFFERS)} answers.")
+    out.append(text(left + LEFT, top + CHART[1] + 31, "Two readings of made-up responses. The pointer is measured in points.", 14, SECOND))
+    label = (f"Two readings of made-up responses on the scale, each drawn as the way the pointer took between two dotted lines. "
+             f"The first reaches the upper line, Matches +{LINE}, after {len(MATCHES)} responses. "
+             f"The second reaches the lower line, Differs \u2212{LINE}, after {len(DIFFERS)} responses.")
     return sheet(top + CHART[1] + 58, label, out)
 
 
@@ -140,8 +140,8 @@ MARGIN = 36
 COLUMN = (W - 2 * MARGIN) / 4
 CHIP, PITCH, ROWS, ACROSS = 14, 20, 5, 6  # a small square stands for one answer
 STEPS = (("A reference is made once", "for each model, from a", "source you trust."),
-         ("A session\u2019s answers are read", "against it, one at a time."),
-         ("Each answer moves a", "pointer on one scale."),
+         ("A session\u2019s responses", "are read against it,", "one at a time."),
+         ("Each response moves a", "pointer on one scale."),
          ("The reading stops at the", "first of two lines, and the", "result goes into a report."))
 
 
@@ -197,16 +197,16 @@ def how_it_works():
     named = lambda y, color, name: f'<circle cx="10" cy="{short(y - 4.8)}" r="3.8" fill="{color}"/>' + text(20, y, name, 14, INK, 600)
     out.append(f'<g transform="translate({short(left)} {short(middle - tall / 2)})">' + ground(at, 0, wide, 0, tall) + lines(at, 0, wide)
                + named(at["upper"] - 6, TOWARD_MATCH, "Matches") + named(at["lower"] + 15, TOWARD_DIFFER, "Differs")
-               + named(at["zero"] + 23, STRONG, CANT_TELL) + text(20, at["zero"] + 42, "when the answers run out between the lines", 14, SECOND)
+               + named(at["zero"] + 23, STRONG, CANT_TELL) + text(20, at["zero"] + 42, "when the responses run out between the lines", 14, SECOND)
                + pointer(at, MATCHES) + "</g>")
     end = middle - tall / 2 + at["end"][1]
     out += [arrow(left + wide + 11, end, 17), report(left + wide + 38, end - 22, TOWARD_MATCH)]
     for number, (x, sentence) in enumerate(zip(columns, STEPS), start=1):
         out.append(text(x, 228, str(number), 16, INK, 700))
         out += [text(x, 252 + 21 * row, words, 15, INK) for row, words in enumerate(sentence)]
-    label = ("A reference is made once for each model, from a source you trust. A session's answers are read against it, one at a time, and each "
-             "answer moves a pointer on one scale. The reading stops at the first of two lines, Matches or Differs, and the result goes into a report. "
-             "It reads Can't tell when the answers run out between the lines.")
+    label = ("A reference is made once for each model, from a source you trust. A session's responses are read against it, one at a time, and each "
+             "response moves a pointer on one scale. The reading stops at the first of two lines, Matches or Differs, and the result goes into a report. "
+             "It reads Can't tell when the responses run out between the lines.")
     return sheet(326, label, out)
 
 
@@ -231,7 +231,7 @@ def decibans():
     out.append(text((at(-20) + at(-3)) / 2, y + 22.5, "Differs from the reference", 15.5, "#FFFFFF", 650, "middle"))
     out.append(text((at(3) + at(20)) / 2, y + 22.5, "Matches the reference", 15.5, "#FFFFFF", 650, "middle"))
     out.append(text(at(0), y - 30, "Not enough", 14.5, ink, 650, "middle"))
-    out.append(text(at(0), y - 12, "answers yet", 14.5, ink, 650, "middle"))
+    out.append(text(at(0), y - 12, "responses yet", 14.5, ink, 650, "middle"))
     for db in (-20, -10, -3, 0, 3, 10, 20):
         out.append(f'<path d="M{at(db):.1f} {y+34}v9" stroke="{ink}" stroke-width="1.4"/>')
         out.append(text(at(db), y + 61, ("+" if db > 0 else "") + (f"{db} dB" if db else "0"), 14, ink, 500, "middle", MONO))
@@ -246,7 +246,7 @@ def decibans():
     out.append(text(at(20), y + 106, "counts for", 13.4, soft, 400, "middle"))
     out.append(text(at(20), y + 124, "20 dB at most", 13.4, soft, 400, "middle"))
     label = ("A reading is weighed in decibans. At minus 3 dB or lower the session differs from the reference, at plus 3 dB or "
-             "higher it matches, and in between there are not enough answers yet. One reading counts for 20 dB at most.")
+             "higher it matches, and in between there are not enough responses yet. One reading counts for 20 dB at most.")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{esc(label)}">'
             f'<title>{esc(label)}</title>{"".join(out)}</svg>\n')
 

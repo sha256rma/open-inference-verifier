@@ -1,46 +1,46 @@
 # References
 
-A reference is a set of answers from a source you trust, for one model. It also holds honest
+A reference is a set of responses from a source you trust, for one model. It also holds honest
 runs of the same source. OIV measures every session against a reference. A result says only
 what its reference can support.
 
 ## Kinds
 
-| Kind | What the answers are | What a result can say |
+| Kind | What the responses are | What a result can say |
 |---|---|---|
-| `maker-api` | Answers from the maker's own service. | How close a host's answers come to that service. It cannot show which weights a host runs. A host can differ through the software around the same weights. |
-| `trusted-host` | Answers from a host that whoever built the reference trusts. | How close a host's answers come to that host's. It cannot show which weights either host runs. |
-| `own-gpu` | Answers from weights that run on a machine the reference's builder controls. The answers name the weights by their hash. | How close a host's answers come to what those weights answer. It cannot speak for other weights, or for prompts unlike the ones the reference holds. |
+| `maker-api` | Responses from the maker's own service. | How close a host's responses come to that service. It cannot show which weights a host runs. A host can differ through the software around the same weights. |
+| `trusted-host` | Responses from a host that whoever built the reference trusts. | How close a host's responses come to that host's. It cannot show which weights either host runs. |
+| `own-gpu` | Responses from weights that run on a machine the reference's builder controls. The responses name the weights by their hash. | How close a host's responses come to what those weights give. It cannot speak for other weights, or for prompts unlike the ones the reference holds. |
 
 A reference of kind `own-gpu` must name the hash of its weights as `weights`. OIV refuses it
 without one. OIV refuses a reference of any other kind. Both rules hold for a reference
 folder and for a `[[reference]]` entry in the config, whichever adapter reads it.
 
 The studio saves a reference it builds as a folder in `references` in its data folder. It
-gives the kind `trusted-host` when the answers came from a router host, a server you named
+gives the kind `trusted-host` when the responses came from a router host, a server you named
 or a past session.
 
 ## Honest runs
 
-An honest run is a second, separate sample of answers from the reference's own source. You
+An honest run is a second, separate sample of responses from the reference's own source. You
 collect it the way you collect a session. Two samples from one source differ by chance, and
 honest runs show by how much.
 
-- The text audit places a session's answers among the reference's own answers and needs no
-  honest run for that. An honest run with 30 answers to a question or more, in the median,
+- The text audit places a session's responses among the reference's own responses and needs no
+  honest run for that. An honest run with 30 responses to a prompt or more, in the median,
   forms a scale of its own. The pointer stands where the highest
   scale does ([evidence.md](evidence.md)).
 - The `first-token` note sets its mark at 3 times the largest distance an honest sample
   shows.
 - The older reading behind `oiv replay` measures a session's distance in units of the spread
-  of the honest runs. It cuts each run to the number of answers per question the session
+  of the honest runs. It cuts each run to the number of responses per prompt the session
   has. It uses the runs when two or more remain after OIV takes out the session itself.
   Otherwise it uses samples drawn from the reference itself ([reading.md](reading.md)).
 
 OIV scores a session that is one of a reference's honest runs like any other session. It
 leaves that session out of its own baseline. OIV does not score a session that is the
-reference's own run. OIV knows a run by its answers. Two sessions make one run when they hold
-the same questions and answers in the same order. The file's place and name do not matter.
+reference's own run. OIV knows a run by its responses. Two sessions make one run when they hold
+the same prompts and responses in the same order. The file's place and name do not matter.
 
 ## The service list
 
@@ -51,7 +51,7 @@ stands on the other side. Readings weigh 0 dB until both sides hold sessions.
 
 ## Seeds
 
-`seed` fixes how a mechanism splits the reference's answers in halves. The same session then
+`seed` fixes how a mechanism splits the reference's responses in halves. The same session then
 gets the same reading on every run. `seeds` gives a mechanism a seed of its own under the
 mechanism's name. The `text-audit` and `first-token` mechanisms each read their own entry and
 fall back on `seed`. The `token-count` mechanism splits nothing and reads no seed.
@@ -60,7 +60,8 @@ fall back on `seed`. The `token-count` mechanism splits nothing and reads no see
 
 A reference with `adapter = "folder"` in the config comes as a folder, and the config's `path`
 names it. It needs `reference.json` and `answers.jsonl`. `honest/`, `questions.json` and
-`altered/` are optional, and a folder without them is a whole reference.
+`altered/` are optional, and a folder without them is a whole reference. The names of files and
+fields keep older words. In them `answers` means responses and `questions` means prompts.
 
 ```text
 other-model.own-gpu/
@@ -101,33 +102,33 @@ other-model.own-gpu/
 | `id` | The reference's name, as text. | refused |
 | `label` | The words that finish a result, as in "Matches the published weights". | the id |
 | `kind` | `maker-api`, `trusted-host` or `own-gpu`. | refused |
-| `model` | The model the answers came from, as text. | refused |
+| `model` | The model the responses came from, as text. | refused |
 | `weights` | The hash of the weights that ran, as text. | refused for `own-gpu` |
 | `seed` | A whole number. | 0 |
 | `seeds` | A seed per mechanism name, each a whole number. | none |
-| `reasoning` | `true` when the answers came with reasoning on, and `false` when not. | `false` |
+| `reasoning` | `true` when the responses came with reasoning on, and `false` when not. | `false` |
 | `same_service` | The service list, as a list of text. | empty |
-| `source` | Facts about where the answers came from, in a table of any shape. | empty |
+| `source` | Facts about where the responses came from, in a table of any shape. | empty |
 | `tests` | For each test, a table of request settings, each a number. Under `statistics` it lists the statistics the text audit uses for the test. | refused |
 
-A question belongs to the test its id starts with. `t1-fruit` belongs to test `t1`.
+A prompt belongs to the test its id starts with. `t1-fruit` belongs to test `t1`.
 
 | Statistic | What it compares |
 |---|---|
-| `one-word` | The first word of each answer, without case and without punctuation or symbols at its edges, as a distribution over words. |
-| `first-word` | The first word of each answer, lowercased and cut at 24 characters, as a distribution over words. |
-| `hamming-50` | The first 50 characters of each answer, place by place. |
-| `hamming-full` | The first 1000 characters of each answer, place by place. |
+| `one-word` | The first word of each response, without case and without punctuation or symbols at its edges, as a distribution over words. |
+| `first-word` | The first word of each response, lowercased and cut at 24 characters, as a distribution over words. |
+| `hamming-50` | The first 50 characters of each response, place by place. |
+| `hamming-full` | The first 1000 characters of each response, place by place. |
 
-OIV holds a folder to these shapes when it loads it, and every line of its answer files too.
+OIV holds a folder to these shapes when it loads it, and every line of its response files too.
 It refuses a file that breaks one. The refusal names the file and the field, and the line
-too for an answer file. `statistics` may name the four statistics of this table and no
+too for a response file. `statistics` may name the four statistics of this table and no
 other. `null` counts as left out for `weights` and for a request setting. A whole number may
 carry a point, as `12.0`.
 
 ### `answers.jsonl`
 
-One line per answer, in the order the answers arrived.
+One line per response, in the order the responses arrived.
 
 ```jsonl
 {"q": "t1-fruit", "a": "Pear", "pt": 12, "first": {"Pe": -0.1, "Apple": -2.5}}
@@ -138,16 +139,16 @@ One line per answer, in the order the answers arrived.
 
 | Field | What it holds | When left out |
 |---|---|---|
-| `q` | The question's id, as text. | refused |
-| `a` | The answer text. | an empty answer |
-| `pt` | The prompt tokens the source counted, a whole number. | the answer takes no part in the token count |
-| `first` | The tokens the source listed for the first place in the answer, each with its log probability in nats. | the answer takes no part in `first-token` |
+| `q` | The prompt's id, as text. | refused |
+| `a` | The response text. | an empty response |
+| `pt` | The prompt tokens the source counted, a whole number. | the response takes no part in the token count |
+| `first` | The tokens the source listed for the first place in the response, each with its log probability in nats. | the response takes no part in `first-token` |
 
 Each line is one JSON object. OIV skips blank lines. `null` counts as left out for `a`,
 `pt` and `first`. A log probability must be a number, and OIV refuses `NaN` and `Infinity`.
 
 The four lines show the format and are far too few to score with. The text audit leaves out a
-question with fewer than 8 reference answers.
+prompt with fewer than 8 reference responses.
 
 ### `honest/run-1.jsonl`
 
@@ -161,10 +162,10 @@ name without `.jsonl` names the run.
 
 ### `questions.json`
 
-The text and the settings of each question, in the format of a
-[question file](probe-runs.md#the-question-file). The studio needs it to ask a host the same
-questions. It uses them for a session with no answers to them and for live calls. The file is
-optional. A reference without it still measures a session that holds such answers.
+The text and the settings of each prompt, in the format of a
+[prompt file](probe-runs.md#the-prompt-file). The studio needs it to send a host the same
+prompts. It uses them for a session with no responses to them and for live calls. The file is
+optional. A reference without it still measures a session that holds such responses.
 
 ```json
 {
@@ -192,13 +193,13 @@ optional. A reference without it still measures a session that holds such answer
 
 | Field | What it holds | When left out |
 |---|---|---|
-| `name` | The name of the set of questions, as text. | the file's name without `.json` |
+| `name` | The name of the set of prompts, as text. | the file's name without `.json` |
 | `tests` | For each test, its request settings, its `statistics` and its `questions`. | refused |
-| `temperature`, `max_tokens` | The settings the test asks each question with, each a number. | refused |
+| `temperature`, `max_tokens` | The settings the test sends each prompt with, each a number. | refused |
 | `statistics` | The statistics of the test, as in `reference.json`. | the ones that go with the test's name, or none |
-| `questions` | The `id` and the `text` of each question. The id matches the `q` of its answers. | refused |
+| `questions` | The `id` and the `text` of each prompt. The id matches the `q` of its responses. | refused |
 
-A host that knows the questions beforehand could prepare for them. Keep the file from the
+A host that knows the prompts beforehand could prepare for them. Keep the file from the
 hosts you mean to ask.
 
 ### `altered/smaller-model--other-model-small.jsonl`
@@ -216,7 +217,7 @@ optional.
 The file's name starts with the kind of the change and two hyphens. What follows, without
 `.jsonl`, names the change.
 
-| Kind | What answered in place of the model |
+| Kind | What responded in place of the model |
 |---|---|
 | `smaller-model` | A smaller model under this model's name. |
 | `4-bit` | The same weights, rounded to 4 bits. |
@@ -227,7 +228,7 @@ The file's name starts with the kind of the change and two hyphens. What follows
 | `honest-elsewhere` | The model itself on other serving software. This is no attack. |
 
 A run of the kind `honest-elsewhere` is honest. The text audit reads it as an honest setup
-when it holds 30 answers to a question or more, in the median. Answers that match it match
+when it holds 30 responses to a prompt or more, in the median. Responses that match it match
 ([evidence.md](evidence.md)). The Attack page does not offer it. No mechanism reads the
 other kinds, so they change no result.
 
@@ -244,19 +245,19 @@ does not start with a kind and two hyphens.
 | `model` | The model. OIV pairs a session with the first reference listed for its model and reasoning mode. | required |
 | `adapter` | `folder` or `probe-runs`. | `folder` |
 | `path` | The folder, for the `folder` adapter. | required for `folder` |
-| `reference_run` | The file of reference answers, for the `probe-runs` adapter. | required for `probe-runs` |
+| `reference_run` | The file of reference responses, for the `probe-runs` adapter. | required for `probe-runs` |
 | `honest_runs` | The files of the honest runs, for the `probe-runs` adapter. | no honest runs |
-| `questions` | The question file, for the `probe-runs` adapter. | each test takes the statistics that go with its name |
+| `questions` | The prompt file, for the `probe-runs` adapter. | each test takes the statistics that go with its name |
 | `same_service` | The service list. | the folder's list, or empty for `probe-runs` |
 | `seed`, `seeds` | The seeds, for the `probe-runs` adapter. | 0 and none |
 | `weights` | The hash of the weights, shown with the reference. | the folder's hash, or none for `probe-runs`, where `own-gpu` needs it |
 
-A folder says what its answers are. For a folder reference, `kind`, `weights` and `model`
+A folder says what its responses are. For a folder reference, `kind`, `weights` and `model`
 come from the folder's `reference.json`. OIV refuses an entry that gives another value for
 one of them, because the kind decides the words a result may use. OIV compares model names
 without a maker's prefix and without regard to case. `label` and `same_service` are yours to
 set. Each comes from the folder when the entry leaves it out. The mechanisms take `tests`,
-`seed`, `seeds` and the answers from the folder. Pairing takes the reasoning mode from there
+`seed`, `seeds` and the responses from the folder. Pairing takes the reasoning mode from there
 too. OIV keeps the reference's results under the entry's `id`.
 
 When it reads the config, OIV refuses an entry with a setting not in this table. It also
@@ -266,18 +267,18 @@ refuses a value of the wrong type. This holds for every section.
 
 With `adapter = "probe-runs"`, OIV reads a reference in place from files in the format of
 [probe-runs.md](probe-runs.md). It makes no copy. `reference_run` names the file of reference
-answers, `honest_runs` the files of the honest runs and `questions` the question file.
+responses, `honest_runs` the files of the honest runs and `questions` the prompt file.
 
 - A file that one of these three settings names has to exist. OIV refuses the reference
   otherwise, since silently leaving out a file would change what OIV holds a session against.
-- OIV leaves out failed lines. The tests are the ones the reference answered.
-- A test takes its statistics from the question file. When the file lists none, test `t1`
+- OIV leaves out failed lines. The tests are the ones the reference holds responses to.
+- A test takes its statistics from the prompt file. When the file lists none, test `t1`
   takes `one-word`, `t2` takes `hamming-50`, `t3` takes `hamming-50` and `first-word`,
   and `t4` takes `hamming-full`. A test with another name and no list stays out of the
   text audit.
-- The reference counts as a reasoning reference when more than half of its answers report
+- The reference counts as a reasoning reference when more than half of its responses report
   reasoning tokens.
-- OIV shows the session that holds the answers of `reference_run`, in the same order, as the
+- OIV shows the session that holds the responses of `reference_run`, in the same order, as the
   reference. It does not score that session.
 
 ## References from a reference service
@@ -288,13 +289,13 @@ A reference service hands out reference folders over https to whoever holds its 
 belongs to this repository. The command contacts only the address you give it. The studio
 fetches the same way from a trusted source you add on its Verification mechanisms page.
 
-### What a service answers
+### What a service responds
 
 A service has one address. The list of references lives there. OIV sends every request as a
 `GET`. It carries the token in an `Authorization` header, as the word `Bearer`, a space and
 the token. The program names itself in a `User-Agent` header, as `oiv`.
 
-| Request | Answer |
+| Request | Response |
 |---|---|
 | the address | The list of references, as JSON. |
 | the address, then `/`, an id, `/` and a file's path | The bytes of that file. |
@@ -373,8 +374,8 @@ made. Where it cannot put an earlier copy back, the refusal says where it keeps 
   service sends the token back, the refusal shows `[token]` in its place.
 - A list or a `reference.json` with the token in one of its names. A name goes into requests
   and onto the screen.
-- A service that answers too slowly. The command waits 30 s to connect and 30 s for each
-  piece of an answer. One request gets 120 s. One fetch gets 900 s in all.
+- A service that responds too slowly. The command waits 30 s to connect and 30 s for each
+  piece of a response. One request gets 120 s. One fetch gets 900 s in all.
 - A list with no references in it, and an id given to `--only` that the list does not
   have.
 - An id that fails the plain-name rule. A plain name holds letters, digits, dots, dashes and

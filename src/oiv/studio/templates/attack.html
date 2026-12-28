@@ -3,7 +3,7 @@
 <script src="/static/attack.js?v={{ version }}" defer></script>{% endblock %}
 
 {# Where the honest sessions come from. `picked` says how the ones after the whole runs were made. #}
-{% macro whence(runs, picked) %}{{ ui.info(("These sessions come from " ~ words.plural(runs, "honest run") ~ ", first whole, then " ~ picked ~ ". OIV compares no session with itself. So few runs cannot show all that changes over time.") if runs else "OIV found no honest run to use. It took these sessions from the reference itself and compares each with the rest of it. The model gave all these answers at the same time, so they show nothing that changes over time.") }}{% endmacro %}
+{% macro whence(runs, picked) %}{{ ui.info(("These sessions come from " ~ words.plural(runs, "honest run") ~ ", first whole, then " ~ picked ~ ". OIV compares no session with itself. So few runs cannot show all that changes over time.") if runs else "OIV found no honest run to use. It took these sessions from the reference itself and compares each with the rest of it. The model gave all these responses at the same time, so they show nothing that changes over time.") }}{% endmacro %}
 
 {# A note. Its sessions on one line, with the mark across it. #}
 {% macro sheet(r, busy) %}
@@ -62,22 +62,22 @@
       </div>
       <h2 id="how">What the host does</h2>
       <div class="choices" role="radiogroup" aria-labelledby="how">
-        {{ attack_choice("other", "Another model answers", "Every call goes to a model other than the one sold.", disabled=not others) }}
+        {{ attack_choice("other", "Another model responds", "Every call goes to a model other than the one sold.", disabled=not others) }}
         {{ attack_choice("some", "Some calls go to another model", "The rest still go to the real one.", disabled=not others) }}
-        {% if copies %}{{ attack_choice("copy", "An altered copy answers", "A changed version of the real model takes every call.") }}{% endif %}
-        {{ attack_choice("saved", "The host repeats a saved answer", "The host answers each question once. Later calls get that answer again.") }}
+        {% if copies %}{{ attack_choice("copy", "An altered copy responds", "A changed version of the real model takes every call.") }}{% endif %}
+        {{ attack_choice("saved", "The host repeats a saved response", "The host responds to each prompt once. Later calls get that response again.") }}
       </div>
       {% if others %}
-      <label class="field for-models"><span>Whose answers</span><select name="other">{% for o in others %}<option value="{{ o.key }}"{% if o.key == chosen.other %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
+      <label class="field for-models"><span>Whose responses</span><select name="other">{% for o in others %}<option value="{{ o.key }}"{% if o.key == chosen.other %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
       <label class="field for-share"><span>Calls that go there <output class="soft"><span id="share-now">{{ chosen.share }}</span>%</output></span><input class="slider" type="range" name="share" min="1" max="100" value="{{ chosen.share }}" data-shows="#share-now"></label>
       {% else %}
-      <p class="small soft">No other model answered these questions yet. A past session of another model with the same questions would bring them.</p>
+      <p class="small soft">No other model responded to these prompts yet. A past session of another model with the same prompts would bring them.</p>
       {% endif %}
       {% if copies %}
       <label class="field for-copies"><span>Which copy</span><select name="copy">{% for c in copies %}<option value="{{ c.key }}"{% if c.key == chosen.copy %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
       {% endif %}
       <button class="button main wide large" type="submit" name="do" value="run"{% if state == "running" %} disabled{% endif %}>Run the attack</button>
-      <p class="under small soft">It uses answers saved here. OIV sends nothing.</p>
+      <p class="under small soft">It uses responses saved here. OIV sends nothing.</p>
     </form>
 
     <section class="box shown" aria-label="Result">
@@ -89,7 +89,7 @@
       <h2>{{ chosen.name }}. <span class="soft">{{ chosen.said }}.</span></h2>
       {% if note %}
       <p class="small soft">What a host reports about itself decides nothing, so this mark changes no outcome.</p>
-      <ul class="legend"><li data-lane="honest">Real model {% if result %}{{ whence(result.runs, "in random halves") }}{% else %}{{ ui.info("Sessions with answers from the real model.") }}{% endif %}</li><li data-lane="attacked">Attacked</li><li data-lane="own">This session</li></ul>
+      <ul class="legend"><li data-lane="honest">Real model {% if result %}{{ whence(result.runs, "in random halves") }}{% else %}{{ ui.info("Sessions with responses from the real model.") }}{% endif %}</li><li data-lane="attacked">Attacked</li><li data-lane="own">This session</li></ul>
       {% if result %}{{ sheet(result, state == "running") }}{% endif %}
       {% endif %}
       {% if state == "running" %}
@@ -105,8 +105,8 @@
         <input type="hidden" name="report" value="{{ report.id }}"><input type="hidden" name="run" value="{{ job.id }}">
         <div class="table-wrap"><table class="by-line">
           <thead>
-            <tr><th scope="col" rowspan="2">Line {{ ui.info("How far the pointer has to move, either way, before a reading stops.") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.honest, "honest session") }} {{ whence(table.runs, "as random picks of their answers") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.attacked, "attacked session") }}</th></tr>
-            <tr>{% for side in ("honest", "attacked") %}{% for kind in ("match", "differs", "unclear") %}<th scope="col" class="number"><span class="ends-dot" data-ends="{{ kind }}" title="{{ words.OUTCOMES[kind] }}"></span><span class="hidden-text">{{ words.OUTCOMES[kind] }}</span></th>{% endfor %}<th scope="col" class="number">Answers{% if loop.first %} {{ ui.info("How many answers half of the readings needed at most, and how many the longest one took.") }}{% endif %}</th>{% endfor %}</tr>
+            <tr><th scope="col" rowspan="2">Line {{ ui.info("How far the pointer has to move, either way, before a reading stops.") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.honest, "honest session") }} {{ whence(table.runs, "as random picks of their responses") }}</th><th scope="colgroup" colspan="4">{{ words.plural(table.attacked, "attacked session") }}</th></tr>
+            <tr>{% for side in ("honest", "attacked") %}{% for kind in ("match", "differs", "unclear") %}<th scope="col" class="number"><span class="ends-dot" data-ends="{{ kind }}" title="{{ words.OUTCOMES[kind] }}"></span><span class="hidden-text">{{ words.OUTCOMES[kind] }}</span></th>{% endfor %}<th scope="col" class="number">Responses{% if loop.first %} {{ ui.info("How many responses half of the readings needed at most, and how many the longest one took.") }}{% endif %}</th>{% endfor %}</tr>
           </thead>
           <tbody>
             {% for row in table.rows %}

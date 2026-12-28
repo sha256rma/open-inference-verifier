@@ -147,7 +147,7 @@ def finding(part: dict) -> str:
     """What one mechanism measured, in one or two short sentences. `part` is a part of a report."""
     # An older report gives a distance for the text audit, with no unit that says points, and it is read as a distance further down.
     if part["method"] == "text-audit" and part.get("unit") == "points" and part["value"] is not None and part["outcome"] != "cannot":
-        read = plural(part["answers"], "answer")
+        read = plural(part["answers"], "response")
         if part["outcome"] in ("match", "differs"):
             return f"Enough after {read}, at {points(part['value'])} points."
         return f"{part['why']} The pointer stood at {points(part['value'])} points after {read}."
@@ -157,12 +157,12 @@ def finding(part: dict) -> str:
         detail, differing = part["detail"], int(part["value"])
         compared = detail.get("compared", 0)
         if not differing:
-            return f"The count matches on {'all ' if compared > 1 else ''}{plural(compared, 'question')}."
-        text = f"The count differs on {number(differing)} of {plural(compared, 'question')}"
+            return f"The count matches on {'all ' if compared > 1 else ''}{plural(compared, 'prompt')}."
+        text = f"The count differs on {number(differing)} of {plural(compared, 'prompt')}"
         first = next(iter((detail.get("examples") or {}).values()), None)
         text += f", for example {first[1]} where the real model counts {first[0]}." if first else "."
         return text + (f" OIV allows up to {number(int(part['mark']))}." if part["mark"] else "")
-    return f"Distance {distance(part['value'])}. Answers of the real model stay under {distance(part['mark'])}."
+    return f"Distance {distance(part['value'])}. Responses of the real model stay under {distance(part['mark'])}."
 
 
 # What keeps a proof from counting for a model, by the words `proofs.lacks` has for it. Each says what was found and what is missing.
@@ -170,24 +170,24 @@ PROOF_LACKS = {
     "host": "The proof holds, but only for what the host sent with it. Your settings file names no model you trust.",
     "unused": "The proof holds, but its verifier did not say that it compared it with the model you trust.",
     "other": "The proof covers another model than the one you trust. It proves nothing about the model you trust.",
-    "consistent": "The answer fits what the proof commits to, but one answer is too few to judge.",
-    "not-passed": "The verifier accepts the proof, but the answer did not pass. That accuses nobody.",
-    "alarm": "The verifier accepts the proof, but the answer lies far past the bar it sets.",
+    "consistent": "The response fits what the proof commits to, but one response is too few to judge.",
+    "not-passed": "The verifier accepts the proof, but the response did not pass. That accuses nobody.",
+    "alarm": "The verifier accepts the proof, but the response lies far past the bar it sets.",
 }
 PROOF_WEAK = {"toys allowed": "The proof holds with toys allowed, and a toy never counts for a model."}  # by what a verifier calls weak
-ONE_ANSWER = "A proof speaks for this one answer and says nothing about other answers of the same host."
+ONE_ANSWER = "A proof speaks for this one response and says nothing about other responses of the same host."
 
 
 def proved(part: dict, outcome: str) -> str:
     """What a proof says of one answer, and what it does not say. `part` is the proof's part of a report."""
     lacks, weak = part["detail"].get("lacks"), part["detail"].get("weak")
     if outcome == "differs":
-        said = ["The proof does not hold for this answer. OIV cannot say why."]
+        said = ["The proof does not hold for this response. OIV cannot say why."]
     elif not isinstance(lacks, list):  # a report from before a proof was held against what its owner trusts
         said = ["The proof held, but this report does not say what OIV compared it with." if outcome == "match" else
                 "This report does not say what kept the proof from counting."]
     elif outcome == "match":
-        said = ["The proof holds for the model you trust. This answer fits that model, within the limits its verifier names."]
+        said = ["The proof holds for the model you trust. This response fits that model, within the limits its verifier names."]
     else:
         said = [PROOF_LACKS[one] for one in lacks if one in PROOF_LACKS]
         said += [PROOF_WEAK.get(one) or f"The proof holds, but its verifier names a limit that keeps it from counting ({one.rstrip('. ')})."
@@ -210,20 +210,20 @@ def conclusion(report: dict) -> str:
         return (f"OIV found a difference from {' and '.join(labels) or 'what it compared with'}. It cannot say why. "
                 "The host may run another version, another setup or another model.")
     if not decides and report["mechanisms"]:
-        return "Nothing you chose reads the answers themselves. What a host says about itself decides nothing."
+        return "Nothing you chose reads the responses themselves. What a host says about itself decides nothing."
     if any(part["outcome"] == "not-enough" for part in decides):
-        return "The answers ran out before the evidence was enough."
+        return "The responses ran out before the evidence was enough."
     return "OIV had too little to compare."
 
 
 # Why a reading passed an answer over, by the words `oiv.evidence` has for it. Answers that came after the stop are no part of it.
-PASSED_OVER = {"failed": "that failed", "a question the reference does not hold": "to questions OIV has nothing to compare with",
-               "asked with other settings": "asked with other settings", "enough of this question": "to questions that already had their share"}
+PASSED_OVER = {"failed": "that failed", "a question the reference does not hold": "to prompts OIV has nothing to compare with",
+               "asked with other settings": "sent with other settings", "enough of this question": "to prompts that already had their share"}
 AFTER_THE_STOP = "after the stop"
 
 
 def passed_over(passed: dict) -> str:
-    """The answers a reading did not count, as in "2 that failed and 3 asked with other settings". Nothing when it counted all it saw."""
+    """The answers a reading did not count, as in "2 that failed and 3 sent with other settings". Nothing when it counted all it saw."""
     return several([f"{number(count)} {PASSED_OVER.get(why, 'for another reason')}" for why, count in passed.items() if why != AFTER_THE_STOP and count])
 
 
@@ -278,5 +278,5 @@ def took(report: dict) -> str:
     if any(part["method"] == "proof" for part in report["mechanisms"]):
         return ""
     if report["outcome"] in ("match", "differs"):
-        return f"Enough after {number(read)} of {plural(total, 'answer')}."
-    return f"Read {'all ' if read == total and total > 1 else ''}{plural(read, 'answer')}." if read == total else f"Read {number(read)} of {plural(total, 'answer')}."
+        return f"Enough after {number(read)} of {plural(total, 'response')}."
+    return f"Read {'all ' if read == total and total > 1 else ''}{plural(read, 'response')}." if read == total else f"Read {number(read)} of {plural(total, 'response')}."

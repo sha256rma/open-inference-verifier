@@ -425,7 +425,7 @@ def discover(source: Source, store=None) -> list[Session]:
     read stops the whole source, with an error that names the file.
     """
     routes = _aside(source, "routes", source.routes, _routes)
-    _aside(source, "question", source.questions, _questions)
+    _aside(source, "prompt", source.questions, _questions)
     sessions = []
     if not source.runs.is_dir():
         return sessions

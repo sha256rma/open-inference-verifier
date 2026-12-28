@@ -9,7 +9,7 @@ from oiv.studio import words
 from oiv.studio.core import Studio, form
 
 # Every key the studio can use, by the name it is kept under: what it is called and what it is for.
-KEYS = {"openrouter": ("OpenRouter", "OIV uses it to ask hosts questions and to build verifications.")}
+KEYS = {"openrouter": ("OpenRouter", "OIV uses it to send prompts to hosts and to build verifications.")}
 
 
 def add(app: FastAPI, studio: Studio) -> None:

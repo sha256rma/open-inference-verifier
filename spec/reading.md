@@ -3,7 +3,7 @@
 This page describes the older reading, the way the program measured before the scale of
 [evidence.md](evidence.md). `oiv replay` still uses all of it and weighs readings in decibans
 with the modules under `src/oiv/score`. `oiv validate` uses its mechanisms. The studio reads
-answers on the scale and weighs nothing in decibans. Of the mechanisms on this page it keeps
+responses on the scale and weighs nothing in decibans. Of the mechanisms on this page it keeps
 the token count and the first-token probabilities, as notes beside the scale
 ([results.md](results.md)).
 
@@ -12,7 +12,7 @@ A reading measures a session against a reference. A rule produces one each time 
 reading in decibans. It then takes a session's result from the weighed readings.
 
 <p align="center">
-  <img src="../docs/figures/decibans.svg" width="100%" alt="A reading is weighed in decibans. At minus 3 dB or lower the session differs from the reference, at plus 3 dB or higher it matches, and in between there are not enough answers yet. One reading counts for 20 dB at most.">
+  <img src="../docs/figures/decibans.svg" width="100%" alt="A reading is weighed in decibans. At minus 3 dB or lower the session differs from the reference, at plus 3 dB or higher it matches, and in between there are not enough responses yet. One reading counts for 20 dB at most.">
 </p>
 
 The other sessions scored against the same reference set the weights of a session's readings.
@@ -29,7 +29,7 @@ measured changes.
 | value | the measured number |
 | unit | what the value is counted in, `questions`, `nats` or `z` |
 | mark | the line the value is compared with |
-| answers | how many answers the reading drew on |
+| responses | how many responses the reading drew on |
 | detail | the numbers behind the value, such as the distance per test |
 
 An outcome of `differs` means the value is over the mark, and `match` means it is not.
@@ -41,9 +41,9 @@ A host reports how many tokens it counted in each prompt. The same model behind 
 chat template counts the same number for the same prompt. A different count on a known prompt
 shows that the host tokenized or wrapped the prompt another way.
 
-For each question, `token-count` takes the count the session reported most often and the count
-the reference reported most often. The value counts the questions where the two differ. The
-mark is 0, so one differing question makes the reading `differs`. A prompt with no reported
+For each prompt, `token-count` takes the count the session reported most often and the count
+the reference reported most often. The value counts the prompts where the two differ. The
+mark is 0, so one differing prompt makes the reading `differs`. A prompt with no reported
 count drops out.
 
 In the studio the same count works as a note. It shows as Same or Not the same and decides
@@ -51,53 +51,53 @@ nothing.
 
 ## First-token probabilities
 
-For a fixed prompt, the probabilities of the first answer token do not depend on sampling. So
+For a fixed prompt, the probabilities of the first response token do not depend on sampling. So
 two requests to the same model report nearly the same numbers. Some hosts return these
-numbers with an answer, and a rule can ask for the answers that came with them.
+numbers with a response, and a rule can ask for the responses that came with them.
 
-- For each question, the reference's values are the median log probability of every token
+- For each prompt, the reference's values are the median log probability of every token
   that at least half of its requests listed. A token stays when that median stands for a
   probability over 1%.
-- A session's distance on a question is the mean gap in nats over those tokens. Each gap
+- A session's distance on a prompt is the mean gap in nats over those tokens. Each gap
   lies between its own median log probability and the reference's. A token the session
   listed in fewer than half of its requests takes the median of the lowest value each
   request listed.
-- A question takes part once the session has 2 requests for it. The value is the mean
-  distance over the questions that take part.
+- A prompt takes part once the session has 2 requests for it. The value is the mean
+  distance over the prompts that take part.
 - The mark is 3 times the largest distance that honest samples show. One kind of sample is
   each of 20 splits of the reference, with one half measured against the other. The other
-  kind is each honest run, cut to the session's number of requests per question. When no
+  kind is each honest run, cut to the session's number of requests per prompt. When no
   honest run is left, 20 samples of the same size drawn from the splits stand in for them.
 
 In the studio this distance is a note as well. [results.md](results.md) says how OIV judges it
-on a few answers.
+on a few responses.
 
 ## Text audit
 
 Under `oiv replay` and `oiv validate` the name `text-audit` stands for the measure that the
-scale replaced. The reference and the session each hold many answers to every question.
-`text-audit` measures how far the session's answers to a question lie from the reference's
-answers to it, as two samples. It sets that against how far apart honest samples land. Testing
+scale replaced. The reference and the session each hold many responses to every prompt.
+`text-audit` measures how far the session's responses to a prompt lie from the reference's
+responses to it, as two samples. It sets that against how far apart honest samples land. Testing
 two samples with the maximum mean discrepancy under a string kernel follows Model Equality
 Testing (Gao, Liang and Guestrin, 2025). That work stands among the
 [sources of evidence.md](evidence.md#sources).
 
-1. A generator started from the reference's seed splits the reference's answers to each
-   question in half, 20 times.
-2. For each split, OIV compares the session's answers to a question with one half. A
-   question takes part when the session has 2 or more answers to it and the reference has
+1. A generator started from the reference's seed splits the reference's responses to each
+   prompt in half, 20 times.
+2. For each split, OIV compares the session's responses to a prompt with one half. A
+   prompt takes part when the session has 2 or more responses to it and the reference has
    8 or more.
-3. The statistics that the reference lists for the question's test say how to compare
-   answers ([reference.md](reference.md)). `one-word` and `first-word` compare the two
+3. The statistics that the reference lists for the prompt's test say how to compare
+   responses ([reference.md](reference.md)). `one-word` and `first-word` compare the two
    distributions of words with the Jensen-Shannon divergence in bits. `hamming-50` and
    `hamming-full` compare the strings place by place, over the first 50 and the first 1000
    characters after leading spaces. They use the unbiased estimate of the squared maximum
    mean discrepancy. Its kernel counts the places where two strings hold the same character.
-4. OIV averages the distances over the questions of a test. That gives one number per
+4. OIV averages the distances over the prompts of a test. That gives one number per
    statistic.
 5. Each number becomes a z-score, its distance from the mean of honest samples in units
    of their spread. The honest samples are the reference's honest runs, each cut to the
-   session's number of answers per question. That needs 2 or more runs without the session
+   session's number of responses per prompt. That needs 2 or more runs without the session
    itself. Otherwise OIV draws 60 samples from the halves of the reference that the session
    is not compared with.
 6. OIV adds the z-scores and divides by the square root of their number. The value is the
@@ -112,7 +112,7 @@ A reading's weight says how much more often its outcome comes up on the referenc
 service than elsewhere. OIV counts both rates from the other sessions scored against the
 same reference.
 
-- A point is a number of answers a rule had taken in, rounded down to a multiple of the
+- A point is a number of responses a rule had taken in, rounded down to a multiple of the
   rule's `every`.
 - At a point, every other session adds the reading the same rule had in force for it
   there. A session that ended before the point adds its last reading. A session whose
@@ -158,7 +158,7 @@ count reduces that problem and does not remove it.
 ## From readings to a result
 
 A session's result comes from one of the latest readings of its rules. OIV does not add the
-weights. Every mechanism reads the same answers, so adding would count the same evidence
+weights. Every mechanism reads the same responses, so adding would count the same evidence
 more than once. Readings that draw on separate evidence would add, and no rule produces
 such readings yet.
 
@@ -185,9 +185,9 @@ unless the rules file sets another value.
 |---|---|
 | Matches, then the reference's label | the result is at or over `label_at` |
 | Differs from, then the reference's label | the result is at or under minus `label_at` |
-| Not enough answers yet | the result is in between, or no reading has a weight yet |
+| Not enough responses yet | the result is in between, or no reading has a weight yet |
 | Not enough other sessions yet | there are readings, and none of the latest has a weight because too few other sessions are scored on the same reference |
-| This session is the reference | the session holds the reference's own answers, in the same order |
+| This session is the reference | the session holds the reference's own responses, in the same order |
 | No reference exists for this model yet | no reference is listed for the session's model and reasoning mode |
 | This file could not be read | the session's file could not be opened, or a line of it holds something the format does not allow |
 

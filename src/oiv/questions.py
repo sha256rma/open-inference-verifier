@@ -86,14 +86,14 @@ def _number(value, least: float) -> bool:
 def _held(tests, where: str) -> dict[str, dict]:
     """The tests of a set, held to what asking and comparing needs. A refusal names the place and what is wrong there."""
     def wrong(what: str) -> QuestionError:
-        return QuestionError(f"OIV cannot use {where} as a question set, because {what}.")
+        return QuestionError(f"OIV cannot use {where} as a prompt set, because {what}.")
 
     if not isinstance(tests, dict):
         raise wrong("it holds no table of tests")
     out, seen = {}, set()
     for test, spec in tests.items():
         if not isinstance(spec, dict) or not isinstance(spec.get("questions"), list):
-            raise wrong(f"test {test} holds no list of questions")
+            raise wrong(f"test {test} holds no list of prompts")
         temperature, longest = spec.get("temperature"), spec.get("max_tokens")
         if not _number(temperature, 0):
             raise wrong(f"test {test} gives no number as its temperature")
@@ -106,18 +106,18 @@ def _held(tests, where: str) -> dict[str, dict]:
         for question in spec["questions"]:
             name, text = (question.get("id"), question.get("text")) if isinstance(question, dict) else (None, None)
             if not isinstance(name, str) or not name:
-                raise wrong(f"a question of test {test} has no id")
+                raise wrong(f"a prompt of test {test} has no id")
             if not name.startswith(f"{test}-"):
                 raise wrong(f"the id {name} does not start with its test and a hyphen, as in {test}-{name}")
             if not isinstance(text, str) or not text.strip():
-                raise wrong(f"question {name} has no text")
+                raise wrong(f"prompt {name} has no text")
             if name in seen:
                 raise wrong(f"it holds {name} twice")
             seen.add(name)
             questions.append({"id": whole(name), "text": whole(text)})
         out[test] = {"temperature": float(temperature), "max_tokens": int(longest), "statistics": list(statistics), "questions": questions}
     if not seen:
-        raise wrong("it holds no question")
+        raise wrong("it holds no prompt")
     return out
 
 
@@ -125,11 +125,11 @@ def _read(path: Path) -> dict:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except OSError as error:
-        raise QuestionError(f"OIV could not read the question file {path} ({reason(error)}).") from None
+        raise QuestionError(f"OIV could not read the prompt file {path} ({reason(error)}).") from None
     except (ValueError, RecursionError):
-        raise QuestionError(f"The question file {path} holds no JSON in UTF-8.") from None
+        raise QuestionError(f"The prompt file {path} holds no JSON in UTF-8.") from None
     if not isinstance(data, dict):
-        raise QuestionError(f"The question file {path} holds no table of tests.")
+        raise QuestionError(f"The prompt file {path} holds no table of tests.")
     return data
 
 
@@ -137,7 +137,7 @@ def load(path: Path) -> QuestionSet:
     """The set in a question file. A file with no name of its own in it is called by its file name."""
     data = _read(path)
     name = data.get("name")
-    return QuestionSet(name if isinstance(name, str) and name else Path(path).stem, _held(data.get("tests"), f"The question file {path}"))
+    return QuestionSet(name if isinstance(name, str) and name else Path(path).stem, _held(data.get("tests"), f"The prompt file {path}"))
 
 
 def save(questions: QuestionSet, path: Path) -> None:
@@ -169,7 +169,7 @@ def of_session(session: Session, limit: int | None = None) -> QuestionSet:
     With a limit, the questions are taken from the session's tests in turns, so that a short set holds something of each.
     """
     if session.questions is None:
-        raise QuestionError("This session keeps no text of its questions, because its source names no question file. OIV cannot ask them "
+        raise QuestionError("This session keeps no text of its prompts, because its source names no prompt file. OIV cannot send them "
                             "again. Name the file as questions under the source in the config.")
     declared = _read(session.questions).get("tests")
     tests: dict[str, dict] = {}
@@ -184,7 +184,7 @@ def of_session(session: Session, limit: int | None = None) -> QuestionSet:
             tests[test] = {**turn.settings, "statistics": spec.get("statistics") if isinstance(spec, dict) else None, "questions": []}
         tests[test]["questions"].append({"id": turn.question, "text": turn.prompt})
     if not tests:
-        raise QuestionError(f"The question file {session.questions} holds none of the questions this session asked, so OIV cannot ask them again.")
+        raise QuestionError(f"The prompt file {session.questions} holds none of the prompts this session sent, so OIV cannot send them again.")
     held = _held(tests, "This session")
     return QuestionSet(getattr(session, "title", None) or session.route, held if limit is None else _in_turns(held, limit))
 
@@ -265,7 +265,7 @@ def _combined(rng: random.Random, wanted: int, known: set[str], form: str, *list
         if _key(text) not in known:
             out.append(text)
     if len(out) < wanted:
-        raise QuestionError(f"The word lists hold at most {total:,} questions of one kind. You asked for {wanted:,} new ones. Ask for fewer.")
+        raise QuestionError(f"The word lists hold at most {total:,} prompts of one kind. You asked for {wanted:,} new ones. Ask for fewer.")
     return out[:max(0, wanted)]
 
 

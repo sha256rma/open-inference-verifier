@@ -83,10 +83,10 @@ def test_a_model_without_a_verification_is_named_and_its_calls_go_on(studio, mon
 
 
 def test_a_verification_that_exists_and_cannot_run_holds_the_calls(studio, monkeypatch):
-    said = told(studio, monkeypatch, can=False, blocker="The reference holds no question to ask.")
+    said = told(studio, monkeypatch, can=False, blocker="The reference holds no prompt to send.")
     assert (said["state"], said["kind"]) == ("held", "error")
-    assert said["said"] == f"OIV cannot verify model-x now. The reference holds no question to ask. OIV holds its calls back. Open {PAGE} to see why."
-    assert told(studio, monkeypatch, can=False, blocker="The reference holds no question to ask.", allowed=True)["state"] == "allowed"
+    assert said["said"] == f"OIV cannot verify model-x now. The reference holds no prompt to send. OIV holds its calls back. Open {PAGE} to see why."
+    assert told(studio, monkeypatch, can=False, blocker="The reference holds no prompt to send.", allowed=True)["state"] == "allowed"
 
 
 def test_a_verified_host_is_told_with_its_model_and_the_words_of_its_report(studio, monkeypatch):

@@ -42,14 +42,14 @@ TOKENS = 5
 SAMPLES = 3
 
 REFERENCE_LACKS = {"token-count": "The reference holds no token counts.", "first-token": "The reference holds no token probabilities.",
-                    SCALE: "The reference holds no answers this can compare."}
+                    SCALE: "The reference holds no responses this can compare."}
 _ANSWERS_LACK = {"token-count": "The host reported no token counts.", "first-token": "The host reported no token probabilities.",
-                 SCALE: "OIV has no answers to compare."}
-_NEEDS_MORE = {"token-count": "It needs one answer with a token count.",
-               "first-token": "It needs two answers to the same question, both with token probabilities."}
-NO_QUESTION = "The reference holds none of these questions."
-RAN_OUT = "The answers ran out before the evidence was enough."
-NONE_READ = "OIV could compare none of these answers."
+                 SCALE: "OIV has no responses to compare."}
+_NEEDS_MORE = {"token-count": "It needs one response with a token count.",
+               "first-token": "It needs two responses to the same prompt, both with token probabilities."}
+NO_QUESTION = "The reference holds none of these prompts."
+RAN_OUT = "The responses ran out before the evidence was enough."
+NONE_READ = "OIV could compare none of these responses."
 
 
 @dataclass(frozen=True)

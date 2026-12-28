@@ -86,7 +86,7 @@ def test_before_guardrails_are_on_the_page_says_what_they_can_cost(client, setti
     guard.turn_off()
     assert call(client).status_code == 200 and not router.questions
     said = words(page(client, LIVE))
-    assert "To verify a host, OIV asks it a few short questions with the key of your call. Verifying costs at most $1.00 an hour." in said
+    assert "To verify a host, OIV sends it a few short prompts with the key of your call. Verifying costs at most $1.00 an hour." in said
     assert re.search(r"One verification costs at most \$0\.\d\d\. OIV spends nothing before you turn Guardrails on\.", said)
     assert not router.questions
     guard.turn_on()
@@ -168,7 +168,7 @@ def test_sessions_of_a_model_are_listed_and_live_now_for_30_seconds():
 def test_a_session_counts_from_when_its_program_last_changed_it():
     now = 1_800_000_000.0
     session = SimpleNamespace(id="long", title="Long", claimed_model=MODEL, ended=now - 3 * HOUR, updated=now - 5)
-    assert live.in_play([session], [], now) == [MODEL], "its last answer is hours old, and its program changed it a moment ago"
+    assert live.in_play([session], [], now) == [MODEL], "its last response is hours old, and its program changed it a moment ago"
     assert live.sessions_of([session], MODEL, now) == [{"id": "long", "title": "Long", "live": True}]
 
 

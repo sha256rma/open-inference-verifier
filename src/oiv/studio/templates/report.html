@@ -42,7 +42,7 @@
           {% if part.reading.passed %}<div><dt>Passed over</dt><dd>{{ part.reading.passed }}</dd></div>{% endif %}
           {% if frame.admin %}
           <div><dt>Lines {{ ui.info("The pointer starts at 0. The reading stops at the first line the pointer reaches.") }}</dt><dd>{{ part.reading.lines }}</dd></div>
-          {% if part.reading.seed %}<div><dt>Seed {{ ui.info("It breaks ties between equally common answers. The same answers, comparison and seed always give the same reading.") }}</dt><dd><code>{{ part.reading.seed }}</code></dd></div>{% endif %}
+          {% if part.reading.seed %}<div><dt>Seed {{ ui.info("It breaks ties between equally common responses. The same responses, comparison and seed always give the same reading.") }}</dt><dd><code>{{ part.reading.seed }}</code></dd></div>{% endif %}
           {% endif %}
         </dl>
       </div>
@@ -87,10 +87,10 @@
       <h2>What OIV compared with</h2>
       {% for held in r.references %}
       <dl class="facts">
-        <div><dt>Answers from</dt><dd>{% if held.there and frame.admin %}<a href="/mechanisms/references/{{ held.id }}">{{ held.label or "Not named" }}</a>{% else %}{{ held.label or "Not named" }}{% endif %}</dd></div>
+        <div><dt>Responses from</dt><dd>{% if held.there and frame.admin %}<a href="/mechanisms/references/{{ held.id }}">{{ held.label or "Not named" }}</a>{% else %}{{ held.label or "Not named" }}{% endif %}</dd></div>
         {% if held.by and frame.admin %}<div><dt>Reference source</dt><dd>{{ held.by }}</dd></div>{% endif %}
         {% if held.holds %}<div><dt>Holds</dt><dd>{{ held.holds }}</dd></div>{% endif %}
-        {% if held.digest and frame.admin %}<div><dt>Fingerprint {{ ui.info("A hash over every answer it holds. Two people with the same fingerprint hold the same answers.") }}</dt><dd><code>{{ held.short }}</code> <button class="icon-button small" type="button" data-copy="{{ held.digest }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
+        {% if held.digest and frame.admin %}<div><dt>Fingerprint {{ ui.info("A hash over every response it holds. Two people with the same fingerprint hold the same responses.") }}</dt><dd><code>{{ held.short }}</code> <button class="icon-button small" type="button" data-copy="{{ held.digest }}" aria-label="Copy the whole fingerprint" title="Copy the whole fingerprint">{{ ui.icon("copy", 16) }}</button></dd></div>{% endif %}
       </dl>
       {% else %}
       {% if r.proofs %}
@@ -114,7 +114,7 @@
         <div><dt>Session</dt><dd>{% if r.session.there %}<a href="/sessions/{{ r.session.id }}">{{ r.host }}</a>{% else %}{{ r.host }}, which is gone{% endif %}</dd></div>
         {% if r.session.platform %}<div><dt>Platform</dt><dd>{{ r.session.platform }}</dd></div>{% endif %}
         {% if r.session.source and frame.admin %}<div><dt>Source</dt><dd>{{ r.session.source }}</dd></div>{% endif %}{# the name a config gives a source, which only its writer knows #}
-        {% if r.asked or r.session.at %}<div><dt>Asked</dt><dd>{{ r.asked or r.session.at }}</dd></div>{% endif %}
+        {% if r.asked or r.session.at %}<div><dt>{{ "Sent" if r.asked else "Started" }}</dt><dd>{{ r.asked or r.session.at }}</dd></div>{% endif %}
       </dl>
       {% elif r.live %}
       <p>These calls went through Guardrails.</p>
@@ -130,7 +130,7 @@
     {% if r.proofs %}
     <dl class="facts">
       <div><dt>{{ ui.outcome("match", proof=true) }}</dt><dd>The proof holds for the model you trust, and its verifier named no weak point.</dd></div>
-      <div><dt>{{ ui.outcome("differs", proof=true) }}</dt><dd>The proof failed for this answer. OIV cannot say why.</dd></div>
+      <div><dt>{{ ui.outcome("differs", proof=true) }}</dt><dd>The proof failed for this response. OIV cannot say why.</dd></div>
       <div><dt>{{ ui.outcome("unclear", proof=true) }}</dt><dd>The proof does not count for the model. The top of the page says why.</dd></div>
     </dl>
     {% if frame.admin %}<p>The verifier's own row in the table names what it took on trust.</p>{% endif %}
@@ -138,7 +138,7 @@
     <dl class="facts">
       <div><dt>{{ ui.outcome("match") }}</dt><dd>OIV found no difference from what it compared with, which does not prove that nothing changed.</dd></div>
       <div><dt>{{ ui.outcome("differs") }}</dt><dd>OIV found a difference from what it compared with. It cannot say why.</dd></div>
-      <div><dt>{{ ui.outcome("unclear") }}</dt><dd>The answers ran out before the evidence was enough for either.</dd></div>
+      <div><dt>{{ ui.outcome("unclear") }}</dt><dd>The responses ran out before the evidence was enough for either.</dd></div>
     </dl>
     <p>{% if r.outcome != "differs" or not r.reach %}A host that serves the same model OIV compares with still ends at Differs at most {{ r.chance }}. {% endif %}Verify another session before you act on one result.</p>
     {% endif %}

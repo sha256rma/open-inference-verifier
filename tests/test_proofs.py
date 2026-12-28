@@ -42,7 +42,7 @@ if good and (folder / "few").exists():
     print(json.dumps({{"verified": None, "found": "consistent", "reason": "consistent, too few to judge", **about}}))
     sys.exit(3)
 if not good and (folder / "lax").exists():
-    print(json.dumps({{"verified": None, "found": (folder / "lax").read_text().strip(), "reason": "the proof is accepted, the answer did not pass", **about}}))
+    print(json.dumps({{"verified": None, "found": (folder / "lax").read_text().strip(), "reason": "the proof is accepted, the response did not pass", **about}}))
     sys.exit(3)
 print(json.dumps({{"verified": good, "reason": "the proof holds" if good else "the proof does not hold", **about}}))
 sys.exit(0 if good else 2)
@@ -182,7 +182,7 @@ def test_a_proof_that_is_accepted_with_an_answer_that_did_not_pass_is_a_result_o
     (session,) = discover(source(world))
     (session.path / "lax").write_text(word)
     verdict = verify(world / "bin" / "verify", load(session), answer="A ripe plum")
-    assert (verdict.found, verdict.holds, verdict.reason) == (word, False, "the proof is accepted, the answer did not pass")
+    assert (verdict.found, verdict.holds, verdict.reason) == (word, False, "the proof is accepted, the response did not pass")
     assert verify(world / "bin" / "verify", load(session)).holds, "an answer the proof is about passes as before"
 
 

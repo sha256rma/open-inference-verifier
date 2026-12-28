@@ -89,7 +89,7 @@ def official(repo: str, revision: str | None = None) -> Official:
         raise
     commit, entries = (document.get("sha"), document.get("siblings")) if isinstance(document, dict) else (None, None)
     if not isinstance(commit, str) or not _COMMIT.fullmatch(commit) or not isinstance(entries, list):
-        raise HubError(f"The hub's answer for {repo} lacks the list of files OIV reads. Try again later.")
+        raise HubError(f"The hub's response for {repo} lacks the list of files OIV reads. Try again later.")
     return Official(repo, commit, sorted((file for file in map(_file, entries) if file), key=lambda file: file["path"]))
 
 

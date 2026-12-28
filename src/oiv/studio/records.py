@@ -12,8 +12,8 @@ from oiv.studio.words import excerpt, number, shown, when
 
 SHOWN_TOKENS = 6
 LABELS = {
-    "ts": "Sent at", "t": "Test", "q": "Question", "status": "HTTP status", "s": "Seconds to answer", "a": "Answer",
-    "fin": "Finish reason", "pt": "Prompt tokens", "ct": "Answer tokens", "rt": "Reasoning tokens",
+    "ts": "Sent at", "t": "Test", "q": "Prompt", "status": "HTTP status", "s": "Seconds to respond", "a": "Response",
+    "fin": "Finish reason", "pt": "Prompt tokens", "ct": "Response tokens", "rt": "Reasoning tokens",
     "msat": "Cost in millisats", "cost": "Cost in dollars", "model": "Model reported", "prov": "Provider reported",
     "fp": "System fingerprint", "id": "Response id", "r": "Reasoning text", "lp": "Token probabilities", "err": "Error",
 }
@@ -42,7 +42,7 @@ def fields(record: dict) -> list[dict]:
         name = shown(str(key))
         if key == "lp" and isinstance(value, list):
             # Tokens are counted and never listed here, since in a row they can spell out what is masked elsewhere.
-            text = raw = f"{len(value)} answer tokens with probabilities"
+            text = raw = f"{len(value)} response tokens with probabilities"
         elif key == "ts" and isinstance(value, (int, float)) and not isinstance(value, bool):
             text, raw = when(value) or _plain(value), _plain(value)  # one that no calendar holds stands as it was stored
         else:

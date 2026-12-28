@@ -82,7 +82,7 @@ def test_a_nearer_line_takes_fewer_answers_than_a_farther_one(read):
 
 def test_a_few_swapped_calls_are_harder_to_see_than_many(read):
     few, some, every = (attack.ends(read(share).attacked, USUAL) for share in (10, 40, 100))
-    assert few.usual > some.usual > every.usual, "the fewer calls are swapped, the more answers it takes"
+    assert few.usual > some.usual > every.usual, "the fewer calls are swapped, the more responses it takes"
     assert few.match > 5 and few.differs < 20, "with one call in ten swapped, many attacked sessions get through"
     assert some.match == every.match == 0 and some.differs == every.differs == 30
     assert read(10).honest == read(100).honest, "the honest sessions are the same ones for every attack"
@@ -181,7 +181,7 @@ def test_no_answer_of_the_other_model_is_used_twice():
     honest = Maker().answers(8, seed=1)
     few = [Answer(q, f"{q} {i}") for q in QUESTIONS for i in range(3)]
     mixed = attack.swapped(honest, few, 100, np.random.default_rng(0))
-    assert len({a.text for a in mixed}) == len(mixed) == 15, "calls the other model has no answer for are left out"
+    assert len({a.text for a in mixed}) == len(mixed) == 15, "calls the other model has no response for are left out"
 
 
 def test_a_saved_answer_is_one_real_answer_given_every_time():
@@ -327,7 +327,7 @@ def test_it_ends_when_it_is_stopped(judge):
 
 
 def test_answers_that_cannot_be_used_are_refused(judge):
-    with pytest.raises(ValueError, match="other questions"):
+    with pytest.raises(ValueError, match="other prompts"):
         run(judge, other=[Answer("t9-colour", "Blue")])
     with pytest.raises(ValueError, match="token probabilities"):
         run(judge, "first-token", other=[Answer(a.question, a.text, 13) for a in OTHER])

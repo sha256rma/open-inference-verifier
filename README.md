@@ -1,22 +1,22 @@
 # Open Inference Verifier
 
-Find out if the host of an open model gives you that model's answers. Stop sending it calls
+Find out if the host of an open model gives you that model's responses. Stop sending it calls
 when it does not.
 
 <p align="center">
-  <img src="docs/figures/how-it-works.svg" width="100%" alt="A reference is made once for each model, from a source you trust. A session's answers are read against it, one at a time, and each answer moves a pointer on one scale. The reading stops at the first of two lines, Matches or Differs, and the result goes into a report. It reads Can't tell when the answers run out between the lines.">
+  <img src="docs/figures/how-it-works.svg" width="100%" alt="A reference is made once for each model, from a source you trust. A session's responses are read against it, one at a time, and each response moves a pointer on one scale. The reading stops at the first of two lines, Matches or Differs, and the result goes into a report. It reads Can't tell when the responses run out between the lines.">
 </p>
 
 A host can serve a smaller model or a lower-precision copy under the model's name. Its text
 does not show that.
 
-Open Inference Verifier (`oiv`) compares a host's answers with a trusted reference for the same
+Open Inference Verifier (`oiv`) compares a host's responses with a trusted reference for the same
 model. It weighs the evidence that the host serves that model the way the reference does. A
 local studio in your browser verifies the sessions you pick and can refuse calls to a host that
 fails. OIV is early work. [spec/threats.md](spec/threats.md) says what it leaves open.
 
 <p align="center">
-  <img src="docs/figures/studio-session.png" width="100%" alt="A session from OpenCode open in the studio after a press of Verify inference. The list on the left shows each session's name, project and first words. The middle shows the open message with its tool calls as plain lines. On the right the result reads Matches over a scale, where the pointer reached the upper line after 54 answers.">
+  <img src="docs/figures/studio-session.png" width="100%" alt="A session from OpenCode open in the studio after a press of Verify inference. The list on the left shows each session's name, project and first words. The middle shows the open message with its tool calls as plain lines. On the right the result reads Matches over a scale, where the pointer reached the upper line after 86 responses.">
 </p>
 
 <sub>A session that was verified, on made-up data.</sub>
@@ -56,9 +56,9 @@ never changes them.
 
 | Adapter | What it reads |
 |---|---|
-| `probe-runs` | Files with the answers to a set of test questions, one file for each session ([spec/probe-runs.md](spec/probe-runs.md)). |
+| `probe-runs` | Files with the responses to a set of test prompts, one file for each session ([spec/probe-runs.md](spec/probe-runs.md)). |
 | `opencode` | The conversations OpenCode saves on this machine. |
-| `proofs` | Answers that came with a proof ([spec/proofs.md](spec/proofs.md)). |
+| `proofs` | Responses that came with a proof ([spec/proofs.md](spec/proofs.md)). |
 
 One dropdown picks a platform, OpenCode, Routstr or OpenRouter, or All platforms. A
 `[[source]]` can name its `platform` ([spec/probe-runs.md](spec/probe-runs.md)). Another sorts
@@ -71,14 +71,14 @@ Edited. It opens to its details. Thinking folds under its first words. The model
 formatted.
 
 The Verification pane holds one button, Verify inference. It says "Compared with" and the
-reference's own label. A result comes with Open the report. For an OpenCode session, OIV asks
-the host short questions through the OpenRouter key you add under Keys. The pane first says how
-many questions it sends at most and what they cost. They hold nothing of your session. OpenCode
-does not save which host answered, so the studio finds the host whose public price fits each
+reference's own label. A result comes with Open the report. For an OpenCode session, OIV sends
+the host short prompts through the OpenRouter key you add under Keys. The pane first says how
+many prompts it sends at most and what they cost. They hold nothing of your session. OpenCode
+does not save which host responded, so the studio finds the host whose public price fits each
 call's cost. When several hosts ask that price, it names none.
 
-A model with no verification offers Build a verification. That page asks the model's maker, or
-a host you trust, short questions through your OpenRouter key. The answers become the
+A model with no verification offers Build a verification. That page sends the model's maker, or
+a host you trust, short prompts through your OpenRouter key. The responses become the
 reference.
 
 ## Guardrails
@@ -95,7 +95,7 @@ Guardrails stand between OpenCode and OpenRouter.
 A hold stops the next call and nothing more. You pay nothing for a refused call. You did pay
 for the calls before it, at most 10 calls between two verifications unless you choose another
 number. Calls on their way at the same moment come on top. So do calls that go out while OIV
-asks the host again. The host under test gets paid for its answers. You pay the router and the
+asks the host again. The host under test gets paid for its responses. You pay the router and the
 router pays the host, so a receipt shows what the router reported.
 
 A verification can end with neither Matches nor Differs. That host's next try comes after 1
@@ -122,39 +122,49 @@ uv run oiv disconnect opencode
 
 ## How a verification works
 
-1. A source you trust asks the real model short questions, many times each. Its answers form a
+1. A source you trust sends the real model short prompts, many times each. Its responses form a
    reference.
-2. OIV takes the host's answers to the same questions from a session, or asks the host.
-3. OIV places each answer among the reference's answers to the same question. A usual answer
+2. OIV takes the host's responses to the same prompts from a session, or asks the host.
+3. OIV places each response among the reference's responses to the same prompt. A usual response
    moves a pointer toward Matches, and an unusual one toward Differs.
-4. OIV stops at the first answer that brings the pointer to a line. The lines stand 20 points
+4. OIV stops at the first response that brings the pointer to a line. The lines stand 20 points
    either way, which is odds of 100 to 1, unless you set others.
 
 <p align="center">
-  <img src="docs/figures/scale.svg" width="100%" alt="Two readings of made-up answers on the scale, each drawn as the way the pointer took between two dotted lines. The first reaches the upper line, Matches +20, after 115 answers. The second reaches the lower line, Differs −20, after 5 answers.">
+  <img src="docs/figures/scale.svg" width="100%" alt="Two readings of made-up responses on the scale, each drawn as the way the pointer took between two dotted lines. The first reaches the upper line, Matches +20, after 115 responses. The second reaches the lower line, Differs −20, after 5 responses.">
 </p>
 
 | Result | What it says | What it does not say |
 |---|---|---|
-| Matches | the pointer reached the upper line. OIV found no difference against a host that gives an unusual answer 3 times in 10 | which weights the host runs. A smaller change, or one where no question looks, can read the same |
-| Differs | the pointer reached the lower line. An honest host gets there with a chance of at most 1% | why the answers differ. The host may run another version, another setup or another model |
-| Can't tell | the answers ran out between the lines, or OIV could compare too little | anything for either side |
+| Matches | the pointer reached the upper line. OIV found no difference against a host that gives an unusual response 3 times in 10 | which weights the host runs. A smaller change, or one where no prompt looks, can read the same |
+| Differs | the pointer reached the lower line. An honest host gets there with a chance of at most 1% | why the responses differ. The host may run another version, another setup or another model |
+| Can't tell | the responses ran out between the lines, or OIV could compare too little | anything for either side |
 
 Token counts and first-token probabilities ride along as notes. A host can report any number,
 so a note never counts toward Matches ([spec/evidence.md](spec/evidence.md)).
 
-- A result can only be as good as its reference. One made from a host's answers says how close
+Every response of a reading opens in its report. You see the prompt, the host's response, the
+real model's responses to the same prompt and the points. OIV takes these texts from the
+session and the reference, so the report file holds none of them.
+
+<p align="center">
+  <img src="docs/figures/studio-report.png" width="100%" alt="The evidence part of a report. On the left the pointer's way over 86 responses ends on the upper line, Matches +20, with a ring around response 41. On the right stands that response. The prompt asks for one thing from shelf 17, this host said Rope, the real model said blanket 27 times and saddle 13 times and never rope, and the pointer moved down by 6 points.">
+</p>
+
+<sub>One response behind a result, on made-up data.</sub>
+
+- A result can only be as good as its reference. One made from a host's responses says how close
   others come to that host.
-- Other software around the same weights can change answers. A reference can hold such honest
-  setups, and answers that match one of them match.
+- Other software around the same weights can change responses. A reference can hold such honest
+  setups, and responses that match one of them match.
 - An honest host reads Differs in at most 1 reading in 100 at the usual line. Ask the host
   again before you act on one result.
 - A proof reads Holds, Does not hold or Can't tell. It counts for a model only against
   fingerprints from somebody other than the host, named in the config. It speaks for its one
-  answer alone.
-- OIV judges a host on test questions, never on your calls. A host can tell the two apart. It
-  can answer the questions with the real model and your calls with another. Repeating one saved
-  answer of the real model also reads Matches.
+  response alone.
+- OIV judges a host on test prompts, never on your calls. A host can tell the two apart. It
+  can respond to the prompts with the real model and to your calls with another. Repeating one
+  saved response of the real model also reads Matches.
 
 [spec/evidence.md](spec/evidence.md) explains the points and the 1%.
 [spec/results.md](spec/results.md) lists the lines, the notes and what a report keeps.
@@ -162,8 +172,8 @@ so a note never counts toward Matches ([spec/evidence.md](spec/evidence.md)).
 ## Admin pages
 
 Two pages serve the owner. They show only with `admin = true` under `[studio]` in the config.
-Without it their addresses answer "not found", and no page links to them. The admin also sees
-each mechanism and its switch in a session's Verification pane.
+Without it their addresses respond with "not found", and no page links to them. The admin also
+sees each mechanism and its switch in a session's Verification pane.
 
 ### Verification mechanisms
 
@@ -171,8 +181,8 @@ A mechanism compares one thing a host sends with what the real model sends.
 
 | Mechanism | What it compares | What it decides |
 |---|---|---|
-| Text audit | the host's answers with the real model's answers, one at a time on a scale | Matches or Differs |
-| Token count | how many tokens the host counted in each question | nothing, it is a note |
+| Text audit | the host's responses with the real model's responses, one at a time on a scale | Matches or Differs |
+| Token count | how many tokens the host counted in each prompt | nothing, it is a note |
 | First-token probabilities | how likely the host's model found each first word | nothing, it is a note |
 | Proof | nothing, since it verifies the proof a host sent along against the fingerprints you trust | Matches or Differs |
 
@@ -180,8 +190,8 @@ The first three need a reference. Under Reference source you pick who gives them
 reference service or yourself. Add a mechanism builds one in four steps.
 
 1. Choose what it compares with the reference.
-2. Choose whose answers count as the real model's, such as a host, a server or a past session.
-3. Choose the questions. The model can write new ones that no host learned.
+2. Choose whose responses count as the real model's, such as a host, a server or a past session.
+3. Choose the prompts. The model can write new ones that no host learned.
 4. Start the run, which shows its most cost first.
 
 <p align="center">
@@ -192,7 +202,7 @@ reference service or yourself. Add a mechanism builds one in four steps.
 
 ### Attack
 
-The Attack page swaps answers of a verified session for another model's and shows what each
+The Attack page swaps responses of a verified session for another model's and shows what each
 mechanism makes of that. A line or mark you move there holds from then on
 ([spec/results.md](spec/results.md)).
 
@@ -249,7 +259,7 @@ for this account alone. The command warns when other accounts can read the token
 ## Replaying every session
 
 `oiv replay` works on many sessions at once and still uses the older reading. A rules file says
-which mechanism runs on which answers. The command weighs each reading in decibans against your
+which mechanism runs on which responses. The command weighs each reading in decibans against your
 other sessions ([spec/reading.md](spec/reading.md)). The studio uses neither the rules nor
 these weights.
 
@@ -280,7 +290,7 @@ these cases.
 
 | When | Where it goes | What is in it |
 |---|---|---|
-| OIV asks a host questions, to verify it or to build a verification | the router, or the server you named | test questions and your key |
+| OIV sends a host prompts, to verify it or to build a verification | the router, or the server you named | test prompts and your key |
 | OpenCode is connected | OpenRouter | the calls as OpenCode made them, with the host that passed and your key |
 | You press Show the hosts or Find the host, or Guardrails start a verification with a list older than an hour | OpenRouter's public list | the model's name |
 | You press Look them up | OpenRouter's public list and Hugging Face | the model's name |
@@ -288,9 +298,9 @@ these cases.
 
 - OIV sends nothing of your past sessions anywhere.
 - The studio keeps what you make in `~/.local/share/oiv`. Only the owner can read it. A report
-  and a receipt hold no prompt and no answer.
+  and a receipt hold no prompt and no response.
 - The cache folder (`~/.cache/oiv` unless the config says otherwise) keeps what OIV can work
-  out again. It holds none of your prompts and answers. `oiv validate` saves its last table
+  out again. It holds none of your prompts and responses. `oiv validate` saves its last table
   beside the database as `validation.txt`. The database and the table can be read by their
   owner alone.
 - `oiv fetch` writes each reference it downloads as a folder under `~/.cache/oiv/references`,
@@ -339,7 +349,7 @@ The studio reads its files again when one of these changes.
 
 - the config
 - the rules file
-- a routes or question file
+- a routes or prompt file
 - OpenCode's database
 - a run file it could not read
 
@@ -348,15 +358,15 @@ read that worked, under a line that says what could not be read again. A referen
 each time a session is opened.
 
 A verification that stops without a result says why, and the button comes back. A stopped build
-goes on from the answers it has, and you pay for nothing twice.
+goes on from the responses it has, and you pay for nothing twice.
 
 ## What is not built yet
 
 - A reference from weights on your own GPU, collected by this program. Another program has to
-  collect such answers.
+  collect such responses.
 - A reference service. `oiv fetch` and the studio read from one.
 - Proofs for real traffic. No known host sends proofs yet, so the `proofs` adapter reads a
-  folder. The program for FlashProve 2 judges one answer. It does not yet tie the proved tokens
+  folder. The program for FlashProve 2 judges one response. It does not yet tie the proved tokens
   to a text you sent ([spec/proofs.md](spec/proofs.md)).
 - More rules for Guardrails than the one that picks the cheapest host that passed.
 - Signed reports. A report's hash shows a changed file but signs nothing.

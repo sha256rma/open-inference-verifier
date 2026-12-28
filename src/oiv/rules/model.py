@@ -102,7 +102,7 @@ def _window(rule: str, raw) -> int | None:
         return 1
     if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
         return raw
-    raise ValueError(f'In rule {rule!r}, window takes "all", "this-prompt" or a number of answers. OIV found {raw!r}.')
+    raise ValueError(f'In rule {rule!r}, window takes "all", "this-prompt" or a number of responses. OIV found {raw!r}.')
 
 
 class RulesError(ConfigError):

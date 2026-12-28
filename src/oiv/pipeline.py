@@ -136,7 +136,7 @@ def _held_to_its_folder(config: ReferenceConfig, folder_says: dict) -> tuple:
         if setting in config.stated and not same:
             raise ConfigError(
                 f"reference {config.id!r}: the config gives {setting} as {ours!r} and the reference in "
-                f"{config.path} gives it as {theirs!r}. The folder says what its answers are, so take "
+                f"{config.path} gives it as {theirs!r}. The folder says what its responses are, so take "
                 f"{setting} out of the config entry or make it match")
     label = config.label if "label" in config.stated else folder_says["label"]
     same_service = config.same_service if "same_service" in config.stated else folder_says["same_service"]

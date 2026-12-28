@@ -2,7 +2,7 @@
 {% block styles %}<link rel="stylesheet" data-page href="/static/attack.css?v={{ version }}">{% endblock %}
 {% block main %}
 <div class="page">
-  {% call ui.head("Attack a proof", "Find out if a wrong answer or a forged proof gets past the verifier.", "Attack", "target") %}<a class="button" href="/attack">Pick another session</a>{% endcall %}
+  {% call ui.head("Attack a proof", "Find out if a wrong response or a forged proof gets past the verifier.", "Attack", "target") %}<a class="button" href="/attack">Pick another session</a>{% endcall %}
   <p class="on-trial"><strong>{{ report.host }}</strong><span>{{ report.model }}</span><span class="soft">{{ report.at }}</span>{{ ui.outcome(report.outcome, proof=true) }}</p>
   <div class="bench"{% if state == "running" %} data-live{% endif %}>
     <form class="box choose" method="post" action="/attack">

@@ -39,7 +39,7 @@ def test_answers_of_the_same_source_match_and_those_of_another_differ(judge):
 def test_it_reads_no_further_than_the_evidence_needs(judge):
     same, other = judge.judge(SAME, METHODS, seed="a"), judge.judge(ANOTHER, METHODS, seed="a")
     assert same.total == other.total == len(SAME) == 400
-    assert other.answers < 20 and same.answers < 200, "another model is told apart within a few answers"
+    assert other.answers < 20 and same.answers < 200, "another model is told apart within a few responses"
     for result in (same, other):
         scale = by_method(result)[SCALE]
         assert scale.answers == result.answers == scale.detail["read"] == len(scale.detail["trail"])
@@ -83,13 +83,13 @@ def test_questions_the_reference_does_not_hold_are_no_match(judge):
     strange = [replace(turn, question="t9-" + turn.question) for turn in SAME]
     result = judge.judge(strange, METHODS, seed="a")
     assert result.outcome == "unclear" and result.answers == 0 and result.total == 400
-    assert {part.outcome for part in result.parts} == {"cannot"} and all("question" in part.why for part in result.parts)
+    assert {part.outcome for part in result.parts} == {"cannot"} and all("prompts" in part.why for part in result.parts)
 
 
 def test_failed_prompts_are_counted_and_never_read(judge):
     result = judge.judge(turns(Source().answers(8, seed=5), failed_at=tuple(range(50))), [SCALE], seed="a")
     scale = result.parts[0]
-    assert result.total == 350 and result.outcome == "match", "a prompt that failed gave no answer, so it is none of the answers there were"
+    assert result.total == 350 and result.outcome == "match", "a prompt that failed gave no response, so it is none of the responses there were"
     assert scale.detail["passed"] == {"failed": 50} and scale.answers == scale.detail["read"]
 
 
@@ -97,7 +97,7 @@ def test_a_reference_without_answers_cannot_be_read_against():
     empty = wide_reference()
     object.__setattr__(empty.run, "answers", [])
     judge = Judge(empty)
-    assert judge.usable()[SCALE] and "holds no answers" in judge.usable()[SCALE]
+    assert judge.usable()[SCALE] and "holds no responses" in judge.usable()[SCALE]
     result = judge.judge(SAME, [SCALE])
     assert result.outcome == "unclear" and result.parts[0].outcome == "cannot" and result.parts[0].why == judge.usable()[SCALE]
 
@@ -161,7 +161,7 @@ def test_notes_read_the_answers_the_scale_looked_at(judge):
     same, other = by_method(judge.judge(SAME, METHODS, seed="a")), by_method(judge.judge(ANOTHER, METHODS, seed="a"))
     assert same["token-count"].answers == same["first-token"].answers == same[SCALE].answers
     assert other["token-count"].answers == other[SCALE].answers
-    assert other["first-token"].outcome == "not-enough" and "10 questions" in other["first-token"].why
+    assert other["first-token"].outcome == "not-enough" and "10 prompts" in other["first-token"].why
 
 
 def test_a_note_the_answers_hold_nothing_for_says_so(judge):
@@ -242,7 +242,7 @@ def test_answers_can_be_handed_over_one_at_a_time(judge):
     reader.add(ANOTHER[0])
     assert reader.total == count + 1 and reader.result().parts == whole.parts, "what comes after the stop is counted and not read"
     reader.add(replace(ANOTHER[1], ok=False, answer=None, status=502, error="bad gateway"))
-    assert reader.total == count + 1, "a call that failed brought no answer"
+    assert reader.total == count + 1, "a call that failed brought no response"
 
 
 def test_a_method_nobody_knows_is_refused(judge):

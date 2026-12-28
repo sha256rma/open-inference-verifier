@@ -125,8 +125,8 @@ def test_nonsense_in_a_cookie_changes_nothing_and_is_never_repeated(studio, cook
 def test_an_address_that_leads_nowhere_is_told_inside_the_frame(studio):
     some = session_id(studio, "audit1", "wl_node_same0")
     paths = {"/nowhere": "page", "/rules": "page", "/progress": "page", "/sessions/nope": "session", "/sessions/nope/turns/0": "session",
-             f"/sessions/{some}/turns/42": "answer", f"/sessions/{some}/turns/-1": "answer", f"/sessions/{some}/turns/abc": "answer",
-             f"/sessions/{some}/turns/{'9' * 5000}": "answer"}
+             f"/sessions/{some}/turns/42": "response", f"/sessions/{some}/turns/-1": "response", f"/sessions/{some}/turns/abc": "response",
+             f"/sessions/{some}/turns/{'9' * 5000}": "response"}
     for path, what in paths.items():
         text = page(studio, path, 404)
         assert f"No {what} with that address" in text and '<nav class="side"' in text and '<a class="card"' not in text, path[:60]

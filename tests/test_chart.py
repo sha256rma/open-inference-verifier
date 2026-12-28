@@ -54,7 +54,7 @@ def test_a_reading_of_a_few_answers_does_not_fill_the_picture_with_one_step():
     assert few["step"] == pytest.approx((few["right"] - few["left"]) / chart.LEAST, abs=0.01)
     assert many["step"] == pytest.approx((many["right"] - many["left"]) / 200, abs=0.01)
     assert points(many["path"])[-1][0] == pytest.approx(many["right"], abs=0.11)
-    assert few["count"]["text"] == "3 answers" and chart.scale(part([1.0]))["count"]["text"] == "1 answer"
+    assert few["count"]["text"] == "3 responses" and chart.scale(part([1.0]))["count"]["text"] == "1 response"
 
 
 def test_a_report_has_room_for_a_wider_picture_with_the_same_lines():
@@ -67,8 +67,8 @@ def test_a_report_has_room_for_a_wider_picture_with_the_same_lines():
 
 def test_before_the_first_answer_there_are_two_lines_and_no_way():
     view = chart.scale(part([]))
-    assert view["path"] == "" and view["dot"] is None and view["label"] is None and view["count"]["text"] == "0 answers"
-    assert view["said"] == "OIV has read no answer yet. The lines stand at +20 and \u221220 points."
+    assert view["path"] == "" and view["dot"] is None and view["label"] is None and view["count"]["text"] == "0 responses"
+    assert view["said"] == "OIV has read no response yet. The lines stand at +20 and \u221220 points."
 
 
 def test_a_finding_that_read_nothing_has_no_picture():
@@ -78,7 +78,7 @@ def test_a_finding_that_read_nothing_has_no_picture():
 
 
 def test_it_says_in_words_what_it_shows():
-    assert chart.scale(part([5.0, 20.4]))["said"] == "The pointer stands at +20.4 points after 2 answers. The lines stand at +20 and \u221220 points."
+    assert chart.scale(part([5.0, 20.4]))["said"] == "The pointer stands at +20.4 points after 2 responses. The lines stand at +20 and \u221220 points."
 
 
 def test_the_numbers_a_page_gets_are_short():
@@ -90,6 +90,6 @@ def test_the_numbers_a_page_gets_are_short():
 def test_a_trail_somebody_wrote_by_hand_is_drawn_as_far_as_it_holds_numbers():
     odd = part([1.0, 2.0])
     odd["detail"]["trail"] = [1.0, "two", None, float("nan"), 3.0]
-    assert len(points(chart.scale(odd)["path"])) == 2 and chart.scale(odd)["count"]["text"] == "1 answer"
+    assert len(points(chart.scale(odd)["path"])) == 2 and chart.scale(odd)["count"]["text"] == "1 response"
     odd["detail"]["trail"] = "none"
     assert chart.scale(odd) is None

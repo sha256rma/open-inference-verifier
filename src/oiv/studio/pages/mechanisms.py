@@ -102,8 +102,8 @@ def _card(library: Library, held: Held) -> dict:
     honest = info.facts.get("honest_answers") or []
     return {
         "id": held.id, "model": words.shown(info.model), "label": info.label, "kind": KINDS.get(info.kind) or words.shown(info.kind), "source": held.source.name,
-        "own": held.source.kind == OWN, "holds": f"{words.plural(info.facts.get('answers') or 0, 'answer')} to {words.plural(len(info.questions), 'question')}",
-        "honest": f"{words.plural(len(info.honest_digests), 'honest run')} with {words.plural(sum(honest), 'answer')}" if info.honest_digests else "",
+        "own": held.source.kind == OWN, "holds": f"{words.plural(info.facts.get('answers') or 0, 'response')} to {words.plural(len(info.questions), 'prompt')}",
+        "honest": f"{words.plural(len(info.honest_digests), 'honest run')} with {words.plural(sum(honest), 'response')}" if info.honest_digests else "",
         "reasoning": "On" if info.reasoning else "Off", "fingerprint": info.run_digest, "weights": words.shown(info.weights or ""),
         "methods": [{"name": STANDARD[method][0], "usable": bool(info.usable.get(method))} for method in STANDARD],
         "used": [m.name for m in library.mechanisms() if m.reference == held.id], "official": _official(library, info),

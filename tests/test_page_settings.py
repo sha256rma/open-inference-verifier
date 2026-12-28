@@ -53,7 +53,7 @@ def field(text: str) -> str | None:
 
 def test_without_a_key_there_is_a_field_for_one(bare):
     text = page(bare, "/settings")
-    assert says(text) == "OpenRouter OIV uses it to ask hosts questions and to build verifications. Key Save"
+    assert says(text) == "OpenRouter OIV uses it to send prompts to hosts and to build verifications. Key Save"
     assert field(text) and " value=" not in field(text) and 'autocomplete="off"' in field(text)
     assert re.search(r'<form method="post" action="/settings">', card(text))
 

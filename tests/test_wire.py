@@ -93,7 +93,7 @@ FRAMES = {
     "up to the end of the connection": b'HTTP/1.0 200 OK\r\n\r\n{"ok": 1}',
     "after blank lines that kept the connection open": JSON + b'Content-Length: 14\r\n\r\n\n  \n \n{"ok":1}',
     "after a byte order mark": JSON + b'Content-Length: 12\r\n\r\n\xef\xbb\xbf{"ok": 1}',
-    "after an interim answer": b'HTTP/1.1 100 Continue\r\n\r\n' + JSON + b'Content-Length: 9\r\n\r\n{"ok": 1}',
+    "after an interim response": b'HTTP/1.1 100 Continue\r\n\r\n' + JSON + b'Content-Length: 9\r\n\r\n{"ok": 1}',
     "with a status of 201": b'HTTP/1.1 201 Created\r\nContent-Length: 9\r\n\r\n{"ok": 1}',
 }
 
@@ -276,7 +276,7 @@ def test_an_error_inside_a_good_answer_is_an_error_all_the_same(how, where):
     words = fault["message"] if isinstance(fault, dict) else fault if isinstance(fault, str) else ""
     assert (error.status, error.kind, error.detail) == (status, kind, words) and error.maybe_billed
     if status == 200:
-        assert "sent an error in place of an answer" in str(error)
+        assert "sent an error in place of a response" in str(error)
 
 
 @pytest.mark.parametrize("answer", [{"error": None, "ok": 1}, {"choices": [{"error": None, "text": "Pear"}]}, {"choices": []}, {"choices": None},
@@ -308,7 +308,7 @@ def test_an_answer_that_is_not_an_object_is_refused_with_a_word_about_the_addres
 def test_an_answer_with_nothing_in_it_can_be_asked_for_again(body):
     with Service(lambda number, asked: body) as service:
         error = refused(wire.post_json, service.url, BODY, KEY)
-    assert error.kind == "down" and "answered with nothing" in str(error) and "ry again" in str(error)
+    assert error.kind == "down" and "responded with nothing" in str(error) and "ry again" in str(error)
 
 
 def test_an_answer_larger_than_the_limit_is_not_read_to_its_end():
@@ -332,12 +332,12 @@ ECHOES = {
     "at the place the message is cut": lambda: refusal(400, "x" * 285 + KEY),
     "in the address of a redirect": lambda: (302, {"Location": f"https://service.example/{KEY}/login?key={KEY}"}, b""),
     "in place of JSON": lambda: (200, {}, KEY.encode()),
-    "in an error inside a good answer": lambda: {"error": {"message": f"bad key {KEY}", "code": 401}},
+    "in an error inside a good response": lambda: {"error": {"message": f"bad key {KEY}", "code": 401}},
     "in the raw words of a host": lambda: refusal(400, "Provider returned error", metadata={"raw": json.dumps({"error": KEY})}),
-    "next to the question": lambda: refusal(400, f"{KEY} asked {QUESTION}"),
-    "beside half the question": lambda: refusal(400, f"input was {QUESTION[:30]}... for {KEY}"),
-    "with the question in a list": lambda: (422, {}, json.dumps({"detail": [{"msg": f"bad input {QUESTION!r}", "input": QUESTION}]}).encode()),
-    "with the question on two lines": lambda: refusal(400, QUESTION.replace(" ", "\n  ")),
+    "next to the prompt": lambda: refusal(400, f"{KEY} asked {QUESTION}"),
+    "beside half the prompt": lambda: refusal(400, f"input was {QUESTION[:30]}... for {KEY}"),
+    "with the prompt in a list": lambda: (422, {}, json.dumps({"detail": [{"msg": f"bad input {QUESTION!r}", "input": QUESTION}]}).encode()),
+    "with the prompt on two lines": lambda: refusal(400, QUESTION.replace(" ", "\n  ")),
 }
 
 
@@ -379,9 +379,9 @@ def test_a_question_that_holds_half_a_character_can_be_refused_like_any_other():
 
 def test_a_short_question_is_taken_out_where_it_stands_as_a_word():
     body = {**BODY, "messages": [{"role": "user", "content": [{"type": "text", "text": "Fig"}]}]}
-    with Service(lambda number, asked: refusal(400, "Fig is no question, says the figurehead to the user")) as service:
+    with Service(lambda number, asked: refusal(400, "Fig is no prompt, says the figurehead to the user")) as service:
         error = refused(wire.post_json, service.url, body, KEY)
-    assert error.detail == "[prompt] is no question, says the figurehead to the user"
+    assert error.detail == "[prompt] is no prompt, says the figurehead to the user"
 
 
 def test_the_words_of_a_refusal_that_name_the_model_stay_readable():
@@ -453,7 +453,7 @@ def test_nothing_that_answers_on_this_machine_is_said_so():
     port = closed_port()
     error = refused(wire.post_json, f"http://127.0.0.1:{port}/v1", BODY, KEY)
     assert (error.kind, error.status, error.maybe_billed) == ("down", 0, False)
-    assert str(error).startswith(f"Nothing answers at 127.0.0.1:{port} ") and "Start the program" in str(error)
+    assert str(error).startswith(f"Nothing responds at 127.0.0.1:{port} ") and "Start the program" in str(error)
 
 
 def test_the_address_of_the_router_is_known_and_no_other_is_taken_for_it():
@@ -527,13 +527,13 @@ def test_a_redirect_in_a_circle_ends():
 HANGS = {
     "says nothing": lambda connection, raw: raw.ends.wait(raw.lasts),
     "sends its status line a letter at a time": lambda connection, raw: raw.drip(connection, b"HTTP/1.1 200 ", b"O"),
-    "sends interim answers without end": lambda connection, raw: raw.drip(connection, b"", b"HTTP/1.1 100 Continue\r\n\r\n"),
+    "sends interim responses without end": lambda connection, raw: raw.drip(connection, b"", b"HTTP/1.1 100 Continue\r\n\r\n"),
     "sends one long header": lambda connection, raw: raw.drip(connection, b"HTTP/1.1 200 OK\r\nX-A: ", b"b"),
-    "sends its answer a space at a time": lambda connection, raw: raw.drip(connection, JSON + b"Content-Length: 90000\r\n\r\n", b" "),
-    "sends an answer that ends with the connection a space at a time": lambda connection, raw: raw.drip(connection, b"HTTP/1.0 200 OK\r\n\r\n", b" "),
+    "sends its response a space at a time": lambda connection, raw: raw.drip(connection, JSON + b"Content-Length: 90000\r\n\r\n", b" "),
+    "sends a response that ends with the connection a space at a time": lambda connection, raw: raw.drip(connection, b"HTTP/1.0 200 OK\r\n\r\n", b" "),
     "sends the size of a chunk a digit at a time": lambda connection, raw: raw.drip(connection, STREAM, b"0"),
     "sends a refusal a letter at a time": lambda connection, raw: raw.drip(connection, b"HTTP/1.1 500 Oh\r\nContent-Length: 90000\r\n\r\n", b"x"),
-    "stops in the middle of its answer": lambda connection, raw: (connection.sendall(JSON + b'Content-Length: 90\r\n\r\n{"'), raw.ends.wait(raw.lasts)),
+    "stops in the middle of its response": lambda connection, raw: (connection.sendall(JSON + b'Content-Length: 90\r\n\r\n{"'), raw.ends.wait(raw.lasts)),
 }
 
 
@@ -827,7 +827,7 @@ def test_a_stream_that_is_cut_gives_what_came_and_then_says_so(how):
     with Raw(lambda connection, raw: connection.sendall(STREAM_CUTS[how])) as raw:
         upstream = wire.open_upstream("POST", raw.url, {"Authorization": f"Bearer {KEY}"}, b"{}")
         error = refused(lambda: [got.append(piece) for piece in upstream.chunks()])
-    assert b"".join(got) == b"data: one\n\n" and (error.kind, error.status) == ("down", 0) and "before it sent its whole answer" in str(error)
+    assert b"".join(got) == b"data: one\n\n" and (error.kind, error.status) == ("down", 0) and "before it sent its whole response" in str(error)
 
 
 def test_a_stream_may_last_longer_than_its_time_limit_and_may_not_fall_silent_for_as_long():
@@ -860,7 +860,7 @@ def test_time_a_reader_takes_between_two_pieces_does_not_count_against_the_servi
     assert got == b"data: one\n\ndata: two\n\n"
 
 
-@pytest.mark.parametrize("how", ["says nothing", "sends its status line a letter at a time", "sends interim answers without end", "sends one long header"])
+@pytest.mark.parametrize("how", ["says nothing", "sends its status line a letter at a time", "sends interim responses without end", "sends one long header"])
 def test_a_forwarded_request_that_gets_no_answer_in_time_is_an_error(how):
     with Raw(HANGS[how]) as raw:
         started = time.monotonic()

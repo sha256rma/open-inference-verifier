@@ -90,7 +90,7 @@ def test_a_question_file_of_an_older_audit_loads_with_the_statistics_that_go_wit
 
 
 @pytest.mark.parametrize("bend, words", [
-    (lambda d: d.pop("tests"), "tests"), (lambda d: d.update(tests=[]), "tests"), (lambda d: d.update(tests={}), "no question"),
+    (lambda d: d.pop("tests"), "tests"), (lambda d: d.update(tests=[]), "tests"), (lambda d: d.update(tests={}), "no prompt"),
     (lambda d: d["tests"].update(w=5), "test w"), (lambda d: d["tests"]["w"].pop("questions"), "test w"),
     (lambda d: d["tests"]["w"].update(questions="w-1"), "test w"), (lambda d: d["tests"]["w"].update(temperature="hot"), "temperature"),
     (lambda d: d["tests"]["w"].pop("temperature"), "temperature"), (lambda d: d["tests"]["w"].update(max_tokens=0), "max_tokens"),
@@ -146,7 +146,7 @@ def test_a_shorter_set_still_holds_something_of_every_test(world):
 
 
 def test_a_session_whose_questions_have_no_text_cannot_be_asked_again(world):
-    with pytest.raises(QuestionError, match="question file") as refused:
+    with pytest.raises(QuestionError, match="prompt file") as refused:
         of_session(session(world, questions=None))
     assert "\n" not in str(refused.value)
 
@@ -333,7 +333,7 @@ def test_sets_from_the_word_lists_are_complete_repeat_for_a_seed_and_never_for_t
     assert all(len({text for _, _, text, _ in s.questions()}) == 40 for s in found)
     assert len({s.digest for s in found}) == 300 and questions.from_lists(24, 16, 7).digest == found[7].digest
     shared = [len(set(texts(a, "w")) & set(texts(b, "w"))) for a, b in zip(found, found[1:])]
-    assert sum(shared) / len(shared) < 3, "two sets share too many of their one-word questions"
+    assert sum(shared) / len(shared) < 3, "two sets share too many of their one-word prompts"
 
 
 def test_what_the_word_lists_make_is_held_to_the_same_forms_as_what_a_model_writes():

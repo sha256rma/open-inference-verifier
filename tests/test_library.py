@@ -111,7 +111,7 @@ def test_the_text_audit_is_what_decides_and_the_other_two_are_notes(world):
     assert what["text-audit"].endswith("This mechanism decides.") and "decides nothing" not in what["text-audit"]
     assert all(what[note].endswith("It gives a note and decides nothing.") and "the host reports" in what[note] for note in ("token-count", "first-token"))
     needs = {m.id: m.needs for m in library.mechanisms()}
-    assert "two answers" not in needs["text-audit"] and needs["text-audit"].startswith("Answers to many questions of the reference")
+    assert "two responses" not in needs["text-audit"] and needs["text-audit"].startswith("Responses to many prompts of the reference")
     made = build_own(library, methods=["token-count", "text-audit"])
     assert made.what == f"{what['token-count']} {what['text-audit']}" and made.needs == f"{needs['token-count']}. {needs['text-audit']}."
     alone = library.add("Alone", ["text-audit"], made.reference)
@@ -183,7 +183,7 @@ def test_a_session_whose_host_sent_no_token_counts(world):
 def test_a_session_nothing_answered_is_told_so(world):
     library, sessions = open_library(world)
     choices = library.choices(dataclasses.replace(sessions["honest"], ok=0), set())
-    assert {(c.how, c.why) for c in choices} == {("cannot", "This session holds no answers.")}
+    assert {(c.how, c.why) for c in choices} == {("cannot", "This session holds no responses.")}
 
 
 def test_a_session_of_another_model_has_no_reference(world):
@@ -221,9 +221,9 @@ def test_a_session_that_is_the_references_own_run(world):
 def test_a_session_that_asked_other_questions(world):
     library, sessions = open_library(world)
     choices = library.choices(sessions["honest"], {"t7-other"})
-    assert {c.how for c in choices} == {"cannot"} and "questions" in choices[0].why
+    assert {c.how for c in choices} == {"cannot"} and "prompts" in choices[0].why
     can = library.choices(sessions["honest"], set(), can_ask=True)
-    assert {c.how for c in can} == {"cannot"}, "this reference does not say what its questions were"
+    assert {c.how for c in can} == {"cannot"}, "this reference does not say what its prompts were"
 
 
 def with_questions(world):
@@ -240,7 +240,7 @@ def test_a_host_can_be_asked_when_the_reference_knows_its_questions(world):
     choices = library.choices(sessions["honest"], set(), can_ask=True)
     assert {c.how for c in choices} == {"ask"}
     assert {c.how for c in library.choices(sessions["honest"], set(), can_ask=False)} == {"cannot"}
-    assert {c.how for c in library.choices(sessions["honest"], asked(sessions["honest"]), can_ask=True)} == {"saved"}, "saved answers cost nothing"
+    assert {c.how for c in library.choices(sessions["honest"], asked(sessions["honest"]), can_ask=True)} == {"saved"}, "saved responses cost nothing"
     questions = library.questions_of(choices[0].reference)
     assert questions["t1-fruit"][1] == "What about t1-fruit?" and set(questions) == set(QUESTIONS)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-NOT_ENOUGH = "Not enough answers yet"
+NOT_ENOUGH = "Not enough responses yet"
 TOO_FEW = "Not enough other sessions yet"
 
 
@@ -45,5 +45,5 @@ def distance(mechanism: str, value: float | None, mark: float | None, detail: di
     if mechanism == "first-token":
         return f"{value:.3f} nats against a mark of {mark:.3f}"
     if mechanism == "token-count":
-        return f"{int(value)} of {detail.get('compared', '?')} questions"
+        return f"{int(value)} of {detail.get('compared', '?')} prompts"
     return f"{value:g}"

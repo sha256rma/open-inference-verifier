@@ -212,7 +212,7 @@ def shown(guard):
 # the ladder -------------------------------------------------------------------------------
 def test_the_ladder_goes_by_the_blended_price_and_then_by_the_tag():
     listed = [Listing("d", "D", 1e-6, 9e-6), Listing("c", "C", 2e-6, 2e-6), Listing("b", "B", 2e-6, 2e-6), Listing("a", "A", 3e-6, 1e-6)]
-    assert [gate.blended(one) for one in listed] == pytest.approx([3e-6, 2e-6, 2e-6, 2.5e-6]), "three parts of prompt and one part of answer"
+    assert [gate.blended(one) for one in listed] == pytest.approx([3e-6, 2e-6, 2e-6, 2.5e-6]), "three parts of prompt and one part of response"
     assert [one.tag for one in gate.ladder(listed)] == ["b", "c", "a", "d"]
 
 
@@ -232,7 +232,7 @@ def test_the_cheapest_host_is_verified_before_the_first_call_and_then_gets_it(se
     router = behind()
     got = through(guard)
     assert b"A ripe " in got and got.endswith(b"data: [DONE]\n\n") and got.startswith(b": OPENROUTER PROCESSING")
-    assert router.questions and behind.rounds() == 1 and router.requests[0].body.get("stream") is None, "the questions came before the call"
+    assert router.questions and behind.rounds() == 1 and router.requests[0].body.get("stream") is None, "the prompts came before the call"
     assert all(only(question) == "alpha/us" for question in router.questions) and pins(router) == ["alpha/us"]
     (receipt,) = guard.receipts()
     assert (receipt["state"], receipt["dollars"], receipt["tokens_in"], receipt["tokens_out"]) == ("paid", 0.0007, 40, 5)
@@ -541,7 +541,7 @@ def test_what_a_verification_spent_before_it_broke_counts_toward_the_hour(settin
     router.bend = lambda number, asked: {"id": f"gen-{number}"}  # the host answers each question, and its answers hold nothing
     guard.choose(cap=1e-9)
     refused(guard)
-    assert router.questions and 0 < cost(guard) <= shown(guard).most, "the asking ended without one answer, and its calls may have been billed"
+    assert router.questions and 0 < cost(guard) <= shown(guard).most, "the asking ended without one response, and its calls may have been billed"
     guard.clock.now += HOUR - 1
     assert "That reaches your limit" in refused(guard) and behind.rounds() == 1
     guard.clock.now += 1
@@ -566,7 +566,7 @@ def test_what_a_verification_spent_before_its_reading_broke_counts_and_no_more_i
     assert 0 < asked < shown(guard).estimate.requests / 2 and cost(guard) == pytest.approx(router.billed) and router.billed > 0
     assert "RuntimeError" in guard.of(MODEL).hosts["alpha/us"].trouble and "That reaches your limit" in guard.limit()
     time.sleep(0.15)
-    assert len(router.questions) == asked, "nobody reads the answers any more, so no more are paid for"
+    assert len(router.questions) == asked, "nobody reads the responses any more, so no more are paid for"
 
 
 def test_a_verification_that_broke_and_left_no_figure_counts_as_the_most_it_could_cost(setting, monkeypatch):
@@ -731,10 +731,10 @@ def test_a_verification_that_exists_and_cannot_run_holds_the_calls_until_somebod
     router = behind()
     library = guard._library()
     real = library.choices
-    monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no question to ask.") for c in real(*given, **more)])
+    monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no prompt to send.") for c in real(*given, **more)])
     told = refused(guard)
-    assert told == f"OIV cannot verify model-x now. The reference holds no question to ask. {TAIL}" and not router.requests
-    assert guard.receipts()[0]["state"] == "held" and guard.blocker(MODEL) == "The reference holds no question to ask."
+    assert told == f"OIV cannot verify model-x now. The reference holds no prompt to send. {TAIL}" and not router.requests
+    assert guard.receipts()[0]["state"] == "held" and guard.blocker(MODEL) == "The reference holds no prompt to send."
     guard.allow(MODEL)
     sent = body()
     through(guard, sent)
@@ -749,11 +749,11 @@ def test_a_reference_whose_questions_cannot_be_read_holds_the_calls_and_says_why
     library.switch(made.mechanism.id, False)
     sent = body()
     through(guard, sent)
-    assert router.requests[0].raw == sent and guard.receipts()[0]["why"] == "No verification for this model yet", "a reference with no question file asks nothing"
+    assert router.requests[0].raw == sent and guard.receipts()[0]["why"] == "No verification for this model yet", "a reference with no prompt file asks nothing"
     trusted = next(held for held in library.references() if held.id != REFERENCE and held.entry.adapter != "probe-runs")
     (trusted.entry.path / "questions.json").write_text("{ damaged")
     told = refused(guard)
-    assert told.startswith("OIV cannot verify model-x now. OIV cannot read the questions of ") and told.endswith(f". {TAIL}")
+    assert told.startswith("OIV cannot verify model-x now. OIV cannot read the prompts of ") and told.endswith(f". {TAIL}")
     assert len(router.requests) == 1
 
 
@@ -794,7 +794,7 @@ def test_the_standing_speaks_about_the_model_whose_call_came_last(setting, monke
     said = told(guard, library, "the page")
     assert guard.last == "other/model-y" and said["state"] == "unverified" and "model-y" in said["said"]
     real = library.choices
-    monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no question to ask.") for c in real(*given, **more)])
+    monkeypatch.setattr(library, "choices", lambda *given, **more: [replace(c, how="cannot", why="The reference holds no prompt to send.") for c in real(*given, **more)])
     refused(guard)
     said = told(guard, library, "the page")
     assert guard.last == MODEL and said["state"] == "held" and "OIV cannot verify model-x now." in said["said"]
@@ -926,7 +926,7 @@ def test_the_call_goes_to_the_one_host_that_was_verified(setting):
     assert sent["provider"] == {"order": ["beta"], "sort": "price", "only": ["alpha/us"], "allow_fallbacks": False}
     assert sent["temperature"] == 0.3 and sent["messages"][0]["content"] == "Which fruit goes in a pie?" and sent["usage"] == {"include": True}
     assert all(q["provider"] == {"only": ["alpha/us"], "allow_fallbacks": False} for q in router.questions)
-    assert all("goes in a pie" not in json.dumps(q) for q in router.questions), "nothing of the session is in the questions"
+    assert all("goes in a pie" not in json.dumps(q) for q in router.questions), "nothing of the session is in the prompts"
 
 
 def test_calls_that_come_together_wait_for_one_verification(setting):

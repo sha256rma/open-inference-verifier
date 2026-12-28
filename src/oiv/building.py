@@ -146,7 +146,7 @@ def from_host(library: Library, order: Order, job) -> Mechanism:
     questions = _written(order, place)
     try:
         if questions is None:
-            job.tell("The model writes new questions")
+            job.tell("The model writes new prompts")
             questions, spent = fresh(order.host, order.size.words, order.size.texts,
                                      told=lambda count, wanted: job.tell(None, questions=count, wanted=wanted))
             library.home.write(place / "questions.json", "{}")  # makes the folder, for its owner alone
@@ -230,6 +230,6 @@ def _made(library: Library, name: str, methods: tuple[str, ...], model: str, lab
     can = [method for method in METHODS if method in methods and usable.get(method)]
     if not can:
         library.remove_reference(made)
-        raise NotBuilt("The answers came without token probabilities, and this mechanism compares nothing else." if methods == ("first-token",) else
-                       "The answers hold nothing this mechanism could compare.")
+        raise NotBuilt("The responses came without token probabilities, and this mechanism compares nothing else." if methods == ("first-token",) else
+                       "The responses hold nothing this mechanism could compare.")
     return library.add(name, can, made)

@@ -2,12 +2,12 @@
 {% block styles %}<link rel="stylesheet" data-page href="/static/mechanisms.css?v={{ version }}">{% endblock %}
 {% block main %}
 <div class="page"{% if sources|selectattr("busy")|list %} data-live{% endif %}>
-  {% call ui.head("Verification mechanisms", "How OIV verifies a session, and which answers it compares with.", "Attest", "shield") %}
+  {% call ui.head("Verification mechanisms", "How OIV verifies a session, and which responses it compares with.", "Attest", "shield") %}
   <a class="button main" href="/mechanisms/new">{{ ui.icon("plus", 18) }}Add a mechanism</a>
   {% endcall %}
 
   <section class="sources" aria-label="Reference source">
-    <div class="row apart"><h2>Reference source {{ ui.info("A source gives references. They hold answers of the real model. OIV compares each session with them.") }}</h2>{# They come back with the public call for sources: {% if not adding %}<a class="button quiet" href="/mechanisms?add=source">{{ ui.icon("plus", 17) }}Another source</a>{% endif %} #}</div>
+    <div class="row apart"><h2>Reference source {{ ui.info("A source gives references. They hold responses of the real model. OIV compares each session with them.") }}</h2>{# They come back with the public call for sources: {% if not adding %}<a class="button quiet" href="/mechanisms?add=source">{{ ui.icon("plus", 17) }}Another source</a>{% endif %} #}</div>
     <form class="choices across" method="post" action="/mechanisms/trust">
       {% for s in sources %}
       <label class="choice"><input type="radio" name="source" value="{{ s.id }}"{% if s.chosen %} checked{% endif %} data-sends><span class="choice-mark" aria-hidden="true"></span><span class="choice-words"><span class="choice-title">{{ s.name }}</span><span class="choice-text">{{ s.text }}</span></span></label>
@@ -67,7 +67,7 @@
   {% else %}
   {% if references %}
   <div class="table-wrap"><table>
-    <thead><tr><th scope="col">Model</th><th scope="col">Answers from</th><th scope="col">Made with</th><th scope="col">Source</th><th><span class="hidden-text">Open</span></th></tr></thead>
+    <thead><tr><th scope="col">Model</th><th scope="col">Responses from</th><th scope="col">Made with</th><th scope="col">Source</th><th><span class="hidden-text">Open</span></th></tr></thead>
     <tbody>
     {% for r in references %}
       <tr data-key="{{ r.id }}"><td><a class="cell-main" href="/mechanisms/references/{{ r.id|urlencode }}">{{ r.model }}</a></td><td>{{ r.label }}{% if r.reasoning %} <span class="cell-sub">with reasoning</span>{% endif %}</td><td class="cell-sub">{{ r.kind }}</td><td>{{ r.source }}</td><td class="cell-open"><a href="/mechanisms/references/{{ r.id|urlencode }}" aria-label="Open the card of {{ r.model }}">{{ ui.icon("right", 18) }}</a></td></tr>
@@ -75,7 +75,7 @@
     </tbody>
   </table></div>
   {% else %}
-  <div class="box empty"><h2>No references yet</h2><p>A reference holds the real model's answers. Add a mechanism to build one.</p></div>
+  <div class="box empty"><h2>No references yet</h2><p>A reference holds the real model's responses. Add a mechanism to build one.</p></div>
   {% endif %}
   {% endif %}
 </div>

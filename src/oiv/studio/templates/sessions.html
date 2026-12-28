@@ -38,7 +38,7 @@
   <ul>
   {% for q in group.questions %}
     <li data-key="{{ q.id }}"><details class="asked" data-src="/sessions/{{ session.id }}/questions/{{ q.id|urlencode }}{% if query %}?{{ query }}{% endif %}">
-      <summary><span class="asked-text">{{ q.text }}</span><span class="asked-count">{{ words.plural(q.answers, "answer") }}</span>{{ ui.icon("down", 16) }}</summary>
+      <summary><span class="asked-text">{{ q.text }}</span><span class="asked-count">{{ words.plural(q.answers, "response") }}</span>{{ ui.icon("down", 16) }}</summary>
       <div data-body></div>
     </details></li>
   {% endfor %}
@@ -97,20 +97,20 @@
       {% for key, value in session.facts %}
         <div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>
         {% if key == "Router" and session.host %}
-        <div><dt>Host {{ ui.info("OpenCode does not save which host answered. Few hosts ask the same price, so the price it paid names the host.") }}</dt><dd>{{ session.host.name }}{% if session.host.find %} <form class="inline" method="post" action="/sessions/{{ session.id }}/host"><button class="link" type="submit">Find the host</button></form>{% endif %}</dd></div>
+        <div><dt>Host {{ ui.info("OpenCode does not save which host responded. Few hosts ask the same price, so the price it paid names the host.") }}</dt><dd>{{ session.host.name }}{% if session.host.find %} <form class="inline" method="post" action="/sessions/{{ session.id }}/host"><button class="link" type="submit">Find the host</button></form>{% endif %}</dd></div>
         {% endif %}
       {% endfor %}
       </dl>
       {% if session.error %}<p class="trouble">OIV could not read this session. {{ session.error }}</p>{% endif %}
       {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
       {% if asked %}
-      <div class="for-this" data-key="asked"><h3 class="part-name">Asked for this verification</h3>{{ asked_groups(asked.groups, asked.query) }}</div>
+      <div class="for-this" data-key="asked"><h3 class="part-name">Sent for this verification</h3>{{ asked_groups(asked.groups, asked.query) }}</div>
       {% endif %}
       {{ asked_groups(session.groups, "report=" ~ panel.result.report if panel.result else "") }}
       {% if session.proven %}
       <div class="proven" data-key="proven">
-        <h3 class="part-name">Question</h3><p class="proven-text">{{ session.proven.question }}</p>
-        <h3 class="part-name">Answer</h3><p class="proven-text">{{ session.proven.answer }}</p>
+        <h3 class="part-name">Prompt</h3><p class="proven-text">{{ session.proven.question }}</p>
+        <h3 class="part-name">Response</h3><p class="proven-text">{{ session.proven.answer }}</p>
         <h3 class="part-name">Proof</h3>
         {% if session.proven.facts %}<dl class="facts">{% for name, value in session.proven.facts %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
         {% if session.proven.note %}<p class="soft">{{ session.proven.note }}</p>{% endif %}
@@ -161,7 +161,7 @@
       <div class="trusted"><strong>No trusted model named yet</strong><span class="soft">Name it as <code>trusted</code> in your settings file. Until then, a proof that holds reads Can’t tell.</span></div>
       {% endif %}
       {% if panel.state == "key" %}
-      <div class="nothing"><p>To verify {{ panel.ask.host }}, OIV asks it a few short questions. That needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
+      <div class="nothing"><p>To verify {{ panel.ask.host }}, OIV sends it a few short prompts. That needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
       {% elif panel.state == "none" %}
       <div class="nothing"><p>{{ panel.why if frame.admin or panel.broken or not panel.build else "No verification exists for this model yet." }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}</div>
       {% elif frame.admin %}
@@ -173,11 +173,11 @@
       {% if panel.state in ("ready", "failed") %}
       <button class="button main wide large" type="submit">Verify inference</button>
       {% if panel.ask %}
-      <p class="under">OIV asks {{ panel.ask.host }} up to {{ panel.ask.requests }} short questions and stops once it knows enough. This costs at most {{ panel.ask.dollars }}. Nothing from this session leaves your machine.</p>
+      <p class="under">OIV sends {{ panel.ask.host }} up to {{ panel.ask.requests }} short prompts and stops once it knows enough. This costs at most {{ panel.ask.dollars }}. Nothing from this session leaves your machine.</p>
       {% elif session.proven %}
       <p class="under">OIV verifies the proof on this machine and sends nothing.</p>
       {% else %}
-      <p class="under">OIV reads the answers saved in this session and stops once it knows enough. It sends nothing.</p>
+      <p class="under">OIV reads the responses saved in this session and stops once it knows enough. It sends nothing.</p>
       {% endif %}
       {% elif panel.state == "done" %}
       <a class="button wide" href="/sessions/{{ session.id }}">Verify again</a>

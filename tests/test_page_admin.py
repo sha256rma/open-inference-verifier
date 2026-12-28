@@ -134,7 +134,7 @@ def test_a_report_keeps_its_result_for_somebody_who_is_no_admin_and_leads_to_no_
     (report,) = plain.app.state.studio.reports.all()
     text = page(plain, f"/reports/{report['id']}")
     said = words(text)
-    assert '<section class="verdict" data-outcome="unclear"' in text and "Can’t tell The answers ran out" in said
+    assert '<section class="verdict" data-outcome="unclear"' in text and "Can’t tell The responses ran out" in said
     assert "/attack" not in text and "/mechanisms" not in text and "Attack this result" not in said
     assert "Trusted source" not in said and "Example Lab" not in words(part(text, "What OIV compared with"))
     monkeypatch.setattr(plain.app.state.studio, "owner", True)

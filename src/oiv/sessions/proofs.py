@@ -192,7 +192,7 @@ def verify(verifier: Path, proven: Proven, answer: str | None = None, proof: byt
         raise NotVerified(f"The verifier gave no result and ended with status {ran.returncode}.") from None
     if holds is True and ran.returncode != 0:
         # Both have to agree, so that a program that fails after it printed something is never taken for a proof that holds.
-        raise NotVerified(f"The verifier said the proof holds, then ended with status {ran.returncode}. OIV does not trust that answer.")
+        raise NotVerified(f"The verifier said the proof holds, then ended with status {ran.returncode}. OIV does not trust that result.")
     if holds is None and said.get("found") not in (CONSISTENT, OTHER, NOT_PASSED, ALARM):
         raise NotVerified(f"The verifier could not tell. {reason}".strip())
     if not any(holds is word for word in (True, False, None)):  # only a plain no is a proof that failed

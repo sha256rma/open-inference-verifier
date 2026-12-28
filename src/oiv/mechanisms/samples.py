@@ -122,7 +122,7 @@ class SmallFirstToken:
         detail = {"baseline": "samples", "questions": len(found)}
         if len(found) < LEAST_QUESTIONS:
             return Reading(self.name, NOT_ENOUGH, None, "nats", None, answers,
-                           {**detail, "needs": f"It needs answers with token probabilities to {LEAST_QUESTIONS} questions."})
+                           {**detail, "needs": f"It needs responses with token probabilities to {LEAST_QUESTIONS} prompts."})
         value, line = sum(found) / len(found), float(np.quantile(drawn / len(found), 1 - LEVEL)) + 1e-9
         return Reading(self.name, DIFFERS if value > line else MATCH, value, "nats", line, answers, {**detail, "largest_baseline": line / FACTOR})
 

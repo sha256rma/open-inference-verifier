@@ -112,7 +112,7 @@ def jobs(questions: QuestionSet, per_question: int | dict[str, int], seed: int =
             continue
         for name in ("temperature", "max_tokens"):
             if settings.get(name) is None:
-                raise ValueError(f"{question} has no {name}, so OIV cannot ask it. Give its test {test} one in the question file.")
+                raise ValueError(f"{question} has no {name}, so OIV cannot send it. Give its test {test} one in the prompt file.")
         count = per_question if isinstance(per_question, int) else per_question.get(question, per_question.get(test, 0))
         job = Job(test, question, text, settings["temperature"], settings["max_tokens"])
         placed += [((number + draw.random()) / count, job) for number in range(count)]
@@ -247,7 +247,7 @@ def _good_line(job: Job, answer: dict, asked: float, seconds: float, price: Pric
     choice = choices[0] if isinstance(choices, list) and choices else None
     message = _inside(choice, "message")
     if not isinstance(message, dict) or choice.get("finish_reason") == "error":
-        raise WireError("The host sent something that holds no answer. Try again later.", status=200, kind="down", maybe_billed=True)
+        raise WireError("The host sent something that holds no response. Try again later.", status=200, kind="down", maybe_billed=True)
     text, thought = _text(message.get("content"))
     tokens_in, tokens_out = _amount(_inside(usage, "prompt_tokens")), _amount(_inside(usage, "completion_tokens"))
     line = {"ts": round(asked, 3), "t": job.test, "q": job.question, "status": 200, "s": round(seconds, 3), "a": text,
@@ -366,7 +366,7 @@ def _dollars(amount: float) -> str:
 
 
 def _unwritable(path: Path, error: OSError) -> str:
-    return (f"OIV could not write the answers to {path} ({error.strerror or type(error).__name__}). Make room there or name another place. "
+    return (f"OIV could not write the responses to {path} ({error.strerror or type(error).__name__}). Make room there or name another place. "
             "Then start the run again.")
 
 
@@ -518,7 +518,7 @@ class _Run:
             if trouble is None:
                 self._done, self._answered, self._in_a_row = self._done + 1, True, 0
                 if self._purse.blind:
-                    self._end("budget", "The host does not say what an answer costs, so OIV cannot hold the budget. Give the price of the model, or "
+                    self._end("budget", "The host does not say what a response costs, so OIV cannot hold the budget. Give the price of the model, or "
                                         "run without a budget.")
             else:
                 self._failed, self._in_a_row, self._last = self._failed + 1, self._in_a_row + 1, trouble
@@ -538,17 +538,17 @@ class _Run:
         elif not self._answered and (trouble.status < 400 or trouble.status in (404, 405)):
             self._end("failures", str(trouble))      # a wrong address, which every other question would meet as well
         elif self._in_a_row >= IN_A_ROW:
-            self._end("failures", f"{IN_A_ROW} questions in a row got no answer, so the run stopped. {trouble}")
+            self._end("failures", f"{IN_A_ROW} prompts in a row got no response, so the run stopped. {trouble}")
 
     def summary(self, seconds: float) -> Summary:
         trouble, many = self._trouble, self._failed != 1
         if self._stopped == "asked":
-            trouble = f"The run stopped with {self._done} of {self._total} answers. Start it again to ask the rest."
+            trouble = f"The run stopped with {self._done} of {self._total} responses. Start it again to send the rest."
         elif self._stopped == "budget" and not trouble:
-            trouble = (f"The next question could cost more than the budget of {_dollars(self._purse.budget)} has left, so the run stopped with "
-                       f"{self._done} of {self._total} answers. Raise the budget to ask the rest.")
+            trouble = (f"The next prompt could cost more than the budget of {_dollars(self._purse.budget)} has left, so the run stopped with "
+                       f"{self._done} of {self._total} responses. Raise the budget to send the rest.")
         elif not self._stopped and self._failed:
-            trouble = (f"{self._failed} question{'s' if many else ''} got no answer. {self._last} Start the run again to ask "
+            trouble = (f"{self._failed} prompt{'s' if many else ''} got no response. {self._last} Start the run again to send "
                        f"{'them' if many else 'it'} once more.")
         return Summary(self._done, self._failed, self._purse.spent, seconds, self._stopped, trouble, self._purse._unsure)
 

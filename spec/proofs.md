@@ -1,8 +1,8 @@
-# Answers with a proof
+# Responses with a proof
 
-A host can send a proof along with an answer. A proof that holds shows that the answer fits
-what the proof commits to, within the limits its verifier names. It speaks for this one answer
-and says nothing about other answers of the same host.
+A host can send a proof along with a response. A proof that holds shows that the response fits
+what the proof commits to, within the limits its verifier names. It speaks for this one response
+and says nothing about other responses of the same host.
 
 OIV needs no reference to verify a proof. The fingerprints of what you trust take a
 reference's place. They come from the model's maker or from somebody else you trust, never
@@ -15,7 +15,7 @@ no proof system itself and never runs anything from a data folder.
 
 ```toml
 [[source]]
-name = "Proved answers"
+name = "Proved responses"
 adapter = "proofs"
 runs = "/path/to/proofs"
 verifier = "/path/to/open-inference-verifier/verifiers/flashprove-2"
@@ -27,7 +27,7 @@ weights = "the fingerprint of the weights you trust"
 kit = "the fingerprint of the verifier key you trust"
 ```
 
-`runs` names a folder with one folder in it for each answer, and `verifier` names the program
+`runs` names a folder with one folder in it for each response, and `verifier` names the program
 that OIV calls. You can leave out `model`, `toys` and `trusted`. `model` holds what you call
 the model, and the studio shows it in place of the name a folder gives.
 
@@ -74,7 +74,7 @@ first-example/
 | `format` | `oiv-proof/1` | refused |
 | `question`, `answer`, `proof` | the name of each file in this folder | refused |
 | `title` | the session's name | the host's name |
-| `host`, `model` | who answered and with which model, in the host's own words | shown as not named |
+| `host`, `model` | who responded and with which model, in the host's own words | shown as not named |
 | `made_with` | the proof system and its version | not shown |
 | `asked` | when it was asked, in seconds since 1970 | the session stands under Undated |
 | `seconds_to_prove` | how long the proof took to make | not shown |
@@ -90,7 +90,7 @@ OIV calls the program with the folder.
 <verifier> <folder> [--answer <file>] [--proof <file>] [--trusted <file>] [--toys]
 ```
 
-`--answer` and `--proof` name another answer or another proof to take in place of the one in
+`--answer` and `--proof` name another response or another proof to take in place of the one in
 the folder. The Attack page uses them to try a changed copy, and the files in the folder stay
 as they are.
 
@@ -103,7 +103,7 @@ The verifier prints one JSON object as its last line.
 
 | Field | What it holds |
 |---|---|
-| `verified` | `true` when the proof holds for this question and this answer. `false` when the proof itself failed. `null` in every other case |
+| `verified` | `true` when the proof holds for this prompt and this response. `false` when the proof itself failed. `null` in every other case |
 | `reason` | the verifier's own words, which the studio shows as they stand |
 | `found` | beside a `verified` of `null`, one word for a result that is neither a yes nor a no |
 | `pins` | `buyer` when the verifier held the proof against the values of `--trusted`. `host` when it held the proof against values from the host's folder |
@@ -116,10 +116,10 @@ The verifier prints one JSON object as its last line.
 
 | Word | What it means |
 |---|---|
-| `consistent` | the verifier accepts the proof and the answer fits it, but the answers are too few to judge |
+| `consistent` | the verifier accepts the proof and the response fits it, but the responses are too few to judge |
 | `other` | the proof is about other values than the trusted ones |
-| `not-passed` | the verifier accepts the proof, but the answer did not pass, which accuses nobody |
-| `alarm` | the verifier accepts the proof, but the answer lies far past what it allows |
+| `not-passed` | the verifier accepts the proof, but the response did not pass, which accuses nobody |
+| `alarm` | the verifier accepts the proof, but the response lies far past what it allows |
 
 A `verified` of `null` without one of these words means that the verifier could not tell.
 The studio then shows its words and makes no report.
@@ -131,10 +131,10 @@ OIV stops a program that takes longer than 120 seconds.
 The Attack page reads a result by what it changed. It catches a changed proof only when
 `verified` is `false`. With a `verified` of `true`, or with `consistent`, `not-passed` or
 `alarm`, the verifier took the changed bytes as a proof. The change got through. The
-page catches a changed answer when `verified` is `false`. It also catches one when `found` is
-`not-passed` or `alarm`, unless the unchanged answer ended in one of these two. That case and
+page catches a changed response when `verified` is `false`. It also catches one when `found` is
+`not-passed` or `alarm`, unless the unchanged response ended in one of these two. That case and
 `other` show nothing about the change, so the page says that the attack could not run. It
-says the same when the proof of the unchanged answer did not hold either. A verifier that
+says the same when the proof of the unchanged response did not hold either. A verifier that
 turns the original down turns a changed copy down as well.
 
 ## FlashProve 2
@@ -147,7 +147,7 @@ The program looks for it in the folder the variable `FLASHPROVE_2` names, or els
 whoever hands it out can have it say yes to anything.
 
 A folder for it also holds `kit`, which says what the proof covers, and `given`, which holds
-what the host sent. Some folders hold `requests` too. Its question and its answer come as
+what the host sent. Some folders hold `requests` too. Its prompt and its response come as
 token numbers.
 
 ### What you trust
@@ -191,7 +191,7 @@ on. The example that comes with FlashProve 2 is a toy. OIV reads it with
 The client's last line names in brackets what it took on trust, and the studio shows that
 line whole. Four of its marks keep a pass from counting, and the program names them in `weak`.
 They are `toys allowed`, `not shown sound`, `without the proved verifier` and
-`the commit proofs alone`. The program adds `the host chose the seed of a sampled answer`
+`the commit proofs alone`. The program adds `the host chose the seed of a sampled response`
 when the folder's `requests` has a temperature over 0, since the seed comes from the host
 there.
 
@@ -209,21 +209,21 @@ there.
 
 ### Limits
 
-- The question and the answer in a folder are the host's token numbers. The program does not
+- The prompt and the response in a folder are the host's token numbers. The program does not
   yet tie them to a text you sent.
-- A full pass of FlashProve 2 judges a group of 30 answers and the program judges one. So one
-  answer of a model that is no toy ends as consistent at best, unless the client finds it exact.
+- A full pass of FlashProve 2 judges a group of 30 responses and the program judges one. So one
+  response of a model that is no toy ends as consistent at best, unless the client finds it exact.
 - The tokenizer's folder is not handed to the client yet, so a `text` in your table ends
   without a verdict.
 - The host sees the text it proves, since the proof is made where the model runs.
 - The client has to come from somebody other than the host.
 - The proof covers a fixed-point form of the weights that the kit names. A proof that holds
-  says that the answer fits this form within the limits the client's own line names.
+  says that the response fits this form within the limits the client's own line names.
 
 ## What a proof says
 
-A proof that holds says that the answer fits what the proof commits to. It does not say which
-model that is, and a host can prove an answer of anything it likes. So a proof counts for a
+A proof that holds says that the response fits what the proof commits to. It does not say which
+model that is, and a host can prove a response of anything it likes. So a proof counts for a
 model only when it holds against the fingerprints you trust.
 
 | What the verifier found | Result |
@@ -234,10 +234,10 @@ model only when it holds against the fingerprints you trust.
 | the proof holds, and the verifier does not say that it used your values | Can't tell |
 | the proof holds, and something about it is weak | Can't tell |
 | the proof is about other values than the trusted ones | Can't tell |
-| the answer is consistent, and the answers are too few to judge | Can't tell |
-| the verifier accepts the proof, and the answer did not pass or lies far past its bar | Can't tell |
+| the response is consistent, and the responses are too few to judge | Can't tell |
+| the verifier accepts the proof, and the response did not pass or lies far past its bar | Can't tell |
 
-An answer whose proof is about other values is not proved for the weights you trust. That is
+A response whose proof is about other values is not proved for the weights you trust. That is
 no proof that failed. A host that commits the same weights under a key of its own gets
 another fingerprint.
 

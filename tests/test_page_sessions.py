@@ -266,8 +266,8 @@ def test_a_session_opens_beside_the_cards(studio):
     assert len(cards(text)) == len(studio.app.state.studio.workspace.sessions)
     assert 'aria-current="page"' in cards(text)[chosen]
     said = words(part(text, "Session"))
-    assert "Other2" in said and "model-x" in said and "Hub" in said and "5 questions, 40 answers" in said
-    assert "One-word questions" in said and "Name one fruit. One word." in said
+    assert "Other2" in said and "model-x" in said and "Hub" in said and "5 prompts, 40 responses" in said
+    assert "One-word prompts" in said and "Name one fruit. One word." in said
 
 
 def test_opening_a_session_tells_no_result(studio, pressed):
@@ -316,7 +316,7 @@ def test_a_session_that_names_no_model_opens_and_offers_no_verification(tmp_path
                                           encoding="utf-8")
     client = start(tmp_path, admin=True)
     text = page(client, f"/sessions/{session_id(client, None, 'alpha')}")
-    assert "Not named" in words(part(text, "Session")) and "1 question, 1 answer" in words(part(text, "Session"))
+    assert "Not named" in words(part(text, "Session")) and "1 prompt, 1 response" in words(part(text, "Session"))
     assert "Verify inference" not in words(part(text, "Verification"))
 
 
@@ -341,7 +341,7 @@ def test_a_session_that_asked_other_questions_offers_to_build_a_mechanism_for_it
     page(own, "/")  # the next page finds the new file
     some = session_id(own, "late", "fp8_other")
     said = verification(own, f"/sessions/{some}")
-    assert "The reference holds none of these questions." in said and "Build a verification" in said and "Verify inference" not in said
+    assert "The reference holds none of these prompts." in said and "Build a verification" in said and "Verify inference" not in said
 
 
 def test_a_session_that_asked_other_questions_is_told_so_when_one_mechanism_has_a_reason_of_its_own(tmp_path):
@@ -350,7 +350,7 @@ def test_a_session_that_asked_other_questions_is_told_so_when_one_mechanism_has_
     write_jsonl(root / "runs" / "late" / "fp8_other.jsonl", [line("t9-weather", "Rain", ts=LATE + i, provider="hub:Late") for i in range(4)])
     client = start(root, admin=True)
     said = verification(client, f"/sessions/{session_id(client, 'late', 'fp8_other')}")
-    assert "The reference holds none of these questions." in said and "Build a verification" in said
+    assert "The reference holds none of these prompts." in said and "Build a verification" in said
 
 
 def test_a_session_without_an_answer_opens_and_offers_nothing(own, tmp_path):
@@ -358,7 +358,7 @@ def test_a_session_without_an_answer_opens_and_offers_nothing(own, tmp_path):
     write_jsonl(late / "fp8_failed.jsonl", [line("t1-fruit", "", status=502, ts=LATE + i) for i in range(3)])
     (late / "fp8_blank.jsonl").write_text("", encoding="utf-8")
     page(own, "/")  # the next page finds the new files
-    for route, holds in (("fp8_failed", "1 question, 0 answers, 3 failed"), ("fp8_blank", "0 questions, 0 answers")):
+    for route, holds in (("fp8_failed", "1 prompt, 0 responses, 3 failed"), ("fp8_blank", "0 prompts, 0 responses")):
         some = session_id(own, "late", route)
         text = page(own, f"/sessions/{some}")
         assert holds in words(part(text, "Session")) and "Verify inference" not in words(part(text, "Verification")), route
@@ -409,13 +409,13 @@ def test_a_question_file_that_names_statistics_nobody_knows_stops_no_page_and_is
         asked["tests"]["t1"]["statistics"] = named
         file.write_text(json.dumps(asked), encoding="utf-8")
         said = verification(own, f"/sessions/{some}")
-        assert f"the question file {file} names statistics" in said and "hamming-50" in said and "Verify inference" not in said, named
+        assert f"the prompt file {file} names statistics" in said and "hamming-50" in said and "Verify inference" not in said, named
         assert "Apple" in words(page(own, f"/sessions/{some}/questions/t1-fruit")), named
 
 
 def test_the_reference_is_not_held_against_itself(studio):
     text = words(part(page(studio, f"/sessions/{session_id(studio, 'ref', 'wl_node_maker')}"), "Verification"))
-    assert "These answers come from the reference itself" in text and "Verify inference" not in text and "Build a mechanism" not in text
+    assert "These responses come from the reference itself" in text and "Verify inference" not in text and "Build a mechanism" not in text
 
 
 # after the press ---------------------------------------------------------------------------
@@ -425,15 +425,15 @@ def test_a_press_ends_in_one_plain_result(pressed):
     said = words(text)
     assert said.count("OIV found a difference from Maker's service.") == 1 and "It cannot say why." in said
     assert re.search(r'class="result" data-outcome="differs"', text)
-    assert re.search(r"differs on (\d+) of \1 questions", said) and "Open the report" in said and "Attack this result" in said
+    assert re.search(r"differs on (\d+) of \1 prompts", said) and "Open the report" in said and "Attack this result" in said
     said = words(part(page(client, led["wl_node_same1"]), "Verification"))
-    assert "OIV found no difference from Maker's service." in said and re.search(r"The count matches on all \d+ questions\.", said)
+    assert "OIV found no difference from Maker's service." in said and re.search(r"The count matches on all \d+ prompts\.", said)
 
 
 def test_a_result_says_how_few_answers_it_took(pressed):
     client, led = pressed
     # One session holds 441 answers and a prompt that failed, which is none of the answers there were.
-    took = {route: int(re.search(r"Enough after (\d+) of 44[01] answers\.", verification(client, led[route]))[1]) for route in led}
+    took = {route: int(re.search(r"Enough after (\d+) of 44[01] responses\.", verification(client, led[route]))[1]) for route in led}
     assert took["fp8_other2"] < 20 and took["wl_node_same1"] < 200 and took["wl_node_same0"] < 200
     report = client.app.state.studio.reports.last_for(session_id(client, "audit1", "fp8_other2"))
     assert report["answers"] == took["fp8_other2"] and report["total"] == 440
@@ -446,7 +446,7 @@ def test_the_scale_shows_the_way_the_pointer_took(pressed):
     report = client.app.state.studio.reports.last_for(session_id(client, "audit1", "fp8_other2"))
     assert len(trail.split()) == report["answers"] and float(trail.split()[-1]) <= -20
     said = re.search(r'<svg class="scale" [^>]*aria-label="([^"]*)"', text)[1]
-    assert re.fullmatch(r"The pointer stands at \u2212\d+\.\d points after \d+ answers\. The lines stand at \+20 and \u221220 points\.", html.unescape(said))
+    assert re.fullmatch(r"The pointer stands at \u2212\d+\.\d points after \d+ responses\. The lines stand at \+20 and \u221220 points\.", html.unescape(said))
     assert "Matches +20" in words(text) and "Differs \u221220" in words(text)
     same = part(page(client, led["wl_node_same1"]), "Verification")
     assert float(re.search(r'data-trail="([^"]*)"', same)[1].split()[-1]) >= 20 and 'data-side="up"' in same and 'data-side="down"' in text
@@ -479,8 +479,8 @@ def test_a_session_with_few_answers_is_told_that_they_ran_out(own, tmp_path):
     text = part(page(own, press(own, session_id(own, "late", "fp8_short")).headers["location"]), "Verification")
     said = words(text)
     assert re.search(r'class="result" data-outcome="unclear"', text) and "Can\u2019t tell" in said
-    assert said.count("The answers ran out before the evidence was enough.") == 2 and "Read all 5 answers." in said
-    assert re.search(r"The pointer stood at [+\u2212]?\d+\.\d points after 5 answers\.", said) and "The count matches on all 5 questions." in said
+    assert said.count("The responses ran out before the evidence was enough.") == 2 and "Read all 5 responses." in said
+    assert re.search(r"The pointer stood at [+\u2212]?\d+\.\d points after 5 responses\.", said) and "The count matches on all 5 prompts." in said
 
 
 def test_only_the_picked_mechanisms_run(own):
@@ -622,15 +622,15 @@ def test_the_work_shows_while_it_goes_on(own):
 
     def slow(job):
         way = [0.3 * step for step in range(1, 13)]
-        job.tell("Reading the answers", stage="judging", answers=12, total=40, found={"text-audit": [
+        job.tell("Reading the responses", stage="judging", answers=12, total=40, found={"text-audit": [
             {"name": "Text audit", "method": "text-audit", "outcome": "not-enough", "value": way[-1], "mark": 20.0, "answers": 12,
-             "detail": {"trail": way}, "why": "The answers ran out before the evidence was enough."}]})
+             "detail": {"trail": way}, "why": "The responses ran out before the evidence was enough."}]})
         heard.append(page(own, f"/sessions/{chosen}?run={job.id}"))
         return "nothing"
 
     studio.jobs.start("verify", chosen, slow, chosen={"text-audit"})
     text = part(heard[0], "Verification")
-    assert "data-live" in text and "Reading the answers 12 of up to 40" in words(text)
+    assert "data-live" in text and "Reading the responses 12 of up to 40" in words(text)
     assert len(re.search(r'<svg class="scale running" [^>]*data-trail="([^"]*)"', text)[1].split()) == 12 and "+3.6" in words(text)
     assert "Verify inference" not in words(text) and "data-outcome" not in text, "no outcome is told before the end"
 
@@ -693,7 +693,7 @@ def test_a_question_opens_to_its_answers(studio):
     chosen = session_id(studio, "audit1", "fp8_other2")
     text = page(studio, f"/sessions/{chosen}/questions/t1-fruit")
     said = words(text)
-    assert "This host" in said and "Real model" not in said and "All 8 answers" in said and "<html" not in text
+    assert "This host" in said and "Real model" not in said and "All 8 responses" in said and "<html" not in text
     assert f"/sessions/{chosen}/turns/" in text
     rivers = words(page(studio, f"/sessions/{chosen}/questions/t3-rivers"))
     assert "The other 5" in rivers and rivers.count("Details") == 8
@@ -712,7 +712,7 @@ def test_a_changed_question_file_shows_in_an_open_session_on_its_next_page(own, 
 @pytest.mark.parametrize("prompt", ["", "  \n "])
 def test_a_question_without_words_still_has_a_line(prompt):
     turn = Turn(index=0, ts=None, question=None, test="t1", prompt=prompt, settings={}, answer="Fig", ok=True, status=200)
-    assert groups({}, [turn])[0]["questions"][0]["text"] == "A question without a name"
+    assert groups({}, [turn])[0]["questions"][0]["text"] == "A prompt without a name"
 
 
 def test_questions_that_open_with_the_same_words_are_told_apart_on_their_lines(own, tmp_path):
@@ -751,14 +751,14 @@ def test_what_a_page_keeps_can_be_asked_for_by_many_requests_at_once():
 def test_a_question_opens_whatever_its_id_is_and_no_address_shows_a_secret(tmp_path):
     ids = ["a/b", "a b", 'q"x', "..", ".", "", "t1#x", "t1?x", "100%", "~a1", "\u00e9t\u00e9", "\u05e9\u05dc\u05d5\u05dd", "x" * 300, DECOY_SECRETS[2]]
     root = build_audit_world(tmp_path / "world")
-    write_jsonl(root / "runs" / "late" / "ids.jsonl", [{**line("t1-fruit", f"Answer {i}.", ts=LATE + i), "q": name} for i, name in enumerate(ids)])
+    write_jsonl(root / "runs" / "late" / "ids.jsonl", [{**line("t1-fruit", f"Response {i}.", ts=LATE + i), "q": name} for i, name in enumerate(ids)])
     client = start(root, admin=True)
     text = page(client, f"/sessions/{session_id(client, 'late', 'ids')}")
-    assert DECOY_SECRETS[2] not in text and "A question without a name" in text
+    assert DECOY_SECRETS[2] not in text and "A prompt without a name" in text
     addresses = [html.unescape(address) for address in re.findall(r'data-src="([^"]+)"', text)]
     assert len(set(addresses)) == len(ids)
     for place, address in enumerate(addresses):  # resolved the way a browser does it
-        assert f"Answer {place}." in page(client, urljoin("http://testserver/", address)), ids[place]
+        assert f"Response {place}." in page(client, urljoin("http://testserver/", address)), ids[place]
 
 
 def test_the_text_of_a_question_is_read_once_and_not_once_for_each_answer(monkeypatch):
@@ -776,7 +776,7 @@ def test_after_the_press_a_question_shows_the_real_model_beside_the_host(pressed
     opened = page(client, address)
     assert f"questions/t1-fruit?report={report}" in opened
     said = words(page(client, f"{address.split('?')[0]}/questions/t1-fruit?report={report}"))
-    assert "The host counted 13 pieces of text in this question. The real model counts 12." in said and "Real model" in said and "pear" in said
+    assert "The host counted 13 pieces of text in this prompt. The real model counts 12." in said and "Real model" in said and "pear" in said
     rivers = words(page(client, f"{address.split('?')[0]}/questions/t3-rivers?report={report}"))
     assert "The real model" in rivers and "This host" in rivers
 
@@ -804,7 +804,7 @@ def test_the_report_of_another_session_puts_nothing_beside_a_question(pressed):
 @pytest.mark.parametrize("asked", ["../settings", "..", "nothing", "\0", "a b"])
 def test_a_name_that_is_no_run_opens_nothing(studio, asked):
     answer = studio.get(f"/sessions/{session_id(studio, 'audit1', 'fp8_other2')}/questions/t1-fruit", params={"asked": asked})
-    assert (answer.status_code, answer.text) == (404, "This session holds no such question.")
+    assert (answer.status_code, answer.text) == (404, "This session holds no such prompt.")
 
 
 def test_a_reference_that_was_replaced_since_the_report_is_not_put_beside_a_question(own, tmp_path):
@@ -814,7 +814,7 @@ def test_a_reference_that_was_replaced_since_the_report_is_not_put_beside_a_ques
     before = run.read_text(encoding="utf-8")
     run.write_text(before[:before.rstrip("\n").rindex("\n") + 1], encoding="utf-8")
     said = words(page(own, address))
-    assert "This host" in said and "Real model" not in said, "these are not the answers the session was compared with"
+    assert "This host" in said and "Real model" not in said, "these are not the responses the session was compared with"
     run.write_text(before, encoding="utf-8")
     assert "Real model" in words(page(own, address))
 
@@ -822,7 +822,7 @@ def test_a_reference_that_was_replaced_since_the_report_is_not_put_beside_a_ques
 def test_everything_saved_for_an_answer_stays_in_reach(studio):
     chosen = session_id(studio, "audit1", "wl_node_same0")
     said = words(page(studio, f"/sessions/{chosen}/turns/0"))
-    for word in ("Question", "Answer", "Token probabilities", "Every saved field", "Response id", "What the recorder saved", "Attempts", "Finish reason",
+    for word in ("Prompt", "Response", "Token probabilities", "Every saved field", "Response id", "What the recorder saved", "Attempts", "Finish reason",
                  "stop", "Provider reported", "hub:Maker", "audit1-wl_node_same0-0", "%", "bad gateway", "attempt_failed", "retry", "40.0",
                  # hosts and routes stand as they were saved, though a card gives them shorter names
                  "attempt_started", "wl:node-a:alpha", "hub:Alpha", "node-a"):
@@ -832,7 +832,7 @@ def test_everything_saved_for_an_answer_stays_in_reach(studio):
 
 def test_a_failed_answer_shows_its_error_with_secrets_masked(studio):
     said = words(page(studio, f"/sessions/{session_id(studio, 'audit1', 'wl_node_same0')}/turns/40"))
-    assert "Failure The host answered with status 429" in said and "upstream said no" in said and "[redacted]" in said and "Bearer abc" not in said
+    assert "Failure The host responded with status 429" in said and "upstream said no" in said and "[redacted]" in said and "Bearer abc" not in said
 
 
 # secrets ----------------------------------------------------------------------------------------

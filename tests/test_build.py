@@ -27,7 +27,7 @@ STANDS_FOR = {"w": ("t1-fruit", "t1-tool"), "c": ("t3-rivers", "t3-winter")}    
 def asked(words: int = 24, texts: int = 16) -> QuestionSet:
     """A question set of the two kinds a fresh one has. The texts are made up and never reach a model."""
     def listed(test: str, count: int) -> list[dict]:
-        return [{"id": f"{test}-{n:02d}", "text": f"Made-up question {n} of test {test}."} for n in range(count)]
+        return [{"id": f"{test}-{n:02d}", "text": f"Made-up prompt {n} of test {test}."} for n in range(count)]
     return QuestionSet("made up", {
         "w": {"temperature": 1.0, "max_tokens": 8, "statistics": ["one-word"], "questions": listed("w", words)},
         "c": {"temperature": 1.0, "max_tokens": 20, "statistics": ["hamming-50", "first-word"], "questions": listed("c", texts)},
@@ -154,7 +154,7 @@ def test_questions_with_too_few_answers_are_left_out_and_the_source_says_so(runs
     assert set(reference.run.texts()) == {"w-00", "w-01", "c-00"}
     assert all("c-01" not in run.texts() for run in reference.honest)
     assert [name for _, name, _, _ in load_questions(into / "questions.json").questions()] == ["w-00", "w-01", "c-00"]
-    assert reference.source["left_out"] == "1 of 4 questions has fewer than 8 answers in the reference's run, so it was left out."
+    assert reference.source["left_out"] == "1 of 4 prompts has fewer than 8 responses in the reference's run, so it was left out."
     assert reference.source["answers"] == 36
 
 
@@ -162,7 +162,7 @@ def test_a_test_with_no_question_left_is_not_declared(tmp_path):
     kept = [a for a in replies(Maker(), SMALL, 12, seed=1) if a.question.startswith("w-")]
     reference = build(tmp_path / "reference", questions=SMALL, runs=[run_file(tmp_path / "run.jsonl", kept)], **ABOUT)
     assert list(reference.tests) == ["w"]
-    assert reference.source["left_out"] == "2 of 4 questions have fewer than 8 answers in the reference's run, so they were left out."
+    assert reference.source["left_out"] == "2 of 4 prompts have fewer than 8 responses in the reference's run, so they were left out."
 
 
 def test_an_honest_run_that_stopped_at_its_start_is_left_out_and_the_source_says_so(runs, tmp_path):
@@ -170,13 +170,13 @@ def test_an_honest_run_that_stopped_at_its_start_is_left_out_and_the_source_says
     begun = run_file(tmp_path / "begun.jsonl", replies(Maker(), SMALL, 5, seed=20)[:3])
     reference = build(tmp_path / "reference", questions=SMALL, runs=[*runs, begun], **ABOUT)
     assert len(reference.honest) == 3
-    assert reference.source["left_out"] == ("1 of 4 honest runs has 2 answers or more for fewer than half of the questions, "
+    assert reference.source["left_out"] == ("1 of 4 honest runs has 2 responses or more for fewer than half of the prompts, "
                                             "so it was left out.")
 
 
 def test_a_run_too_short_for_any_question_makes_no_reference(tmp_path):
     path = run_file(tmp_path / "run.jsonl", replies(Maker(), SMALL, 7, seed=1))
-    with pytest.raises(BuildError, match="No question of the 4 has 8 answers or more in the reference's run. OIV has nothing to compare a session with. Collect more"):
+    with pytest.raises(BuildError, match="No prompt of the 4 has 8 responses or more in the reference's run. OIV has nothing to compare a session with. Collect more"):
         build(tmp_path / "references" / "x", questions=SMALL, runs=[path], **ABOUT)
     assert not (tmp_path / "references").exists()
 

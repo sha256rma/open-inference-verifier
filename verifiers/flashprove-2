@@ -40,7 +40,7 @@ from pathlib import Path
 GROUP = 30  # answers at one temperature that the client judges together before it says PASSED, as its README has it
 # What in the client's last line keeps a pass from counting, in the client's own words.
 WEAK = ("toys allowed", "not shown sound", "without the proved verifier", "the commit proofs alone")
-SAMPLED = "the host chose the seed of a sampled answer"  # the requests file is the host's, and its seed with it
+SAMPLED = "the host chose the seed of a sampled response"  # the requests file is the host's, and its seed with it
 LINES = ("verifier key", "spec", "model")  # the client's lines on what it verified against, whose labels come from its own build
 ELSEWHERE = "about other commitments"  # in a NO, when the proof is about other fingerprints than the client was given
 OTHER = "The proof is about other fingerprints than the ones the client was given."
@@ -50,12 +50,12 @@ OTHER = "The proof is about other fingerprints than the ones the client was give
 ENDS = {
     0: ("PASSED", True, "", ""),
     1: ("NO", False, "", "The client rejected the proof."),
-    2: ("NOT PASSED", None, "not-passed", "The client accepts the proof, but the answer did not pass, which accuses nobody."),
+    2: ("NOT PASSED", None, "not-passed", "The client accepts the proof, but the response did not pass, which accuses nobody."),
     3: ("NO VERDICT", None, "", ""),
-    4: ("ALARM", None, "alarm", "The client accepts the proof, but the answer lies far past its bar."),
-    5: ("PENDING", None, "", "Answers or proofs are still due."),
+    4: ("ALARM", None, "alarm", "The client accepts the proof, but the response lies far past its bar."),
+    5: ("PENDING", None, "", "Responses or proofs are still due."),
     6: ("CONSISTENT", None, "consistent",
-        f"The client accepts the proof and the answer is within its bar, but it judges a group of {GROUP} answers and this is one."),
+        f"The client accepts the proof and the response is within its bar, but it judges a group of {GROUP} responses and this is one."),
 }
 
 
@@ -75,9 +75,9 @@ def fits(line: str, word: str) -> bool:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Verifies an answer that came with a FlashProve 2 proof.")
+    parser = argparse.ArgumentParser(description="Verifies a response that came with a FlashProve 2 proof.")
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--answer", type=Path, help="another answer to try in place of the one in the folder")
+    parser.add_argument("--answer", type=Path, help="another response to try in place of the one in the folder")
     parser.add_argument("--proof", type=Path, help="another proof to try in place of the one in the folder")
     parser.add_argument("--trusted", type=Path, help="a JSON file with the fingerprints the user trusts, which the client gets in place of the folder's ids")
     parser.add_argument("--toys", action="store_true", help="let the client take a toy")
@@ -99,7 +99,7 @@ def main() -> None:
             asked = json.loads(requests.read_text(encoding="utf-8")) if requests.is_file() else {}
             asked["prompt"], asked["reply"] = tokens(folder / about["question"]), tokens(args.answer or folder / about["answer"])
         except ValueError:
-            end(None, "The question or the answer holds something that is no token number.", 3, **said)
+            end(None, "The prompt or the response holds something that is no token number.", 3, **said)
         requests = Path(made) / "requests"
         requests.write_text(json.dumps(asked) + "\n", encoding="utf-8")
         if args.proof:

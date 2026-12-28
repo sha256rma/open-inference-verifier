@@ -38,7 +38,7 @@ def read_answers(path: Path) -> tuple[list[Answer], dict]:
     try:
         for number, record, turn, problem in each_line(Path(path)):
             if problem is None and turn.ok and turn.question is None:
-                problem = "the answer has no q, so nothing says which question it answers"
+                problem = "the response has no q, so nothing says which prompt it belongs to"
             if problem:
                 raise Unloadable(f"{path}, line {number}: {problem}")
             if not turn.ok:
@@ -81,19 +81,19 @@ def _declared(path: Path) -> dict:
         declared = json.loads(Path(path).read_text(encoding="utf-8")).get("tests", {})
         return {test: dict(spec) for test, spec in declared.items()}
     except Exception as error:
-        raise Unloadable(f"the question file {path} could not be read ({reason(error)})") from None
+        raise Unloadable(f"the prompt file {path} could not be read ({reason(error)})") from None
 
 
 def _statistics(test: str, named, path: Path) -> list[str]:
     """The statistics a question file names for a test, or the usual ones where it names none."""
     if named and not (isinstance(named, list) and all(isinstance(one, str) and one in STATISTIC_KEYS for one in named)):
-        raise Unloadable(f"the question file {path} names statistics for the test {test!r} that are not known. The known ones are {', '.join(STATISTIC_KEYS)}")
+        raise Unloadable(f"the prompt file {path} names statistics for the test {test!r} that are not known. The known ones are {', '.join(STATISTIC_KEYS)}")
     return list(named or DEFAULT_STATISTICS.get(test, []))
 
 
 def _load(config: ReferenceConfig) -> Reference:
     if not config.reference_run:
-        raise Unloadable("the config entry names no reference_run, the file that holds its answers")
+        raise Unloadable("the config entry names no reference_run, the file that holds its responses")
     if not Path(config.reference_run).exists():
         raise Unloadable(f"the reference run {config.reference_run} does not exist. Put the file back, or fix reference_run in the config")
     for path in config.honest_runs:
@@ -102,7 +102,7 @@ def _load(config: ReferenceConfig) -> Reference:
             raise Unloadable(f"the honest run {path} does not exist. Put the file back, or take it out of honest_runs in the config")
     if config.questions and not Path(config.questions).exists():
         # The question file says which statistics each test is measured by, so one left out in silence would change the readings.
-        raise Unloadable(f"the question file {config.questions} does not exist. Put the file back, or fix questions in the config")
+        raise Unloadable(f"the prompt file {config.questions} does not exist. Put the file back, or fix questions in the config")
     answers, facts = read_answers(config.reference_run)
     asked = {a.question.split("-")[0] for a in answers if a.question}
     tests = {}

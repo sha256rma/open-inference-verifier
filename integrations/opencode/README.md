@@ -38,11 +38,11 @@ A copy of the parts by hand does not work. The plugin needs the secret that conn
 | `server.js` | OpenCode's server | gives each call to OpenRouter the studio's address, and lets it go once the studio proved that it is the studio |
 | `tui.js` | the terminal interface | shows the notices and `/oiv` |
 
-Both parts talk to 127.0.0.1 alone. They read no prompt and no answer, write nothing and log
+Both parts talk to 127.0.0.1 alone. They read no prompt and no response, write nothing and log
 nothing. Your key stays where OpenCode keeps it. It goes out with a call as before, now by way
 of the studio.
 
-Before each call the plugin sends the studio a number it made up. The studio answers with a
+Before each call the plugin sends the studio a number it made up. The studio responds with a
 code that only the shared secret gives for that number. So another program that takes the
 studio's port while the studio is off gets no call and no key. The page `spec/live.md` of the
 repository says what this guards against and what stays open.

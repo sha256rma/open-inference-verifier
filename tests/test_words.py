@@ -91,21 +91,21 @@ def test_a_distance_has_two_digits_or_more_when_it_is_close_to_nothing(value, sa
 
 
 def test_a_finding_says_what_was_measured_and_what_is_allowed():
-    assert words.finding(part("first-token", "same", 1.0, 2.772)) == "Distance 1.00. Answers of the real model stay under 2.77."
+    assert words.finding(part("first-token", "same", 1.0, 2.772)) == "Distance 1.00. Responses of the real model stay under 2.77."
     count = lambda differing, compared, mark=0, **more: words.finding(part("token-count", "other", differing, mark, compared=compared, **more))
-    assert count(0, 5) == "The count matches on all 5 questions." and count(0, 1) == "The count matches on 1 question."
+    assert count(0, 5) == "The count matches on all 5 prompts." and count(0, 1) == "The count matches on 1 prompt."
     assert count(2, 5, examples={"t1-fruit": [12, 13]}) == (
-        "The count differs on 2 of 5 questions, for example 13 where the real model counts 12.")
-    assert count(1, 5, mark=2) == "The count differs on 1 of 5 questions. OIV allows up to 2."
+        "The count differs on 2 of 5 prompts, for example 13 where the real model counts 12.")
+    assert count(1, 5, mark=2) == "The count differs on 1 of 5 prompts. OIV allows up to 2."
 
 
 def test_a_finding_of_the_scale_says_how_many_answers_it_took_and_where_the_pointer_stood():
     scale = lambda outcome, value, answers, why="": words.finding({**part("text-audit", outcome, value, 20.0), "unit": "points", "answers": answers, "why": why})
-    assert scale("match", 20.13, 67) == "Enough after 67 answers, at +20.1 points."
-    assert scale("differs", -24.24, 5) == "Enough after 5 answers, at \u221224.2 points."
-    assert scale("not-enough", 6.18, 50, "The answers ran out before the evidence was enough.") == (
-        "The answers ran out before the evidence was enough. The pointer stood at +6.2 points after 50 answers.")
-    assert scale("not-enough", 0.0, 1, "It ran out.") == "It ran out. The pointer stood at 0.0 points after 1 answer."
+    assert scale("match", 20.13, 67) == "Enough after 67 responses, at +20.1 points."
+    assert scale("differs", -24.24, 5) == "Enough after 5 responses, at \u221224.2 points."
+    assert scale("not-enough", 6.18, 50, "The responses ran out before the evidence was enough.") == (
+        "The responses ran out before the evidence was enough. The pointer stood at +6.2 points after 50 responses.")
+    assert scale("not-enough", 0.0, 1, "It ran out.") == "It ran out. The pointer stood at 0.0 points after 1 response."
 
 
 @pytest.mark.parametrize("value, said", [(20.0, "+20.0"), (-20.04, "\u221220.0"), (0.0, "0.0"), (-0.01, "0.0"), (3.25, "+3.2"), (-7.96, "\u22128.0")])
@@ -134,28 +134,28 @@ def test_a_conclusion_names_the_reference_the_outcome_comes_from_and_never_one_a
 
 def test_a_conclusion_says_why_nothing_could_be_told():
     ran_out = report("unclear", ("text-audit", "not-enough", "r0"), ("token-count", "same", "r0"))
-    assert words.conclusion(ran_out) == "The answers ran out before the evidence was enough."
+    assert words.conclusion(ran_out) == "The responses ran out before the evidence was enough."
     notes = report("unclear", ("token-count", "other", "r0"), ("first-token", "same", "r0"))
-    assert words.conclusion(notes) == "Nothing you chose reads the answers themselves. What a host says about itself decides nothing."
+    assert words.conclusion(notes) == "Nothing you chose reads the responses themselves. What a host says about itself decides nothing."
     assert words.conclusion(report("unclear", ("text-audit", "cannot", "r0"))) == "OIV had too little to compare."
 
 
 def test_a_report_that_names_no_mechanism_does_not_speak_of_what_was_chosen():
     assert words.conclusion(report("unclear")) == "OIV had too little to compare."
-    assert words.conclusion(report("unclear", ("token-count", "same", "r0"))).startswith("Nothing you chose reads the answers themselves.")
+    assert words.conclusion(report("unclear", ("token-count", "same", "r0"))).startswith("Nothing you chose reads the responses themselves.")
 
 
 def test_a_text_audit_from_before_the_scale_keeps_its_own_words():
     """An older report gives a distance where a newer one gives points, and the two are not to be mixed up."""
     older = {**part("text-audit", "differs", 11.304, 2.772), "unit": "z", "answers": 40}
-    assert words.finding(older) == "Distance 11.30. Answers of the real model stay under 2.77."
+    assert words.finding(older) == "Distance 11.30. Responses of the real model stay under 2.77."
     assert words.finding({**older, "unit": None}) == words.finding({key: value for key, value in older.items() if key != "unit"}) == words.finding(older)
 
 
 @pytest.mark.parametrize("passed, said", [
-    ({}, ""), ({"after the stop": 380}, ""), ({"failed": 2}, "2 that failed"), ({"failed": 1, "asked with other settings": 1200, "after the stop": 3}, "1 that failed and 1,200 asked with other settings"),
+    ({}, ""), ({"after the stop": 380}, ""), ({"failed": 2}, "2 that failed"), ({"failed": 1, "asked with other settings": 1200, "after the stop": 3}, "1 that failed and 1,200 sent with other settings"),
     ({"a question the reference does not hold": 4, "enough of this question": 2, "something new": 5},
-     "4 to questions OIV has nothing to compare with, 2 to questions that already had their share and 5 for another reason"),
+     "4 to prompts OIV has nothing to compare with, 2 to prompts that already had their share and 5 for another reason"),
 ])
 def test_what_a_reading_passed_over_is_said_by_its_reason(passed, said):
     assert words.passed_over(passed) == said
@@ -167,9 +167,9 @@ def test_a_line_says_how_often_an_honest_host_ends_beyond_it(line, said):
 
 
 @pytest.mark.parametrize("outcome, read, total, said", [
-    ("match", 67, 440, "Enough after 67 of 440 answers."), ("differs", 9, 2400, "Enough after 9 of 2,400 answers."),
-    ("differs", 1, 1, "Enough after 1 of 1 answer."), ("unclear", 50, 50, "Read all 50 answers."), ("unclear", 1, 1, "Read 1 answer."),
-    ("unclear", 30, 50, "Read 30 of 50 answers."), ("unclear", 0, 50, ""), ("match", None, 5, ""), ("match", 9, 5, ""),
+    ("match", 67, 440, "Enough after 67 of 440 responses."), ("differs", 9, 2400, "Enough after 9 of 2,400 responses."),
+    ("differs", 1, 1, "Enough after 1 of 1 response."), ("unclear", 50, 50, "Read all 50 responses."), ("unclear", 1, 1, "Read 1 response."),
+    ("unclear", 30, 50, "Read 30 of 50 responses."), ("unclear", 0, 50, ""), ("match", None, 5, ""), ("match", 9, 5, ""),
 ])
 def test_a_report_says_how_many_answers_it_took(outcome, read, total, said):
     assert words.took({**report(outcome, ("text-audit", outcome if outcome != "unclear" else "not-enough", "r0")), "answers": read, "total": total}) == said
@@ -186,8 +186,8 @@ def test_every_finding_has_a_word():
 
 @pytest.mark.parametrize("outcome", ["cannot", "not-enough"])
 def test_a_finding_that_measured_nothing_says_what_is_missing(outcome):
-    nothing = part(outcome=outcome, value=None, mark=None, why="It needs at least two answers to the same question.")
-    assert words.finding(nothing) == "It needs at least two answers to the same question."
+    nothing = part(outcome=outcome, value=None, mark=None, why="It needs at least two responses to the same prompt.")
+    assert words.finding(nothing) == "It needs at least two responses to the same prompt."
 
 
 # one saved answer ---------------------------------------------------------------------------------

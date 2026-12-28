@@ -3,7 +3,7 @@
 The studio can stand between a program on your machine and OpenRouter. The program sends its
 calls to `http://127.0.0.1:8740/v1`, and the studio passes them on to
 `https://openrouter.ai/api/v1`. With Guardrails on, a call for a model you can verify goes only
-to a host whose answers matched the real model. When no host passed, OIV refuses that call
+to a host whose responses matched the real model. When no host passed, OIV refuses that call
 before it leaves your machine. A call for a model without a verification goes on as it came.
 
 ## The one rule
@@ -14,7 +14,7 @@ verified so far.
 
 1. The model comes from the chat call itself. OIV refuses a call that names no model, with
    these words. "This call names no model, so Guardrails cannot verify it."
-2. Without a mechanism that reads the answers and targets the model, the call goes on as it
+2. Without a mechanism that reads the responses and targets the model, the call goes on as it
    came. Its receipt says "No verification for this model yet." When such a mechanism exists
    and cannot run, OIV refuses the call and gives the reason.
 3. Otherwise the hosts of the model form a ladder, cheapest first. Cheapest means the lowest
@@ -36,9 +36,9 @@ verified so far.
    most 2 cheaper hosts, then the host in use, then the dearer ones.
 6. When no host on the ladder passes, OIV refuses the call before it leaves your machine.
 
-A verification asks a host questions of the reference and judges the answers as any other does
+A verification sends a host prompts of the reference and judges the responses as any other does
 ([results.md](results.md)). Every mechanism that is on and can ask takes part. Token counts and
-first-token probabilities run beside a mechanism that reads the answers. Alone they verify
+first-token probabilities run beside a mechanism that reads the responses. Alone they verify
 nothing. The asking stops once the evidence suffices. Calls at the same moment wait for the
 same verification. What OIV verified survives a restart of the studio.
 
@@ -53,11 +53,11 @@ two verifications that makes at most as many calls as you chose, which is 10 unl
 another number. Calls on their way at the same moment come on top. So do calls that go out
 while OIV asks the host again.
 
-You also pay the host its usual price for the questions of a verification, even when it fails.
+You also pay the host its usual price for the prompts of a verification, even when it fails.
 
 You pay the router and the router pays the host, so no money goes from OIV to a host. The
 dollars in a receipt and in a report show what the router reported for the call or for the
-questions. OIV has no second source for them.
+prompts. OIV has no second source for them.
 
 ## What verifying may cost
 
@@ -68,7 +68,7 @@ the count anew. Verify now on the page skips the waits.
 
 You choose the hourly limit for verifying from $0.25, $1, $5 and $25. It stays $1 unless you
 choose another amount. The limit counts every host and every model together. Every run of
-questions counts, however it ended. A run counts as what the router reported. A call whose bill
+prompts counts, however it ended. A run counts as what the router reported. A call whose bill
 never came counts as the most it can have cost. A run that broke and left no figure counts as
 the most OIV planned it to cost. So the count never comes to less than what you paid.
 
@@ -82,7 +82,7 @@ start and adds "You can raise the limit in Guardrails." Trust never stretches by
 
 ## A refused call
 
-OIV answers a refused call with status 422, a body like this and the header
+OIV responds to a refused call with status 422, a body like this and the header
 `x-should-retry: false`. So the program shows the words and does not try again by itself.
 
 ```json
@@ -94,8 +94,8 @@ again. Other requests pass through unchanged, and so does every call while Guard
 
 ## Keys
 
-When a call starts a verification or makes one due, the questions go through that call's key.
-OIV uses that key for those questions alone and writes it nowhere. Verify now uses the key
+When a call starts a verification or makes one due, the prompts go through that call's key.
+OIV uses that key for those prompts alone and writes it nowhere. Verify now uses the key
 saved under Keys and no other.
 
 ## Receipts
@@ -110,11 +110,11 @@ each day.
 | `session` | the session the program named |
 | `model`, `host`, `tag` | the model the call names, and the host OIV sent it to |
 | `report` | the report that allowed the call |
-| `generation`, `answered_by` | the router's id for the answer, and the host it names |
+| `generation`, `answered_by` | the router's id for the response, and the host it names |
 | `tokens_in`, `tokens_out`, `dollars` | what the router reported as used and as the cost of the call |
 | `why` | why a call failed, why OIV held it back, or why it went on without a verification |
 
-A receipt holds no prompt and no answer.
+A receipt holds no prompt and no response.
 
 ## OpenCode
 
@@ -136,20 +136,20 @@ also while the studio is off.
 
 The plugin points each of OpenCode's calls to OpenRouter at the studio. Before a call goes, the
 plugin asks the studio at `/live/standing` how Guardrails stand for the model of the last call.
-The studio answers in one sentence. The terminal interface of OpenCode shows it as a notice
-when it is new. The answer holds no prompt, no answer and no key.
+The studio responds in one sentence. The terminal interface of OpenCode shows it as a notice
+when it is new. That sentence holds no prompt, no response and no key.
 
 The plugin lets a call go only to a studio that proves itself. Connecting puts a secret of 32
 random bytes on both sides, in files only their owner can read. Neither side ever sends it.
-With each question the plugin sends a number it made up. The studio answers with an HMAC-SHA256
+With each request the plugin sends a number it made up. The studio responds with an HMAC-SHA256
 over that number and its port, keyed with the secret. This guards against a program that takes
 the studio's port while the studio is off, to catch your calls and their key. The guard does
-not cover the short time between that answer and the call. A program that takes the port in
+not cover the short time between that response and the call. A program that takes the port in
 that time gets that one call.
 
-While OpenCode is connected and the studio is off, the plugin answers each call itself. It
-answers with status 503, the header `x-should-retry: false` and these words. It does the same
-when whatever answers at the address cannot prove itself. OIV sends nothing and you pay
+While OpenCode is connected and the studio is off, the plugin responds to each call itself. It
+responds with status 503, the header `x-should-retry: false` and these words. It does the same
+when whatever responds at the address cannot prove itself. OIV sends nothing and you pay
 nothing. The studio tells you so when you stop it.
 
 ```text
@@ -162,10 +162,10 @@ no plugin, so it does not ask the studio to prove itself.
 
 ## Limits
 
-- OIV judges a host on test questions and never on your own calls. A host can tell the two
-  apart. The reference fixes the set of questions, and a host that OIV asks often sees them all
-  in time. Such a host can answer them with the real model and your calls with another one. No
-  verification shows that.
-- A hold refunds neither the calls before it nor the questions.
-- A verification says how the host answered at that moment. The calls after it rely on it until
+- OIV judges a host on test prompts and never on your own calls. A host can tell the two
+  apart. The reference fixes the set of prompts, and a host that OIV asks often sees them all
+  in time. Such a host can respond to them with the real model and to your calls with another
+  one. No verification shows that.
+- A hold refunds neither the calls before it nor the prompts.
+- A verification says how the host responded at that moment. The calls after it rely on it until
   the next one.

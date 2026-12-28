@@ -26,6 +26,7 @@ from oiv.sessions import probe_runs, proofs, proxy_db
 from oiv.sessions.probe_runs import discover, load_turns
 from oiv.verify import DEFAULT_MARKS, MANY_ANSWERS, MANY_HELD, METHODS, NOTES, SCALE, Judge, Result
 from oiv.studio import chart, words as studio_words
+from oiv.studio.pages import reports as reports_page
 from oiv.studio.records import LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -459,26 +460,26 @@ def test_the_evidence_spec_states_what_follows_from_the_numbers_as_the_code_give
     assert len(shown) >= 4 and all(cells[0] == f"{rule.points(float(place)):+.1f}" for place, cells in shown.items())
     turning = evidence.SHAPE ** (1 / (1 - evidence.SHAPE))  # the place at which an answer adds nothing
     assert rule.points(turning) == pytest.approx(0, abs=1e-9) and f"while its place is over about {turning:.1f} " in said
-    assert f"in fewer than {math.ceil(rule.line / rule.points(1.0))} answers" in said
+    assert f"in fewer than {math.ceil(rule.line / rule.points(1.0))} responses" in said
     steps = 200_000
     mean = sum(rule.points((n + 0.5) / steps) for n in range(steps)) / steps  # over a place that is spread evenly
-    assert f"an answer adds {mean:.2f} points on average" in said and f"about {round(rule.line / mean)} answers away" in said
-    assert f"it takes {math.ceil(rule.line / rule.question_cap)} questions or more" in said
-    assert f"A reference with 20 answers to a question reads {20 // evidence.HOST_PART} of the host's" in said
+    assert f"a response adds {mean:.2f} points on average" in said and f"about {round(rule.line / mean)} responses away" in said
+    assert f"it takes {math.ceil(rule.line / rule.question_cap)} prompts or more" in said
+    assert f"A reference with 20 responses to a prompt reads {20 // evidence.HOST_PART} of the host's" in said
     lines = (evidence.LINES[0], evidence.LINE, evidence.LINES[1])
     assert {line: cells[0] for line, cells in table(text, "Line").items()} == {f"{line:g}": f"at most {100 * 10 ** (-line / 10):g}%" for line in lines}
     assert "`10 ** (-L / 10)`" in text and f"a chance of at most {10 ** (-evidence.LINE / 10):.0%}" in said
     assert 10 ** (evidence.LINE / 10) == 100 and "odds of 100 to 1" in said
     assert "ever reaches 100 with a chance of at most 1 in 100" in said and "as many as 1 in 100 can read Differs at the usual line" in said
-    assert all(rule.points(n / 1000) <= rule.points(1.0) for n in range(1, 1001)) and "No answer adds more than the most usual one" in said
-    assert f"an unusual answer {evidence.SHARE * 10:g} times in 10 (`SHARE`)" in said
+    assert all(rule.points(n / 1000) <= rule.points(1.0) for n in range(1, 1001)) and "No response adds more than the most usual one" in said
+    assert f"an unusual response {evidence.SHARE * 10:g} times in 10 (`SHARE`)" in said
     assert "`tests/test_evidence.py`" in text and (ROOT / "tests" / "test_evidence.py").exists()
 
 
 def test_an_answer_is_placed_among_the_answers_of_the_reference_as_the_evidence_spec_says():
     text = flat(doc("spec/evidence.md"))
-    assert ("the share of the answers to that question that are less usual than it is. To that OIV adds a part of the share that are as usual as it is, "
-            "with the new answer among those") in text
+    assert ("the share of the responses to that prompt that are less usual than it is. To that OIV adds a part of the share that are as usual as it is, "
+            "with the new response among those") in text
     # one word. Pear is held twice and Apple once, so a new word is as usual as Apple, and no answer is less usual
     assert evidence.Words(["Pear", "Pear", "Apple"]).add("Fig") == (0.0, 0.5)
     assert evidence.Words(["Pear", "Pear", "Apple"]).add(" pear.") == (0.25, 1.0) and "without case and without punctuation at its edges" in text
@@ -529,11 +530,11 @@ def test_the_evidence_spec_names_the_reasons_the_findings_and_the_notes_as_the_c
 def test_a_reading_is_made_the_way_the_evidence_spec_says():
     text = flat(doc("spec/evidence.md"))
     # the seed of a stored session, and of a host that is asked now
-    assert "the start of the hash of the reference's answers, a slash and the session's id" in text
+    assert "the start of the hash of the reference's responses, a slash and the session's id" in text
     assert verifying._seed(SimpleNamespace(run_digest="0123456789abcdef" * 4), "session-1") == "0123456789abcdef/session-1"
     code = inspect.getsource(verifying.verify)
     assert "_seed(reference, subject.session)" in code and 'f"asked/{secrets.token_hex(8)}"' in code
-    assert "a random number made before the first question goes out" in text
+    assert "a random number made before the first prompt goes out" in text
     # the order
     order = [Answer("t1-w00", "a"), Answer("t1-w00", "b"), Answer("t1-w01", "c")]
     assert [turn.answer for turn in evidence.in_turn(turns(order))] == ["a", "c", "b"] and "then the second to each" in text
@@ -576,15 +577,15 @@ def test_the_result_spec_states_every_number_as_the_code_has_it():
     assert marks["first-token"][1].startswith(f"{first_token.FACTOR} times the largest distance") and DEFAULT_MARKS["first-token"] == first_token.FACTOR
     assert f"between {evidence.LINES[0]:g} and {evidence.LINES[1]:g} points" in text
     notes = flat(part(doc("spec/results.md"), "The notes"))
-    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "a question has fewer than ten answers" in notes and "fewer than thirty" in notes
+    assert (MANY_ANSWERS, MANY_HELD) == (10, 30) and "a prompt has fewer than ten responses" in notes and "fewer than thirty" in notes
     assert f"{samples.LEVEL:.0%} of {samples.FIRST_DRAWS:,} pretend sessions" in notes
-    assert f"{samples.LEAST_QUESTIONS} questions or more, each with {samples.POOL} honest answers or more" in notes
-    assert first_token.MIN_REQUESTS == 2 and "two answers to a question" in notes
+    assert f"{samples.LEAST_QUESTIONS} prompts or more, each with {samples.POOL} honest responses or more" in notes
+    assert first_token.MIN_REQUESTS == 2 and "two responses to a prompt" in notes
     size = asking.Size()
     asked = flat(part(doc("spec/results.md"), "What a host is asked"))
-    assert f"{size.answers} answers, spread over up to {size.questions} questions" in asked
-    assert f"{size.firsts} questions in all, once each" in asked and f"{size.counts} questions, once each" in asked
-    assert f"once for every {evidence.HOST_PART} answers the reference holds" in asked
+    assert f"{size.answers} responses, spread over up to {size.questions} prompts" in asked
+    assert f"{size.firsts} prompts in all, once each" in asked and f"{size.counts} prompts, once each" in asked
+    assert f"once for every {evidence.HOST_PART} responses the reference holds" in asked
     assert str(text_audit.MARK) not in text, "the mark of the measure before the scale"
 
 
@@ -604,6 +605,14 @@ def test_the_result_spec_names_the_results_the_findings_and_the_parts_of_a_repor
     kept = Evidence(wide_reference(), seed="a").summary()
     named = {name.strip("` ") for row in table(listed, "In `detail`") for name in row.split(",")}
     assert named == set(kept) and all(f"`{name}`" in listed for name in kept["rule"])
+
+
+def test_the_docs_say_that_a_report_opens_each_response_and_keeps_none_of_the_texts():
+    results, readme = part(doc("spec/results.md"), "Reports"), part(doc("README.md"), "How a verification works")
+    assert "| `mechanisms` |" in results and "`run`" in results  # where a host that was asked left what it said
+    assert "opens each response beside the reference's own responses to the same prompt" in flat(results)
+    assert "Every response of a reading opens in its report." in flat(readme) and "the report file holds none of them" in flat(readme)
+    assert reports_page.GONE in flat(results)
 
 
 def test_the_result_spec_words_a_difference_as_a_report_does():
@@ -645,7 +654,7 @@ def test_the_threats_page_covers_every_case_and_sends_the_reader_on():
     for target in ("evidence.md", "results.md", "reference.md", "live.md", "proofs.md"):
         assert f"]({target})" in text, target
     said = flat(text)
-    assert f"fewer than {evidence.SHARE * 10:g} answers in 10 unusual" in said
+    assert f"fewer than {evidence.SHARE * 10:g} responses in 10 unusual" in said
     assert f"in at most 1 reading in {10 ** (evidence.LINE / 10):g} at the usual line" in said
     assert part(text, "What stays out of scope").count("\n- ") >= 5
 
@@ -680,7 +689,7 @@ def test_the_proof_spec_says_what_the_program_for_flashprove_2_does_and_where_it
     import runpy
     program = runpy.run_path(str(ROOT / "verifiers" / "flashprove-2"), run_name="read")
     text, section = " ".join(doc("spec/proofs.md").split()), " ".join(part(doc("spec/proofs.md"), "FlashProve 2").split())
-    assert f"a group of {program['GROUP']} answers" in section and f"a group of {program['GROUP']} answers" in program["ENDS"][6][3]
+    assert f"a group of {program['GROUP']} responses" in section and f"a group of {program['GROUP']} responses" in program["ENDS"][6][3]
     assert all(f"`{phrase}`" in section for phrase in (*program["WEAK"], program["SAMPLED"], *program["LINES"]))
     assert set(studio_words.PROOF_WEAK) <= {*program["WEAK"], program["SAMPLED"]}, "a sentence for a weak point that no verifier here names"
     assert set(studio_words.PROOF_LACKS) == {proofs.HOST, proofs.UNUSED, proofs.OTHER, proofs.CONSISTENT, proofs.NOT_PASSED, proofs.ALARM}
@@ -694,7 +703,7 @@ def test_the_proof_spec_says_what_the_program_for_flashprove_2_does_and_where_it
         assert gone not in text, gone
     results = part(doc("spec/proofs.md"), "What a proof says")
     assert all(f"| {studio_words.PROOF_OUTCOMES[shown].replace(chr(0x2019), chr(39))} |" in results for shown in ("match", "differs", "unclear"))
-    assert "not proved for the weights you trust" in results and "says nothing about other answers of the same host" in text
+    assert "not proved for the weights you trust" in results and "says nothing about other responses of the same host" in text
     readme = " ".join(doc("README.md").split())
     assert "no reference is needed" not in readme and "enough for that system's own example" not in readme and "Holds, Does not hold or Can't tell" in readme
     for name in ("README.md", "spec/proofs.md"):
@@ -764,7 +773,7 @@ def test_the_live_spec_says_how_the_plugin_knows_the_studio_as_the_code_has_it(t
     assert "32 random bytes" in section and "secrets.token_hex(32)" in inspect.getsource(opencode_config.connect)
     assert "Neither side ever sends it." in section and "only their owner can read" in section
     assert "takes the studio's port while the studio is off" in section, "what it guards against"
-    assert "the short time between that answer and the call" in section, "what stays open"
+    assert "the short time between that response and the call" in section, "what stays open"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     kept = home.Home(tmp_path / "data")
     opencode_config.connect("http://127.0.0.1:8740/v1", kept)
@@ -803,7 +812,7 @@ def test_the_reference_spec_says_which_settings_a_folder_decides_and_which_the_c
 
 def test_the_docs_say_a_run_is_known_by_its_answers_and_not_by_its_file():
     section = " ".join(part(doc("spec/reference.md"), "Honest runs").split())
-    assert "the same questions and answers in the same order" in section
+    assert "the same prompts and responses in the same order" in section
     for name in ("README.md", "spec/reference.md", "spec/reading.md"):
         text = " ".join(doc(name).split())
         assert "session's own file" not in text and "session's file is" not in text, name
@@ -812,8 +821,8 @@ def test_the_docs_say_a_run_is_known_by_its_answers_and_not_by_its_file():
 
 def test_the_reference_spec_says_what_the_scale_does_with_honest_runs_and_with_honest_setups_elsewhere():
     runs = " ".join(part(doc("spec/reference.md"), "Honest runs").split())
-    assert "yardstick a session is measured with" not in runs, "the scale places answers among the reference's own, and no spread is its unit"
-    assert f"{evidence.SETUP_LEAST} answers to a question or more, in the median" in runs and "a scale of its own" in runs
+    assert "yardstick a session is measured with" not in runs, "the scale places responses among the reference's own, and no spread is its unit"
+    assert f"{evidence.SETUP_LEAST} responses to a prompt or more, in the median" in runs and "a scale of its own" in runs
     assert "`oiv replay`" in runs, "the spread of the honest runs is the unit of the older reading only"
     whole = " ".join(doc("spec/reference.md").split())
     assert "No mechanism reads it" not in whole
@@ -896,7 +905,7 @@ def test_the_readme_states_the_outcome_rule_as_the_scale_has_it():
     section = flat(part(readme, "How a verification works"))
     assert 10 ** (evidence.LINE / 10) == 100 and "odds of 100 to 1" in section
     assert f"a chance of at most {10 ** (-evidence.LINE / 10):.0%}" in section and "in at most 1 reading in 100 at the usual line" in section
-    assert f"an unusual answer {evidence.SHARE * 10:g} times in 10" in section
+    assert f"an unusual response {evidence.SHARE * 10:g} times in 10" in section
     for gone in ("over its mark", "more difference than the real model shows with itself", "z-score", "as distributions"):
         assert gone not in flat(readme), gone
     decides = table(part(readme, "Verification mechanisms"), "Mechanism")
@@ -915,7 +924,7 @@ def test_the_readme_links_every_spec_and_these_tests_read_every_spec():
 
 def test_the_example_config_says_what_the_scale_makes_of_an_honest_run_and_what_still_uses_the_older_reading():
     comments = flat(" ".join(line[2:] for line in doc("config.example.toml").splitlines() if line.startswith("# ")))
-    assert f"One that holds {evidence.SETUP_LEAST} answers to a question or more, in the median, is a scale of its own" in comments
+    assert f"One that holds {evidence.SETUP_LEAST} responses to a prompt or more, in the median, is a scale of its own" in comments
     assert "which still uses the older reading (spec/rules.md)" in comments and "made with the older reading (spec/reading.md)" in comments
     assert "so a result repeats from run to run" not in comments, "the seed of a reference is no longer what fixes a reading"
     for target in re.findall(r"spec/[\w.-]+\.md", comments):
@@ -959,8 +968,8 @@ def test_the_figures_are_the_ones_their_script_draws_and_each_doc_says_what_its_
 
 def test_the_first_figure_tells_four_things_in_order_and_words_the_results_as_the_studio_does():
     svg, label, words = figure("how-it-works.svg")
-    told = ("A reference is made once for each model, from a source you trust", "answers are read against it, one at a time",
-            "answer moves a pointer on one scale", "stops at the first of two lines", "the result goes into a report")
+    told = ("A reference is made once for each model, from a source you trust", "responses are read against it, one at a time",
+            "response moves a pointer on one scale", "stops at the first of two lines", "the result goes into a report")
     for said in (label, words):
         places = [said.index(one) for one in told]
         assert places == sorted(places), said
@@ -968,9 +977,9 @@ def test_the_first_figure_tells_four_things_in_order_and_words_the_results_as_th
     plain = lambda shown: shown.replace(chr(0x2019), chr(39))
     for outcome in ("match", "differs", "unclear"):
         assert studio_words.OUTCOMES[outcome] in words and plain(studio_words.OUTCOMES[outcome]) in label, outcome
-    runs_out = f"{studio_words.OUTCOMES['unclear']} when the answers run out between the lines"
+    runs_out = f"{studio_words.OUTCOMES['unclear']} when the responses run out between the lines"
     assert runs_out in words and plain(runs_out) in label
-    assert "how far the answers lie" not in label, "that was the measure before the scale"
+    assert "how far the responses lie" not in label, "that was the measure before the scale"
 
 
 def test_the_two_readings_in_the_scale_figure_are_what_the_scale_makes_of_made_up_answers():
@@ -983,10 +992,10 @@ def test_the_two_readings_in_the_scale_figure_are_what_the_scale_makes_of_made_u
             reading.add(turn)
         trail = drawn[name]
         assert reading.outcome == outcome and trail == [round(position, 2) for position in reading.trail], name
-        assert evidence.stop_at(trail, evidence.LINE) == (outcome, len(trail), trail[-1]), "it stopped at the first answer that reached a line"
-        took = rf"(?<!\d){studio_words.plural(len(trail), 'answer')}"  # 5 answers are not found inside 115 answers
+        assert evidence.stop_at(trail, evidence.LINE) == (outcome, len(trail), trail[-1]), "it stopped at the first response that reached a line"
+        took = rf"(?<!\d){studio_words.plural(len(trail), 'response')}"  # 5 responses are not found inside 115 responses
         assert re.search(took, words) and re.search(took, label) and studio_words.points(trail[-1]) in words, name
-    assert "made-up answers" in words and "made-up answers" in label
+    assert "made-up responses" in words and "made-up responses" in label
 
 
 def test_the_scale_figure_draws_a_reading_the_way_the_studio_does():
@@ -1050,7 +1059,7 @@ def test_the_readme_gives_every_status_a_command_ends_with():
                   "It is not compared until the file is mended", "the last read that worked", "what could not be read again"):
         assert words in said, words
     again = said[said.index("The studio reads its files again"):]
-    for watched in ("the config", "the rules file", "a routes or question file", "OpenCode's database", "a run file it could not read", "a run file is added or removed"):
+    for watched in ("the config", "the rules file", "a routes or prompt file", "OpenCode's database", "a run file it could not read", "a run file is added or removed"):
         assert watched in again[:again.index("If that fails")], watched
     assert "The studio reads its files again when one of these changes. " in again, "a short sentence, then each thing it watches"
     assert "A reference is looked up each time a session is opened" in again
@@ -1070,7 +1079,7 @@ def test_the_readme_says_where_the_validation_table_is_kept_and_what_a_failed_fe
     assert '"validation.txt"' in inspect.getsource(cli._validate)       # a file beside the database, as the code has it
     assert "`validation.txt`" in privacy and "the last validation table, and the letter" not in privacy
     assert "by their owner alone" in privacy
-    assert "It holds none of your prompts and answers" in privacy
+    assert "It holds none of your prompts and responses" in privacy
     assert str(home.DEFAULT) == "~/.local/share/oiv" and f"`{home.DEFAULT}`" in privacy
     fetching = " ".join(part(doc("README.md"), "Fetching references").split())
     assert "A fetch that fails or is stopped from the keyboard leaves the folder as it was" in fetching

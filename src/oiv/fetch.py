@@ -52,7 +52,7 @@ _OUT_OF_DATE = ("A certificate holds for a set time. Make sure this machine's cl
                 "whoever runs the service.")
 _CERTIFICATE = {
     9: _OUT_OF_DATE, 10: _OUT_OF_DATE, 62: _OTHER_NAME, 64: _OTHER_NAME,
-    18: "The certificate has no authority behind it, so it does not show who answers. Make sure the address is right. Then tell "
+    18: "The certificate has no authority behind it, so it does not show who responds. Make sure the address is right. Then tell "
         "whoever runs the service.",
 }
 HIDDEN = "[token]"      # what a message shows where the token would have been
@@ -338,23 +338,23 @@ class _Service:
         service, file = f"The service at {self.where}", path[1:]
         about = f" for {file}" if file else ""
         if 300 <= status < 400:
-            return FetchError(f"{service} answered with a redirect ({status}) to {_shown(location or 'no address')}{about}. OIV "
+            return FetchError(f"{service} responded with a redirect ({status}) to {_shown(location or 'no address')}{about}. OIV "
                               "follows no redirect. " + (f"A service hands out its files where its list sits. {_TELL}."
-                                                         if file else "Use the address the service itself answers at."))
+                                                         if file else "Use the address the service itself responds at."))
         if status == 401:
             return FetchError(f"{service} refused the token (401){about}. Save the token the service gave you in "
                               f"{self.token_file}. Then run the command again.")
         if status == 403:
-            return FetchError(f"{service} answered 403{about}, so it refuses the token in {self.token_file} for "
+            return FetchError(f"{service} responded with 403{about}, so it refuses the token in {self.token_file} for "
                               f"{'this file' if file else 'the list'}. Ask whoever runs the service what the token may fetch.")
         if status == 503:
-            return FetchError(f"{service} answered 503{about}. It hands out nothing until whoever runs it sets its token. Ask "
+            return FetchError(f"{service} responded with 503{about}. It hands out nothing until whoever runs it sets its token. Ask "
                               "them, or try again later.")
         if status == 404 and file:
-            return FetchError(f"{service} lists {file} and answered 404 for it. {_AGAIN}.")
+            return FetchError(f"{service} lists {file} and responded with 404 for it. {_AGAIN}.")
         if status == 404:
-            return FetchError(f"{service} answered 404. Make sure the address leads to the service's list of references.")
-        return FetchError(f"{service} answered {status}{about}. Try again later. If it repeats, tell whoever runs the service.")
+            return FetchError(f"{service} responded with 404. Make sure the address leads to the service's list of references.")
+        return FetchError(f"{service} responded with {status}{about}. Try again later. If it repeats, tell whoever runs the service.")
 
 
 def _files(name: str, rows, wrong) -> tuple[_File, ...]:
@@ -430,7 +430,7 @@ def _listed(service: _Service) -> list[_Entry]:
     except (ValueError, RecursionError):
         listing = None
     if not isinstance(listing, dict) or "format" not in listing:
-        raise FetchError(f"The service at {service.where} did not answer with a list of references. "
+        raise FetchError(f"The service at {service.where} did not respond with a list of references. "
                          "Make sure the address leads to the service's list of references.")
     entries = _entries(listing)
     if any(service.has_token(name) for entry in entries for name in (entry.id, *(file.path for file in entry.files))):

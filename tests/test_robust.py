@@ -615,7 +615,7 @@ def test_a_changed_question_file_is_read_again_without_a_restart(world, tmp_path
     assert read_page(again, 0, 1)[0][0].prompt == "Name one fruit you have seen."
 
 
-@pytest.mark.parametrize("name, what", [("routes.json", "routes"), ("questions.json", "question")])
+@pytest.mark.parametrize("name, what", [("routes.json", "routes"), ("questions.json", "prompt")])
 def test_a_side_file_that_cannot_be_read_is_refused_by_its_path(world, name, what):
     (world / name).write_text('{"cut": ', encoding="utf-8")
     with pytest.raises(ConfigError, match=f"source 'past': the {what} file .* is unreadable") as refused:
@@ -724,7 +724,7 @@ GOOD = line("t1-fruit", "Pear", ts=1004.0, first={"Pe": -0.1, "Apple": -2.5})
 FLAGGED = {
     "ts as a date": ({**GOOD, "ts": "2026-01-01T00:00:00Z"}, "ts"),
     "ts in milliseconds": ({**GOOD, "ts": 1_800_000_000_000.0}, "ts"),
-    "the answer as a number": ({**GOOD, "a": 123}, "a"),
+    "the response as a number": ({**GOOD, "a": 123}, "a"),
     "prompt tokens as text": ({**GOOD, "pt": "12"}, "pt"),
     "prompt tokens as no number": ('{"ts": 1004.0, "t": "t1", "q": "t1-fruit", "status": 200, "a": "Pear", "pt": NaN}', "pt"),
     "prompt tokens past what a float holds": ('{"ts": 1004.0, "t": "t1", "q": "t1-fruit", "status": 200, "a": "Pear", "pt": 1' + "0" * 400 + "}", "pt"),
@@ -732,7 +732,7 @@ FLAGGED = {
     "the provider as a list": ({**GOOD, "prov": ["hub:Alpha", DECOY_SECRETS[0]]}, "prov"),
     "the model as a table": ({**GOOD, "model": {"name": DECOY_SECRETS[2]}}, "model"),
     "the status as text": ({**GOOD, "status": "200"}, "status"),
-    "the question as a number": ({**GOOD, "q": 7}, "q"),
+    "the prompt as a number": ({**GOOD, "q": 7}, "q"),
     "probabilities as text": ({**GOOD, "lp": "none"}, "lp"),
 }
 MINUS_INFINITY = '{"ts": 1004.0, "t": "t1", "q": "t1-fruit", "status": 200, "a": "Pear", "lp": [["Pe", -0.1, [["Pe", -0.1], ["Apple", -Infinity]]]]}'
@@ -896,13 +896,13 @@ def test_a_question_file_a_reference_names_that_does_not_exist_is_refused_by_its
     """The question file says which statistics each test is measured by, so one left out in silence would change the readings."""
     gone = world / "nowhere" / "questions.json"
     said = refused(dataclasses.replace(small_reference(world), questions=gone))
-    assert f"the question file {gone} does not exist" in said and "fix questions in the config" in said
+    assert f"the prompt file {gone} does not exist" in said and "fix questions in the config" in said
 
 
 def test_a_question_file_a_reference_cannot_read_is_refused_by_its_path(world):
     config = small_reference(world)
     (world / "questions.json").write_text('{"tests": ', encoding="utf-8")
-    assert f"the question file {world / 'questions.json'} could not be read" in refused(config)
+    assert f"the prompt file {world / 'questions.json'} could not be read" in refused(config)
 
 
 @pytest.mark.parametrize("which", ["the reference run", "an honest run"])
@@ -910,7 +910,7 @@ def test_an_answer_in_a_reference_that_names_no_question_is_refused_by_file_and_
     config = small_reference(world)
     path, number = (config.reference_run, 5) if which == "the reference run" else (config.honest_runs[0], 2)
     add_to(path, {"ts": 10.0, "status": 200, "a": "Pear"})
-    assert f"{path}, line {number}: the answer has no q" in refused(config)
+    assert f"{path}, line {number}: the response has no q" in refused(config)
 
 
 @pytest.mark.parametrize("name", FLAGGED)
@@ -1056,7 +1056,7 @@ def test_a_reference_that_stops_loading_in_the_middle_of_a_replay_is_blamed_on_n
     workspace = Workspace.open(tiny(world))
     add_to(world / "runs" / "ref" / "maker.jsonl", {"ts": 10.0, "status": 200, "a": "Pear"})
     pipeline._BENCH.clear()  # as in a worker that has not loaded the reference yet
-    with pytest.raises(ConfigError, match="reference 'model-x.maker': .*, line 5: the answer has no q"):
+    with pytest.raises(ConfigError, match="reference 'model-x.maker': .*, line 5: the response has no q"):
         workspace.run(workers=0)
     assert all(o.session.error is None and o.role != "unreadable" for o in workspace.outcomes.values())
 
@@ -1065,12 +1065,12 @@ def test_a_reference_read_from_run_files_that_cannot_be_loaded_is_named_with_its
     config = tiny(world)
     run = world / "runs" / "ref" / "maker.jsonl"
     add_to(run, {"ts": 10.0, "status": 200, "a": "Pear"})
-    with pytest.raises(ConfigError, match="reference 'model-x.maker': .*, line 5: the answer has no q") as refused:
+    with pytest.raises(ConfigError, match="reference 'model-x.maker': .*, line 5: the response has no q") as refused:
         Workspace.open(config)
     assert str(run) in str(refused.value)
     assert cli.main(["replay", "--config", str(config), "--workers", "0"]) == 2
     said = capsys.readouterr().err
-    assert said == f"In {config}, reference 'model-x.maker': {run}, line 5: the answer has no q, so nothing says which question it answers.\n"
+    assert said == f"In {config}, reference 'model-x.maker': {run}, line 5: the response has no q, so nothing says which prompt it belongs to.\n"
 
 
 def test_a_reference_kept_as_a_folder_that_cannot_be_loaded_is_named_with_its_folder(world, capsys):
@@ -1536,12 +1536,12 @@ def test_a_file_that_could_not_be_read_stays_in_the_list_and_says_so(odd):
 
 def test_the_page_of_a_file_that_could_not_be_read_says_why_and_still_shows_its_questions(odd):
     client, workspace, _ = odd
-    for route, holds in (("wl_node_bent", "5 questions, 9 answers, 1 failed"), ("wl_node_millis", "5 questions, 10 answers"),
-                         ("wl_node_folder", "0 questions, 0 answers")):
+    for route, holds in (("wl_node_bent", "5 prompts, 9 responses, 1 failed"), ("wl_node_millis", "5 prompts, 10 responses"),
+                         ("wl_node_folder", "0 prompts, 0 responses")):
         text = shown(client, f"/sessions/{sid(workspace, 'audit2', route)}")
         assert f"OIV could not read this session. {UNREADABLE[route]}" in text and holds in text and DECOY_SECRETS[0] not in text, route
     bent = sid(workspace, "audit2", "wl_node_bent")
-    assert "Name one fruit. One word." in shown(client, f"/sessions/{bent}") and "Answer 4" in shown(client, f"/sessions/{bent}/turns/3")
+    assert "Name one fruit. One word." in shown(client, f"/sessions/{bent}") and "Response 4" in shown(client, f"/sessions/{bent}/turns/3")
     assert DECOY_SECRETS[0] not in shown(client, f"/sessions/{bent}/turns/5")
 
 
@@ -1550,7 +1550,7 @@ def test_a_session_whose_file_could_not_be_read_in_full_is_not_verified(odd):
     for route in ("wl_node_bent", "wl_node_millis"):
         some = sid(workspace, "audit2", route)
         text = shown(client, f"/sessions/{some}")
-        assert "It compares none of its answers" in text and "Verify inference" not in text, route
+        assert "It compares none of its responses" in text and "Verify inference" not in text, route
         assert press(client, some).headers["location"] == f"/sessions/{some}" and client.app.state.studio.reports.all() == [], route
 
 
@@ -1591,7 +1591,7 @@ def test_a_reference_that_cannot_be_loaded_is_blamed_on_the_reference_and_named(
     add_to(run, {"ts": 10.0, "status": 200, "a": "Pear"})
     client = start(config, admin=True)
     assert shown(client, "/").count(CARD) == 4       # the list needs no reference
-    said = f"eference 'model-x.maker': {run}, line 5: the answer has no q"
+    said = f"eference 'model-x.maker': {run}, line 5: the response has no q"
     alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}"
     text = shown(client, alpha)
     assert said in text and "Verify inference" not in text and "config file could not" not in text and "rules file" not in text

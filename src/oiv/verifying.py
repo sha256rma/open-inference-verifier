@@ -101,7 +101,7 @@ def verify(library: Library, reports: Reports, subject: Subject, choices: list[C
         line = max(line_of(choice.mechanism.marks) for choice in mine)
         run = None  # each reference gets answers of its own from a host that is asked
 
-        def told(result: Result, said: str = "Reading the answers", stage: str = "judging", **view) -> None:
+        def told(result: Result, said: str = "Reading the responses", stage: str = "judging", **view) -> None:
             by_method = {part.method: part for part in result.parts}
             for choice in mine:
                 found[choice.mechanism.id] = _parts(choice, by_method, run)

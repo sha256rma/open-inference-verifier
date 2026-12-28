@@ -43,14 +43,15 @@ a.report-line:focus-visible { outline-offset: -2px; }
 .scale-mark[data-side="up"] { stroke: var(--toward-match); }
 .scale-mark[data-side="down"] { stroke: var(--toward-differ); }
 .response { min-height: 372px; padding-left: 28px; border-left: 1px solid var(--line); }
-.response-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 8px; }
-.response-head h3 { margin-right: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.moved { display: flex; margin-left: auto; align-items: center; gap: 7px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.response-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; margin-bottom: 10px; }  /* the arrows stay in one place, so the next press lands on them too */
+.response-head h3 { font-variant-numeric: tabular-nums; }
+.response-head .icon-button:last-of-type { margin-right: -7px; }
+.moved { display: flex; grid-column: 1 / -1; align-items: center; gap: 7px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .moved::before { content: ""; width: 10px; height: 8px; background: var(--line-strong); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .moved[data-side="up"]::before { background: var(--toward-match); }
 .moved[data-side="down"]::before { background: var(--toward-differ); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .moved .info { font-weight: 400; }
-.moved .info-text { right: -6px; left: auto; transform: none; }  /* it stands at the edge of the page on a small screen */
+.moved .info-text { left: -108px; transform: none; }  /* it starts where the box starts, so a small screen shows all of it */
 .response-body { display: grid; gap: 6px; }
 .response-body h4 { margin-top: 6px; color: var(--ink-2); font-size: 13px; font-weight: 600; }
 .response-body h4 .info { margin-left: 5px; }

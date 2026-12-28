@@ -9,7 +9,7 @@
   {% endcall %}
   {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
   {% if not on %}
-  <p class="box cost">To verify a host, OIV asks it a few short questions with the key of your call. Verifying costs at most {{ cap }} an hour.{% if most %} One verification costs at most {{ most }}.{% endif %} OIV spends nothing before you turn Guardrails on.</p>
+  <p class="box cost">To verify a host, OIV sends it a few short prompts with the key of your call. Verifying costs at most {{ cap }} an hour.{% if most %} One verification costs at most {{ most }}.{% endif %} OIV spends nothing before you turn Guardrails on.</p>
   {% endif %}
   <div class="live">
     <div class="live-main">
@@ -67,7 +67,7 @@
   {% if tiles %}
   <div class="tiles">{% for name, count in tiles %}<div class="tile"{% if name == "Held back" and count != "0" %} data-outcome="differs"{% endif %}><span class="tile-name">{{ name }}</span> <span class="tile-number">{{ count }}</span></div>{% endfor %}</div>
   <section aria-label="Receipts">
-    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. The cost shows what the router reported. You pay the router, and the router pays the host. A receipt keeps no prompt, no answer and no key.") }}</h2>
+    <h2 class="receipts-name">Receipts {{ ui.info("One line for each call. The cost shows what the router reported. You pay the router, and the router pays the host. A receipt keeps no prompt, no response and no key.") }}</h2>
     <div class="table-wrap"><table class="receipts">
       <thead><tr><th>When</th><th>Host</th><th>Model</th><th>Session</th>{% if frame.admin %}<th class="number">Tokens in</th><th class="number">Tokens out</th>{% endif %}<th class="number">Cost</th><th>Result</th></tr></thead>
       <tbody>

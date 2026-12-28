@@ -47,8 +47,8 @@ COPIES = {
 }
 # What the mark of a note is a number of, and what that means.
 MARKS = {
-    "token-count": ("Questions that may differ", "How many questions the host may count differently and still come out the same."),
-    "first-token": ("Times the largest honest distance", "How many times further from the reference than any honest run the answers may lie."),
+    "token-count": ("Prompts that may differ", "How many prompts the host may count differently and still come out the same."),
+    "first-token": ("Times the largest honest distance", "How many times further from the reference than any honest run the responses may lie."),
 }
 VERDICTS = {
     "holds": ("Holds up", "It finds the real model the same and this attack not the same.", ""),
@@ -57,8 +57,8 @@ VERDICTS = {
     "both": ("Too strict and too loose", "It finds the real model not the same and still finds this attack the same.", ""),
 }
 # What a host could try that sends proofs, and what that means.
-CHEATS = {"answer": ("Another answer is sent", "OIV changes one letter of the answer. The proof stays the same."),
-          "proof": ("The proof is forged", "OIV changes one byte of the proof. The answer stays the same.")}
+CHEATS = {"answer": ("Another response is sent", "OIV changes one letter of the response. The proof stays the same."),
+          "proof": ("The proof is forged", "OIV changes one byte of the proof. The response stays the same.")}
 # How a verifier ends when it caught a change, by what was changed. Another answer is caught when the proof fails for it or
 # when it did not pass. A forged proof is caught only when the proof fails. Holds, consistent, not passed and alarm each say
 # that the verifier accepted the changed bytes as a proof, so the change got through.
@@ -246,7 +246,7 @@ def answers_of(now: Now, judge: Judge, how: str, key: str) -> list[Answer]:
 def said(how: str, short: str, share: int) -> str:
     """The attack in one short sentence."""
     return {"other": f"Every call goes to {short}", "some": f"{share}% of the calls go to {short}", "copy": f"{short} in place of the real model",
-            "saved": "The host repeats a saved answer"}[how]
+            "saved": "The host repeats a saved response"}[how]
 
 
 # the picture ------------------------------------------------------------------------------
@@ -423,7 +423,7 @@ def add(app: FastAPI, studio: Studio) -> None:
 
     def show_proof(request: Request, now: Now, report: dict, run: str):
         if now.workspace.session((report.get("session") or {}).get("id") or "") is None:
-            return studio.notice(request, "OIV no longer has this answer", ["Its proof went with it, so nothing remains to change."],
+            return studio.notice(request, "OIV no longer has this response", ["Its proof went with it, so nothing remains to change."],
                                  back=("/attack", "Attack"), place="attack")
         job = studio.jobs.get(run) if run else None
         if job is not None and (job.kind, job.about) != ("attack", report["id"]):

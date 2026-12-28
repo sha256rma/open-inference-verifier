@@ -54,7 +54,7 @@ def test_the_table_says_that_the_text_audit_decides_and_the_other_two_are_notes(
     count, first, text = rows(page(studio, "/mechanisms"))
     assert "This mechanism decides." in text and "decides nothing" not in text
     assert all("It gives a note and decides nothing." in note and "is what decides" not in note for note in (count, first))
-    assert "Answers to many questions of the reference" in text and "two answers" not in text
+    assert "Responses to many prompts of the reference" in text and "two responses" not in text
 
 
 def test_the_trusted_source_is_on_top_and_can_be_changed(own):
@@ -89,7 +89,7 @@ def test_a_mechanism_can_be_switched_off_and_on(own):
 def test_a_mechanism_built_here_stands_in_the_table_and_can_be_removed(own):
     kept = library(own)
     mine = make_reference(seed=12)
-    mine.id, mine.label = "mine", "answers of a past session"
+    mine.id, mine.label = "mine", "responses of a past session"
     folder.save(mine, kept.home.place("references", "mine"))
     made = kept.add("My model X", ["token-count", "text-audit"], "mine")
     row = rows(page(own, "/mechanisms"))[3]
@@ -122,7 +122,7 @@ def test_another_mark_of_a_note_is_told_and_can_be_put_back(own):
 def test_a_mechanism_built_here_tells_its_line_and_the_marks_of_its_notes(own):
     kept = library(own)
     mine = make_reference(seed=12)
-    mine.id, mine.label = "mine", "answers of a past session"
+    mine.id, mine.label = "mine", "responses of a past session"
     folder.save(mine, kept.home.place("references", "mine"))
     made = kept.add("My model X", ["first-token", "text-audit"], "mine")
     kept.set_mark(made.id, "text-audit", 40.0)
@@ -179,7 +179,7 @@ def test_a_reference_that_cannot_be_read_breaks_no_table(gpu):
 
 def test_a_reference_has_a_card(studio):
     said = words(page(studio, "/mechanisms/references/model-x.maker"))
-    assert "model-x" in said and "200 answers" in said and "5 questions" in said and "5 honest runs with 200 answers" in said
+    assert "model-x" in said and "200 responses" in said and "5 prompts" in said and "5 honest runs with 200 responses" in said
     assert "Also holds" in said and "Marks come from" not in said, "the line of the text audit comes from no honest run"
     assert "What you can use it for" in said and "What it can verify" not in said, "a note verifies nothing"
     assert "Token count" in said and "Text audit" in said
@@ -193,7 +193,7 @@ def test_a_reference_opens_whatever_its_id_is(tmp_path):
     config.write_text(config.read_text(encoding="utf-8").replace('id = "model-x.maker"', 'id = "maker/model x?#1"'), encoding="utf-8")
     client = start(root, admin=True)
     addresses = re.findall(r'href="(/mechanisms/references/[^"]*)"', page(client, "/mechanisms?tab=references"))
-    assert addresses and all("200 answers to 5 questions" in words(page(client, html.unescape(address))) for address in addresses)
+    assert addresses and all("200 responses to 5 prompts" in words(page(client, html.unescape(address))) for address in addresses)
 
 
 def test_no_name_on_the_page_shows_a_secret(tmp_path):
@@ -228,7 +228,7 @@ def test_a_reference_that_cannot_be_deleted_is_told_in_words(own):
 def test_only_a_reference_made_here_can_be_removed(own):
     kept = library(own)
     mine = make_reference(seed=12)
-    mine.id, mine.label = "mine", "answers of a past session"
+    mine.id, mine.label = "mine", "responses of a past session"
     folder.save(mine, kept.home.place("references", "mine"))
     assert "Remove" in words(page(own, "/mechanisms/references/mine"))
     assert "Remove" not in words(page(own, "/mechanisms/references/model-x.maker"))
@@ -362,7 +362,7 @@ def test_each_row_has_a_button_that_attacks_its_mechanism(studio):
 def test_the_three_dots_show_only_for_a_row_that_has_more_to_do(own):
     kept = library(own)
     mine = make_reference(seed=12)
-    mine.id, mine.label = "mine", "answers of a past session"
+    mine.id, mine.label = "mine", "responses of a past session"
     folder.save(mine, kept.home.place("references", "mine"))
     made = kept.add("My model X", ["token-count", "text-audit"], "mine")
     kept.set_mark("text-audit", "text-audit", 30)

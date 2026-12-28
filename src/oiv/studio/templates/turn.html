@@ -5,15 +5,15 @@
 {% block main %}
 <div class="page one-answer">
   <p><a class="button quiet" href="{{ back[0] }}">{{ ui.icon("back", 18) }}{{ back[1] }}</a></p>
-  {% call ui.head("Answer " ~ t.number, name) %}{% endcall %}
+  {% call ui.head("Response " ~ t.number, name) %}{% endcall %}
   <section class="box">
-    <h2>Question</h2>
-    {% if t.prompt %}<pre class="said">{{ t.prompt }}</pre>{% else %}<p class="soft">This question has no saved text.</p>{% endif %}
+    <h2>Prompt</h2>
+    {% if t.prompt %}<pre class="said">{{ t.prompt }}</pre>{% else %}<p class="soft">This prompt has no saved text.</p>{% endif %}
     {% if t.settings %}<p class="soft small">Sent with {{ t.settings }}.</p>{% endif %}
   </section>
   <section class="box">
-    <h2>{{ "Answer" if t.ok else "Failure" }}</h2>
-    {% if t.ok %}<pre class="said">{{ t.answer }}</pre>{% else %}<p>The host answered with status {{ t.status }}, so OIV judges nothing here.</p>{% if t.error %}<pre class="said">{{ t.error }}</pre>{% endif %}{% endif %}
+    <h2>{{ "Response" if t.ok else "Failure" }}</h2>
+    {% if t.ok %}<pre class="said">{{ t.answer }}</pre>{% else %}<p>The host responded with status {{ t.status }}, so OIV judges nothing here.</p>{% if t.error %}<pre class="said">{{ t.error }}</pre>{% endif %}{% endif %}
     {% if t.reasoning %}<h3>Reasoning</h3><pre class="said">{{ t.reasoning }}</pre>{% endif %}
   </section>
   {% if t.bars or t.bars_hidden %}

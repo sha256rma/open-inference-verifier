@@ -311,7 +311,7 @@ def test_a_busy_or_failing_host_is_asked_up_to_five_times_and_then_the_question_
     assert len(host.requests) == 1 + 5 and good["status"] == 200
     assert bad.pop("ts") > good["ts"] and 0 <= bad.pop("s") < 5
     assert bad == {"t": "w", "q": "w-fruit", "status": status, "err": "The upstream is full"}
-    assert (summary.done, summary.failed, summary.stopped) == (1, 1, "") and "1 question got no answer" in summary.trouble
+    assert (summary.done, summary.failed, summary.stopped) == (1, 1, "") and "1 prompt got no response" in summary.trouble
 
 
 def test_a_question_that_gets_its_answer_at_a_later_try_leaves_one_line(tmp_path):
@@ -369,7 +369,7 @@ BROKEN = {
     "a choice of another kind": {"choices": ["Pear"]}, "a choice with no message": {"choices": [{"finish_reason": "stop"}]},
     "an error in the choice": {"choices": [{"error": {"message": "The host fell over", "code": 502}, "message": {"content": "Pe"}}]},
     "a choice that ended in an error": {"choices": [{"finish_reason": "error", "message": {"content": "Pe"}}]},
-    "a page": (200, {"Content-Type": "text/html"}, b"<html>Welcome</html>"), "half of an answer": (200, {"Content-Length": "900"}, b'{"choices": [{"mess'),
+    "a page": (200, {"Content-Type": "text/html"}, b"<html>Welcome</html>"), "half of a response": (200, {"Content-Length": "900"}, b'{"choices": [{"mess'),
 }
 
 
@@ -377,7 +377,7 @@ BROKEN = {
 def test_an_answer_that_holds_none_is_a_failure_and_never_an_empty_answer(how, tmp_path):
     with Host() as host:
         host.bend = lambda number, asked: BROKEN[how] if number else None
-        host.bend = (lambda bend: lambda number, asked: bend(number, asked) if how != "half of an answer" or not number else cut(host))(host.bend)
+        host.bend = (lambda bend: lambda number, asked: bend(number, asked) if how != "half of a response" or not number else cut(host))(host.bend)
         summary = ask_all(host, ONE * 2, tmp_path / "answers.jsonl")
     bad = lines(tmp_path / "answers.jsonl")[1]
     assert (summary.done, summary.failed) == (1, 1) and bad["status"] == (502 if "error in" in how else 0)
@@ -469,7 +469,7 @@ def test_a_key_that_cannot_be_one_is_never_sent(tmp_path):
 
 WRONG = {
     "a path that is not there": (refusal(404, "Not found"), "knows no such address or model (404)"), "a page": (b"<html>Welcome</html>", "often ends in /v1"),
-    "a page that takes no questions": (refusal(405, "Method Not Allowed"), "(405)"), "a redirect": ((301, {"Location": "https://service.example/"}, b""), "redirect"),
+    "a page that takes no prompts": (refusal(405, "Method Not Allowed"), "(405)"), "a redirect": ((301, {"Location": "https://service.example/"}, b""), "redirect"),
 }
 
 
@@ -488,7 +488,7 @@ def test_an_address_that_cannot_be_reached_is_told_at_once(url, tmp_path):
     started = time.monotonic()
     summary = ask.run(ask.Host(url.format(port=gone.port), "vendor/model-x"), ask.jobs(Questions(), 10), tmp_path / "answers.jsonl")
     assert (summary.done, summary.failed, summary.stopped) == (0, 1, "failures") and time.monotonic() - started < 1
-    assert "https://" in summary.trouble or "Nothing answers" in summary.trouble
+    assert "https://" in summary.trouble or "Nothing responds" in summary.trouble
 
 
 def test_twenty_questions_in_a_row_without_an_answer_end_the_run(tmp_path):
@@ -496,7 +496,7 @@ def test_twenty_questions_in_a_row_without_an_answer_end_the_run(tmp_path):
         host.bend = lambda number, asked: refusal(400, "vendor/model-x is not a model")
         summary = ask_all(host, ONE * 100, tmp_path / "answers.jsonl")
     assert (summary.done, summary.failed, summary.stopped) == (0, 20, "failures") and len(lines(tmp_path / "answers.jsonl")) == 20
-    assert summary.trouble.startswith("20 questions in a row got no answer, so the run stopped. ") and "is not a model" in summary.trouble
+    assert summary.trouble.startswith("20 prompts in a row got no response, so the run stopped. ") and "is not a model" in summary.trouble
 
 
 def test_an_answer_in_between_starts_the_count_of_failures_anew(tmp_path):
@@ -615,7 +615,7 @@ def test_no_questions_are_no_trouble(tmp_path):
 BILLS = {
     "as listed": dict(price=(2e-6, 6e-6)), "at full length": dict(price=(2e-6, 6e-6), long=True), "for a long hidden prompt": dict(template=600),
     "a hidden prompt at full length": dict(template=600, long=True), "more than listed": dict(price=(6e-6, 18e-6), long=True),
-    "far more than listed": dict(price=(2e-5, 6e-5), long=True, template=300), "for answers alone": dict(price=(0, 6e-6), long=True),
+    "far more than listed": dict(price=(2e-5, 6e-5), long=True, template=300), "for responses alone": dict(price=(0, 6e-6), long=True),
 }
 
 

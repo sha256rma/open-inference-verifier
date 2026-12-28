@@ -352,7 +352,7 @@ def test_the_price_is_shown_before_the_press(known):
     client, chosen = known
     client.app.state.studio.home.save_key("openrouter", KEY)
     said = words(part(page(client, f"/sessions/{chosen}"), "Verification"))
-    found, most = re.search(r"OIV asks Alpha up to (\d+) short questions and stops once it knows enough\. This costs at most (\$[\d.]+)\.", said), planned(client)
+    found, most = re.search(r"OIV sends Alpha up to (\d+) short prompts and stops once it knows enough\. This costs at most (\$[\d.]+)\.", said), planned(client)
     assert found and int(found[1]) == len(most.jobs) > 0 and float(found[2][1:]) == pytest.approx(most.most) and most.most > 0 and "Verify inference" in said
 
 
@@ -378,7 +378,7 @@ def test_a_press_asks_the_host_and_judges_what_it_says(wide, monkeypatch, maker,
     # What it was asked can be opened beside the real model's answers.
     first = sent.body["messages"][0]["content"]
     said = words(part(text, "Session"))
-    assert "Asked for this verification" in said and first in said
+    assert "Sent for this verification" in said and first in said
     one = words(page(client, html.unescape(re.search(rf'data-src="([^"]*/questions/{TEXTS[first]}[^"]*)"', text)[1])))
     assert "This host" in one and "Real model" in one and host.said[TEXTS[first]].strip().lower() in one.lower()
     kept = client.app.state.studio.home.path

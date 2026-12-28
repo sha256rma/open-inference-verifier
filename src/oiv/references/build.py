@@ -31,13 +31,13 @@ def _taken(run: Path | list[Answer], questions: QuestionSet) -> tuple[list[Answe
     try:
         answers, facts = read_answers(Path(run)) if isinstance(run, (str, Path)) else (list(run), {})
     except Unloadable as error:
-        raise BuildError(f"OIV cannot use a run of answers. {error}.") from None
+        raise BuildError(f"OIV cannot use a run of responses. {error}.") from None
     asked = {name for _, name, _, _ in questions.questions()}
     return [answer for answer in answers if answer.question in asked], facts
 
 
 def _some(count: int, of: int, what: str, why: str) -> str:
-    """A sentence about something that was left out, such as "1 of 4 questions has fewer than 8 answers, so it was left out."."""
+    """A sentence about something that was left out, such as "1 of 4 prompts has fewer than 8 responses, so it was left out."."""
     return f"{count} of {of} {what} {'has' if count == 1 else 'have'} {why}, so {'it was' if count == 1 else 'they were'} left out."
 
 
@@ -52,22 +52,22 @@ def _refuse_repeats(runs: list) -> None:
     paths = [Path(run).resolve() for run in runs if isinstance(run, (str, Path))]
     for path, count in Counter(paths).items():
         if count > 1:
-            raise BuildError(f"The run {path} appears twice. An honest run is a second sample of answers, so name each run once.")
+            raise BuildError(f"The run {path} appears twice. An honest run is a second sample of responses, so name each run once.")
 
 
 def _made(questions: QuestionSet, runs: list, told: dict, about: dict) -> tuple[Reference, QuestionSet]:
     """The reference that some runs make, and the questions it holds enough answers for."""
     if not runs:
-        raise BuildError("A reference needs at least one run of answers. OIV got none.")
+        raise BuildError("A reference needs at least one run of responses. OIV got none.")
     _refuse_repeats(runs)
     answers, facts = _taken(runs[0], questions)
     counts, left_out = Counter(answer.question for answer in answers), []
     enough = {name for name, count in counts.items() if count >= LEAST}
     if not enough:
-        raise BuildError(f"No question of the {questions.count} has {LEAST} answers or more in the reference's run. OIV has nothing to compare "
-                         "a session with. Collect more answers to each question.")
+        raise BuildError(f"No prompt of the {questions.count} has {LEAST} responses or more in the reference's run. OIV has nothing to compare "
+                         "a session with. Collect more responses to each prompt.")
     if len(enough) < questions.count:
-        left_out.append(_some(questions.count - len(enough), questions.count, "questions", f"fewer than {LEAST} answers in the reference's run"))
+        left_out.append(_some(questions.count - len(enough), questions.count, "prompts", f"fewer than {LEAST} responses in the reference's run"))
     honest = []
     for run in runs[1:]:
         again = [answer for answer in _taken(run, questions)[0] if answer.question in enough]
@@ -77,7 +77,7 @@ def _made(questions: QuestionSet, runs: list, told: dict, about: dict) -> tuple[
             honest.append(again)
     if len(honest) < len(runs) - 1:
         left_out.append(_some(len(runs) - 1 - len(honest), len(runs) - 1, "honest runs",
-                              f"{MIN_ANSWERS} answers or more for fewer than half of the questions"))
+                              f"{MIN_ANSWERS} responses or more for fewer than half of the prompts"))
     kept, width = _only(questions, enough), len(str(len(honest)))
     answers = [answer for answer in answers if answer.question in enough]
     facts = {name: value for name, value in facts.items() if name != "msat" or value}

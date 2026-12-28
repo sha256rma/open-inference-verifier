@@ -66,7 +66,7 @@ def test_a_mechanism_is_built_from_a_host_somebody_trusts(world):
     assert len(info.questions) == 10 and info.facts["answers"] == 140 and len(sent) == 200 and all(info.usable.values())
     assert set(info.held_each.values()) == {14}, "the reference's own run holds what the text audit reads"
     said = [said for said, _ in told if said]
-    assert said[0] == "The model writes new questions" and "Asking Alpha" in said and said[-1] == "Done"
+    assert said[0] == "The model writes new prompts" and "Asking Alpha" in said and said[-1] == "Done"
     assert "Asking Alpha again, to see how much its token probabilities vary" in said
     views = [view for _, view in told]
     assert views[-1]["answers"] == views[-1]["total"] == 200 and all(a["answers"] <= b["answers"] for a, b in zip(views, views[1:]))
@@ -88,7 +88,7 @@ def test_it_tells_the_same_model_from_another(world, monkeypatch):
     assert [OUTCOMES[part.outcome] for part in same.parts] == ["Same", "Same", "Matches"]
     assert same.parts[2].value >= LINE and other.parts[2].value <= -LINE
     assert other.answers < same.answers < same.total == usual.room, "both stop as soon as the evidence is enough"
-    assert [OUTCOMES[part.outcome] for part in noted] == ["Same", "Not the same"], "the honest answers show how much the numbers of the same model vary"
+    assert [OUTCOMES[part.outcome] for part in noted] == ["Same", "Not the same"], "the honest responses show how much the numbers of the same model vary"
     assert noted[0].detail["baseline"] == "samples" and noted[0].detail["questions"] == usual.questions
 
 
@@ -170,7 +170,7 @@ def test_the_most_it_can_cost_is_known_before_and_never_passed(world):
         building.from_host(library, wanted, Job("build", "one"))
         assert 0 < host.billed <= most.dollars
     fresh = building.most(library, order(host))
-    assert fresh.requests > 200, "writing the questions costs a little as well"
+    assert fresh.requests > 200, "writing the prompts costs a little as well"
     assert building.most(library, order(host, price=ask.Price(0, 0))).dollars == 0
 
 
@@ -225,7 +225,7 @@ def test_a_method_the_host_gives_nothing_for_is_left_out(world):
         job, questions = Job("build", "one"), from_lists(6, 4, seed=9)
         made = building.from_host(library, order(host, questions=questions), job)
         assert made.methods == ("token-count", "text-audit")
-        assert len(host.requests) == 140 and job.view["answers"] == job.view["total"] == 140, "the honest answers would show nothing, so nobody is asked for them"
+        assert len(host.requests) == 140 and job.view["answers"] == job.view["total"] == 140, "the honest responses would show nothing, so nobody is asked for them"
         assert not library.info(made.reference).honest_digests
         with pytest.raises(NotBuilt, match="token probabilities"):
             building.from_host(library, order(host, methods=("first-token",)), Job("build", "two"))
@@ -248,18 +248,18 @@ def test_a_past_session_can_be_the_reference_for_nothing(world):
     assert (info.label, info.kind, info.facts["answers"]) == ("A run of last week", "trusted-host", enough * len(QUESTIONS) + 4) and not info.honest_digests
     assert held(made) == ({enough, enough + 4}, {0}), "the text audit reads the reference's own run, so the whole session goes there"
     noted = building.from_session(library, "With the note", ALL, sessions["trusted"], "A run of last week", Job("build", "two"))
-    assert held(noted) == ({building.EACH, building.EACH + 4}, {POOL}), "the honest run gets the last few answers to each question and no more"
+    assert held(noted) == ({building.EACH, building.EACH + 4}, {POOL}), "the honest run gets the last few responses to each prompt and no more"
     assert len(library.info(noted.reference).honest_digests) == 1 and noted.methods == ALL
     last = [a.text for a in more[-2:]]
     assert [a.text for a in library.judge(library.info(noted.reference)).reference.honest[0].answers if a.question == "t1-fruit"][-2:] == last
     whole = building.from_session(library, "Nearly enough", ALL, sessions["nearly"], "Another", Job("build", "three"))
-    assert held(whole) == ({enough - 1, enough + 3}, {0}), "the note takes no answers from a session that holds no more than the usual size asks for"
+    assert held(whole) == ({enough - 1, enough + 3}, {0}), "the note takes no responses from a session that holds no more than the usual size asks for"
     short = building.from_session(library, "From a short one", ALL, sessions["honest"], "Another", Job("build", "four"))
     assert library.info(short.reference).facts["answers"] == 40 and not library.info(short.reference).honest_digests
 
 
 def test_a_session_with_no_question_texts_is_refused(world):
     library, sessions = open_library(world)
-    with pytest.raises(NotBuilt, match="text of its questions"):
+    with pytest.raises(NotBuilt, match="text of its prompts"):
         building.from_session(library, "No texts", ("text-audit",), sessions["honest"], "Another", Job("build", "one"))
     assert dataclasses.asdict(SMALL)["words"] == 6

@@ -198,7 +198,7 @@ def test_an_attacked_session_is_as_long_as_the_one_that_was_verified(own, monkey
     assert sum(page_module.length_of(studio.library, None, asked, note).values()) == 12
     for held in (other, replace(session, kind="proof"), None):
         assert page_module.length_of(studio.library, held, stored, note) is None and page_module.length_of(studio.library, held, stored, scale) is None
-    assert opened == ["probe-run"] * 2, "the file of another kind of session is never read as if it held answers"
+    assert opened == ["probe-run"] * 2, "the file of another kind of session is never read as if it held responses"
 
 
 def test_for_the_scale_a_host_that_was_asked_gives_sessions_as_long_as_it_is_asked_at_most(own):
@@ -267,14 +267,14 @@ def test_a_mechanism_that_could_not_run_is_not_offered(own):
 def test_with_no_other_model_it_says_what_would_help(plain):
     client, report = plain
     text = page(client, f"/attack?report={report}")
-    assert "A past session of another model with the same questions would bring them." in words(text)
+    assert "A past session of another model with the same prompts would bring them." in words(text)
     assert re.search(r'name="how" value="other"[^>]* disabled', text) and re.search(r'name="how" value="saved" checked', text)
 
 
 def test_other_answers_are_offered_by_a_plain_name(own):
     client, report = own
     text = page(client, f"/attack?report={report}")
-    assert "model-z (from a past session)" in words(text) and "model-y" not in words(text), "one shared question is too few"
+    assert "model-z (from a past session)" in words(text) and "model-y" not in words(text), "one shared prompt is too few"
     assert re.search(r'name="how" value="other" checked', text)
 
 
@@ -289,7 +289,7 @@ def test_a_model_with_many_sessions_is_offered_once_and_one_of_them_is_read(tmp_
     ((key, name),) = re.findall(r'<option value="(session:[^"]+)"[^>]*>(.*?)</option>', text)
     assert name == "model-z (from a past session)" and studio_of(client).workspace.session(key.split(":")[1]).ok == 80
     page(client, f"/attack?report={report}")
-    assert sorted(read) == ["delta", "gamma"], "for each other model the session with the most answers, and that once"
+    assert sorted(read) == ["delta", "gamma"], "for each other model the session with the most responses, and that once"
 
 
 def test_altered_copies_are_offered_by_kind_and_honest_ones_are_not(own):
@@ -458,7 +458,7 @@ def test_a_saved_answer_gets_past_the_scale(wide, few):
     """Each saved answer is one the real model gave, and the scale takes every answer by itself."""
     client, report, _ = wide
     text = page(client, send(client, report=report, on=TEXT, how="saved", do="run"))
-    assert "The host repeats a saved answer" in words(text) and table(text)["20"]["attacked"]["match"] >= 11
+    assert "The host repeats a saved response" in words(text) and table(text)["20"]["attacked"]["match"] >= 11
 
 
 def test_a_share_of_the_calls_can_be_swapped(own):
@@ -492,7 +492,7 @@ def test_sessions_that_are_parts_of_the_reference_are_called_that(own, monkeypat
     client, report = own
     monkeypatch.setattr(attack, "run", lambda *given, **more: found)
     said = words(page(client, send(client, report=report, on=on, how="other", other=other_model(client), do="run")))
-    assert PARTS + " The model gave all these answers at the same time, so they show nothing that changes over time." in said and "honest runs" not in said
+    assert PARTS + " The model gave all these responses at the same time, so they show nothing that changes over time." in said and "honest runs" not in said
 
 
 # a note and its mark ------------------------------------------------------------------------
@@ -505,7 +505,7 @@ def test_the_result_of_a_note_shows_both_kinds_the_session_and_the_mark(attacked
     said = words(text)
     assert "of 100 honest sessions would come out not the same" in said and "of 100 attacked sessions would come out the same" in said
     if on == TOKENS:
-        assert "How many questions the host may count differently and still come out the same." in said
+        assert "How many prompts the host may count differently and still come out the same." in said
     assert count(text, "attacked") == 0 and re.search(r'<svg class="field" role="img" aria-label="[^"]{40,}"', text)
     assert "Every call goes to model-z" in said and "<table" not in text
     assert re.findall(r'<text class="side-word"[^>]*>([^<]+)</text>', text) == ["Same", "Not the same"]
@@ -601,7 +601,7 @@ def test_an_attack_that_cannot_run_says_why(own):
     path = studio_of(client).workspace.session(other_model(client).split(":")[1]).path
     path.write_text("".join(re.sub(r', "lp": .*\]\]\]', "", kept) for kept in path.read_text().splitlines(keepends=True)))
     text = page(client, send(client, report=report, on=FIRST, how="other", other=other_model(client), do="run"))
-    assert "These answers hold no token probabilities, so this mechanism cannot see them." in words(text)
+    assert "These responses hold no token probabilities, so this mechanism cannot see them." in words(text)
     assert "Run the attack" in words(text) and not dots(text, "honest")
 
 
