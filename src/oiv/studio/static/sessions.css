@@ -7,6 +7,7 @@
 .pane.open, .pane.check { background: var(--surface); }
 .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
 .pane-head h2 { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane-head h2:focus { outline: none; }
 .pane-body { min-height: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
 .list-folded { grid-template-columns: 44px minmax(0, 1fr) 384px; }
 .list-folded:not(:has(.check)) { grid-template-columns: 44px minmax(0, 1fr); }
@@ -85,6 +86,17 @@
 .all > summary { width: max-content; font-weight: 600; font-size: 14px; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
 .all[open] > summary { margin-bottom: 10px; }
 
+/* The boxes while somebody chooses what goes out. A line without a box keeps the place of one, so all text starts at one edge. */
+.tick { display: grid; place-items: center; cursor: pointer; }
+.tick input { width: 16px; height: 16px; margin: 0; cursor: inherit; }
+.kind > ul > li { position: relative; }
+.kind > ul > li > .tick { position: absolute; top: 0; left: 0; width: 42px; height: 40px; }
+.pane.open:has(.tick:not([hidden])) .kind > ul > li > .asked > summary { padding-left: 42px; }
+.answers .tick { flex: none; margin: -8px -12px; padding: 8px 12px; align-self: stretch; align-items: start; }
+.answers .tick input { margin-top: 3px; }
+.answers:has(.tick:not([hidden])) li:not(:has(.tick)) { padding-left: 40px; }
+.answers .tag { flex: none; margin: 0; }
+
 .part-name { margin: 2px 0 6px; color: var(--ink-2); font-size: 13px; }
 .for-this { margin-bottom: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 form.inline { display: inline; }
@@ -151,6 +163,11 @@ p.did, .did > summary { display: flex; align-items: center; gap: 8px; }
 .result-took { font-weight: 600; font-variant-numeric: tabular-nums; }
 .result-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 @keyframes come { from { opacity: 0; transform: translateY(6px); } }
+/* what became of the responses that went out, and the pick before they go */
+.sent { display: grid; justify-items: start; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.sent .group-name { margin-bottom: 0; }
+.number, .picked { display: grid; gap: 12px; }
+.number .button, .picked .link { justify-self: start; }
 .working { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .working p { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .working span { color: var(--ink-2); }

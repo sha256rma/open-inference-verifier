@@ -11,14 +11,15 @@ import hashlib
 import os
 import re
 import sqlite3
+import threading
 import time
 from collections import Counter, OrderedDict
+from typing import Iterable, NamedTuple
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from oiv import asking, hosts
-from oiv.authentication import way_of
+from oiv import asking, authentication, hosts
 from oiv.config import ConfigError
 from oiv.library import Choice, Library
 from oiv.naming import host_label, route_numbers
@@ -29,7 +30,7 @@ from oiv.sessions import opencode, proofs
 from oiv.sessions.probe_runs import Session, SourceError, load_turns, question_tests, read_page, reason
 from oiv.studio import chart, records, transcript, words
 from oiv.studio.core import Kept, Now, Studio, failure, form, whole
-from oiv.verify import DECIDES, NO_QUESTION
+from oiv.verify import DECIDES, DIFFERS, MATCH, NO_QUESTION, UNCLEAR
 from oiv.verifying import Subject, prove, verify
 from oiv.wire import WireError
 
@@ -39,6 +40,8 @@ KEPT = 6  # sessions whose lines stay in memory
 RECENT = 30 * 60  # seconds after its last change in which a card says that its session was active
 SORTS = (("updated", "Last updated"), ("created", "Created"), ("name", "Name"))  # the orders of the list, with the usual one first
 CHOICE = "oiv-list"  # the cookie that keeps the platform and the order somebody chose, as two words with a dot between them
+RANGES = re.compile(r"[0-9]{1,9}(-[0-9]{1,9})?(,[0-9]{1,9}(-[0-9]{1,9})?)*")
+UNREADABLE = "OIV could not read your choice. Choose again."
 STOPPED = {
     "config": "OIV could not read the settings file. Fix it and press the button again.",
     "reference": "OIV could not load what it compares with.",
@@ -72,6 +75,10 @@ class Opened:
 
     def exchanges(self, session: Session) -> list[opencode.Exchange]:
         return self._held(session, "exchanges", opencode.exchanges)
+
+    def responses(self, session: Session) -> list:
+        """What a session holds, in the shape that `oiv.authentication` takes."""
+        return self.exchanges(session) if session.kind == opencode.KIND else self.turns(session)
 
     def host(self, session: Session, library: Library) -> hosts.Found:
         prices = hosts.path(library.home, asked_model(session))
@@ -164,14 +171,15 @@ def groups(tests: dict, turns: list) -> list[dict]:
     for turn in turns:
         name, questions = turn.question or "", found.setdefault(turn.test or "", OrderedDict())
         if name not in questions:
-            questions[name] = {"id": address(name), "text": words.shown(turn.prompt or name), "answers": 0, "failed": 0}
+            questions[name] = {"id": address(name), "text": words.shown(turn.prompt or name), "answers": 0, "failed": 0, "places": []}
         questions[name]["answers" if turn.ok else "failed"] += 1
+        questions[name]["places"].append(turn.index)
     order = {test: place for place, test in enumerate(tests)}
     out = []
     for test, questions in sorted(found.items(), key=lambda item: order.get(item[0], len(order))):
         for row, text in zip(questions.values(), told_apart([row["text"] for row in questions.values()])):
             row["text"] = text
-        out.append({"key": words.shown(test or "none"), "name": words.KINDS[way_of(tests, test)],
+        out.append({"key": words.shown(test or "none"), "name": words.KINDS[authentication.way_of(tests, test)],
                     "questions": list(questions.values())})
     return out
 
@@ -192,7 +200,7 @@ def session_view(workspace: Workspace, session: Session, turns: list, exchanges:
     view = {"id": session.id, "name": name, "kind": session.kind, "groups": [], "messages": [], "host": None, "proven": None, "error": words.shown(session.error or "")}
     if session.kind == opencode.KIND:
         view["messages"] = [{"at": exchange.index, "text": words.excerpt(words.shown(exchange.text), LINE) or "Before the first message",
-                             "calls": words.plural(len(exchange.steps), "call")} for exchange in exchanges]
+                             "calls": words.plural(len(exchange.steps), "call"), "places": [exchange.index]} for exchange in exchanges]
         view["host"] = host_view(session, found)
         router, said = workspace.config.display.router(session.via or ""), f"{words.plural(session.turns, 'message')}, {words.plural(session.ok, 'model call')}"
     elif session.kind == proofs.KIND:
@@ -228,13 +236,14 @@ def named_references(report: dict | None, session_id: str) -> list[dict]:
     return [one for one in (named if isinstance(named, list) else [named]) if isinstance(one, dict) and isinstance(one.get("id"), str)]
 
 
-def question_view(session_id: str, tests: dict, turns: list, question: str, beside: dict | None, details: bool = True) -> dict | None:
-    """One question with every answer to it, and the reference's answers beside them once the session was verified."""
+def question_view(session_id: str, tests: dict, turns: list, question: str, beside: dict | None, details: bool = True, can: Sendable | None = None) -> dict | None:
+    """One question with every answer to it, and the reference's answers beside them once the session was verified. While somebody
+    chooses what goes out, `can` tells which answers get a box."""
     mine = [turn for turn in turns if (turn.question or "") == question]
     if not mine:
         return None
     ways = (tests.get(mine[0].test) or {}).get("statistics") or DEFAULT_STATISTICS.get(mine[0].test or "", [])
-    answered = [turn for turn in mine if turn.ok]
+    answered, left = [turn for turn in mine if turn.ok], {offer.index for offer in can.left} if can else set()
     rows, lists = [], []
     if beside:
         rows = [{"word": words.shown(row["word"]) or "no response", "host": round(100 * row["host"], 1), "reference": round(100 * row["reference"], 1)}
@@ -250,9 +259,82 @@ def question_view(session_id: str, tests: dict, turns: list, question: str, besi
     return {
         "text": text if words.excerpt(text, WHOLE) != text else "", "rows": rows, "reference_texts": lists,
         "tokens": beside["tokens"] if beside and None not in beside["tokens"].values() else None,
-        "answers": [{"index": turn.index, "text": words.shown(turn.answer or "") if turn.ok else f"Failed with status {turn.status}", "ok": turn.ok} for turn in mine],
-        "first": first, "session": session_id if details else "", "compared": beside is not None,
+        "answers": [{"index": turn.index, "text": words.shown(turn.answer or "") if turn.ok else f"Failed with status {turn.status}", "ok": turn.ok,
+                     "box": turn.index in left, "sent": can is not None and turn.index in can.gone} for turn in mine],
+        "first": first, "session": session_id if details else "", "compared": beside is not None, "choosing": can is not None,
     }
+
+
+# what goes out for an authentication ----------------------------------------------------
+def ranges(chosen: Iterable[int]) -> str:
+    """Places of responses in few letters, such as 3,17,20-25. The script of the page writes them the same way."""
+    runs: list[list[int]] = []
+    for place in sorted(chosen):
+        if runs and place == runs[-1][1] + 1:
+            runs[-1][1] = place
+        else:
+            runs.append([place, place])
+    return ",".join(f"{first}-{last}" if last > first else str(first) for first, last in runs)
+
+
+def places(ranged: str) -> list[int]:
+    """The places behind such ranges. A form can send anything, so they are counted before a list of them is made."""
+    if ranged and not RANGES.fullmatch(ranged):
+        raise authentication.Refused(UNREADABLE)
+    ends = [(int(first), int(last or first)) for first, _, last in (part.partition("-") for part in ranged.split(",") if part)]
+    if any(last < first for first, last in ends):
+        raise authentication.Refused(UNREADABLE)
+    if sum(last - first + 1 for first, last in ends) > authentication.MOST:
+        raise authentication.Refused(f"At once you can send at most {authentication.MOST} responses.")
+    return [place for first, last in ends for place in range(first, last + 1)]
+
+
+class Sendable(NamedTuple):
+    """What a session can send for an authentication."""
+    newest: authentication.Authentication | None  # its newest request, which may have ended
+    known: set[str]  # the prompts that a mechanism can read
+    left: list[authentication.Offer]  # the responses that did not go out for a request that still goes on
+    gone: set[int]  # the places of those that did
+
+    @property
+    def going(self) -> authentication.Authentication | None:
+        return self.newest if self.newest and self.newest.state != authentication.DONE else None
+
+    @property
+    def least(self) -> int:
+        """The fewest responses the next sending takes."""
+        return 1 if self.going else authentication.LEAST
+
+    @property
+    def now(self) -> bool:
+        """False while somebody reads what went out, and where too few are left."""
+        return (self.going is None or self.going.state == authentication.ASKED) and len(self.left) >= self.least
+
+
+def sendable(library: Library, session: Session, held: list) -> Sendable:
+    newest, known = authentication.Authentications(library.home).of(session.id), authentication.known(library, session, held)
+    gone = {copy["index"] for copy in newest.responses} if newest and newest.state != authentication.DONE else set()
+    return Sendable(newest, known, [offer for offer in authentication.offers(session, held, known) if offer.index not in gone], gone)
+
+
+def asked_for(kept: authentication.Authentication) -> int:
+    """How many responses somebody asked the buyer for last. Anybody can change a file by hand, and an odd number there counts as the usual one."""
+    count = next((step.get("count") for step in reversed(kept.record) if step["did"] == "asked"), None)
+    return whole(str(count)) or authentication.USUAL
+
+
+def pick(session: Session, can: Sendable, number: str) -> list[int]:
+    """The responses that stand chosen, as many as an address names. Where it names no number, that is the usual one or the one somebody asked for."""
+    named, usual = whole(number), asked_for(can.going) if can.going else authentication.USUAL
+    return authentication.draw(can.left, usual if named is None else named, session.id)
+
+
+def boxes(view: dict, can: Sendable, picked: list[int]) -> None:
+    """Tells each row of a session which responses its box stands for, how many of them the pick holds and how many went out."""
+    left, picked = {offer.index for offer in can.left}, set(picked)
+    for row in [*(question for group in view["groups"] for question in group["questions"]), *view["messages"]]:
+        mine = [place for place in row["places"] if place in left]
+        row.update(box=ranges(mine), can=len(mine), picked=len(picked.intersection(mine)), sent=len(can.gone.intersection(row["places"])))
 
 
 # what it can be verified with -----------------------------------------------------------
@@ -266,7 +348,13 @@ def choice_view(choice: Choice, on: bool, found: list[dict] | None) -> dict:
 
 
 def add(app: FastAPI, studio: Studio) -> None:
-    opened = Opened()
+    opened, sending = Opened(), threading.Lock()  # the lock keeps two presses at the same moment from making two requests
+
+    def host_of(now: Now, session: Session) -> str:
+        """The host of a session under the name its page has for it."""
+        if session.kind == "probe-run":
+            return " via ".join(part for part in name_of(now.workspace, session) if part)
+        return session.provider or "" if session.kind == proofs.KIND else opened.host(session, now.library).name
 
     def choices_for(library: Library, session: Session, turns: list) -> tuple[list[Choice], list[asking.Plan]]:
         """What a session can be verified with, and what its host would be asked for it."""
@@ -348,7 +436,20 @@ def add(app: FastAPI, studio: Studio) -> None:
             return None
         return {"groups": groups(question_tests(made), made_here(made)), "query": f"asked={run}" + (f"&report={report}" if report else "")}
 
-    def draw(request: Request, now: Now, session: Session | None = None, run: str = "", status: int = 200) -> HTMLResponse:
+    def sent_view(can: Sendable, readable: bool) -> dict:
+        """What became of the newest request of a session. Before it ends the buyer hears no outcome and sees no pointer."""
+        from oiv.studio.pages import reports  # imported here, since that page needs this one
+
+        kept, last = can.newest, {step["did"]: step for step in can.newest.record}  # the last step of each kind
+        view = {"state": kept.state, "count": len(kept.responses), "at": words.when(last["sent"]["at"]), "needs": asked_for(kept), "left": len(can.left) if readable else None,
+                "outcome": "", "said": "", "report": ""}
+        if kept.state == authentication.DONE:
+            outcome, report = last["ended"].get("outcome"), studio.reports.load(kept.report or "")
+            view["outcome"] = outcome if outcome in (MATCH, DIFFERS) else UNCLEAR
+            view.update({"said": reports.read(report)["said"], "report": report["id"]} if report else {})
+        return view
+
+    def draw(request: Request, now: Now, session: Session | None = None, run: str = "", status: int = 200, choose: str | None = None) -> HTMLResponse:
         homes = platforms_of(now.workspace)
         listed = [one for one in PLATFORMS if one in homes.values()]  # the platforms that have a session, in the program's order
         # The address says what to show. Where it is silent, the cookie of an earlier choice does.
@@ -357,7 +458,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         sort = next((id for id, _ in SORTS if id == query.get("sort", kept[2])), SORTS[0][0])
         context = {"days": cards(now.workspace, homes, platform, sort, time.time()), "platforms": listed, "platform": platform, "sorts": SORTS, "sort": sort, "run": run,
                    "total": len(now.workspace.sessions), "config": words.shown(str(now.workspace.config_path)), "session": None, "panel": None, "opened": "",
-                   "from_opencode": any(source.adapter == opencode.KIND for source in now.workspace.config.sources), "asked": None, "trouble": ""}
+                   "from_opencode": any(source.adapter == opencode.KIND for source in now.workspace.config.sources), "asked": None, "trouble": "",
+                   "choosing": None, "sent": None, "sends": 0}
         title = "Sessions"
         if session is not None:
             turns, exchanges, trouble, unread = [], [], opened.said.pop(session.id, ""), ""
@@ -367,17 +469,26 @@ def add(app: FastAPI, studio: Studio) -> None:
             except SourceError as error:
                 unread = str(error)
                 trouble = trouble if session.error else unread  # the page says already what was wrong when the sessions were read
-            view = panel(now, session, turns, run)
-            if unread and view["state"] == "none":
-                view.update(why="OIV cannot compare anything while it cannot read the session.", build=False)
-            asked = None
-            try:
-                asked = asked_view(view["asked"], view["result"]["report"] if view["result"] else "")
-            except SourceError as error:
-                trouble = trouble or str(error)
-            context.update(session=session_view(now.workspace, session, turns, exchanges, opened.host(session, now.library)),
-                           panel=view, opened=session.id, trouble=words.shown(trouble), asked=asked)
-            title = context["session"]["name"]
+            shown, view, asked = session_view(now.workspace, session, turns, exchanges, opened.host(session, now.library)), None, None
+            can = sendable(now.library, session, exchanges or turns) if studio.admin() else None
+            if can and can.now and choose is not None:
+                picked = pick(session, can, choose)
+                boxes(shown, can, picked)
+                context["choosing"] = {"count": len(picked), "picked": ranges(picked), "least": can.least, "most": authentication.MOST, "left": len(can.left),
+                                       "gone": len(can.gone), "request": can.going.id if can.going else ""}
+            else:
+                view = panel(now, session, turns, run)
+                if unread and view["state"] == "none":
+                    view.update(why="OIV cannot compare anything while it cannot read the session.", build=False)
+                try:
+                    asked = asked_view(view["asked"], view["result"]["report"] if view["result"] else "")
+                except SourceError as error:
+                    trouble = trouble or str(error)
+                if can:
+                    context["sent"] = sent_view(can, not unread) if can.newest else None
+                    context["sends"] = authentication.USUAL if can.now and not can.going and view["state"] != "running" else 0
+            context.update(session=shown, panel=view, opened=session.id, trouble=words.shown(trouble), asked=asked)
+            title = shown["name"]
             if session.kind == proofs.KIND and not session.error:
                 try:
                     context["session"]["proven"] = proof_view(proofs.load(session))
@@ -394,12 +505,12 @@ def add(app: FastAPI, studio: Studio) -> None:
         return waiting or draw(request, now)
 
     @app.get("/sessions/{session_id}")
-    def one(request: Request, session_id: str, run: str = ""):
+    def one(request: Request, session_id: str, run: str = "", choose: str | None = None):
         now, waiting = studio.taken(request)
         if waiting is not None:
             return waiting
         session = now.workspace.session(session_id)
-        return draw(request, now, session, run) if session else studio.not_found(request, "session")
+        return draw(request, now, session, run, choose=choose) if session else studio.not_found(request, "session")
 
     @app.post("/sessions/{session_id}/verify")
     def press(request: Request, session_id: str, sent=Depends(form)):
@@ -420,9 +531,7 @@ def add(app: FastAPI, studio: Studio) -> None:
         choices, key = [c for c in choices if c.mechanism.id in chosen], library.home.key(asking.KEY)
         if not any(c.how in ("saved", "proof") or c.how == "ask" and key for c in choices):
             return RedirectResponse(f"/sessions/{session_id}", status_code=303)
-        host = " via ".join(part for part in name_of(now.workspace, session) if part) if session.kind == "probe-run" else \
-            session.provider or "" if session.kind == proofs.KIND else opened.host(session, library).name
-        subject = Subject(session.id, host, session.claimed_model or "", session.source, session.kind, session.started)
+        subject = Subject(session.id, host_of(now, session), session.claimed_model or "", session.source, session.kind, session.started)
 
         def work(job) -> str:
             if session.kind == proofs.KIND:
@@ -432,6 +541,35 @@ def add(app: FastAPI, studio: Studio) -> None:
 
         job = studio.jobs.start("verify", session.id, work, chosen=chosen)
         return RedirectResponse(f"/sessions/{session_id}?run={job.id}", status_code=303)
+
+    @app.post("/sessions/{session_id}/send")
+    def send(request: Request, session_id: str, sent=Depends(form)):
+        """Sends chosen responses of a session for an authentication, or more of them once somebody asked."""
+        now, waiting = studio.taken(request)
+        if waiting is not None:
+            return waiting
+        session = now.workspace.session(session_id)
+        if session is None or not studio.admin():
+            return studio.not_found(request, "session" if studio.admin() else "page")
+        requests = authentication.Authentications(now.library.home)
+        try:
+            held, chosen = opened.responses(session), places(sent.get("picked", ""))
+            with sending:
+                can = sendable(now.library, session, held)
+                if sent.get("request", "") not in ("", can.going.id if can.going else ""):  # somebody ended it while the buyer chose
+                    raise authentication.Refused("This authentication has ended.")
+                if can.going and can.going.state == authentication.OPEN:
+                    raise authentication.Refused("You sent responses of this session already. Wait for the result.")
+                if sent.get("picked") == sent.get("drawn"):  # nobody changed the pick, and a session that grew since then has another one
+                    chosen = authentication.draw(can.left, len(chosen), session.id)
+                out = authentication.sending(session, held, can.known, chosen, can.gone)
+                if can.going:
+                    requests.send(can.going.id, *out)
+                else:
+                    requests.open(session, host_of(now, session), *out)
+        except (authentication.Refused, SourceError) as error:
+            opened.said[session.id] = str(error)
+        return RedirectResponse(f"/sessions/{session_id}", status_code=303)
 
     @app.post("/sessions/{session_id}/host")
     def find_host(request: Request, session_id: str):
@@ -461,7 +599,9 @@ def add(app: FastAPI, studio: Studio) -> None:
         return studio.part("message.html", m=message_view(exchanges[place]))
 
     @app.get("/sessions/{session_id}/questions/{question}")
-    def question(session_id: str, question: str, report: str = "", asked: str = ""):
+    def question(session_id: str, question: str, report: str = "", asked: str = "", choose: str = ""):
+        """One question with its answers. With `choose` each answer that can go out gets a box. What stands in it says how many went
+        out before, so that a row which was filled earlier is filled anew after a sending."""
         now = studio.now()
         session = now.workspace.session(session_id) if now.workspace else None
         if session is None:
@@ -480,7 +620,8 @@ def add(app: FastAPI, studio: Studio) -> None:
                     beside = beside or now.library.judge(held).beside(question, turns)
             except (ConfigError, ValueError):
                 continue  # the reference is gone, and the session's own answers can still be shown
-        view = question_view(session_id, question_tests(made) if made else {}, turns, question, beside, details=not asked)
+        can = sendable(now.library, session, turns) if choose and not asked and studio.admin() else None
+        view = question_view(session_id, question_tests(made) if made else {}, turns, question, beside, details=not asked, can=can)
         if view is None:
             return PlainTextResponse("This session holds no such prompt.", status_code=404)
         return studio.part("question.html", q=view)
