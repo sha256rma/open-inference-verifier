@@ -394,7 +394,6 @@ def connects(tmp_path, home) -> tuple[str, bool]:
 def test_a_program_cannot_connect_to_anything(tmp_path, home, shut):
     said, heard = connects(tmp_path, home)
     assert not heard and "went through" not in said and "Error" in said
-    assert shut[0] in ("/usr/bin/sandbox-exec", "unshare")
 
 
 def test_the_same_program_connects_where_nothing_stops_it(tmp_path, home):
@@ -403,22 +402,30 @@ def test_the_same_program_connects_where_nothing_stops_it(tmp_path, home):
     assert heard and "went through" in said
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="these are the ways of macOS")
-def test_a_program_cannot_hand_an_address_to_a_browser(tmp_path, home, shut):
-    """A browser stands outside the block. The program asks this system what it may do, and does none of it."""
+def test_a_program_cannot_have_somebody_else_do_it(tmp_path, home, shut):
+    """A browser, a job of the system and its services stand outside the block. The program asks macOS what it may do, and does none of it."""
     asks = ("import ctypes\ncheck = ctypes.CDLL('/usr/lib/libSystem.B.dylib').sandbox_check\n"
-            "print(*[check(os.getpid(), act, 0) for act in (b'network-outbound', b'lsopen', b'appleevent-send', b'process-fork')], file=sys.stderr)\nsys.exit(1)")
-    assert "\u201c1 1 1 0\u201d" in refused(home, made(tmp_path, asks))
+            "print(*[check(os.getpid(), act, 0) for act in (b'network-outbound', b'lsopen', b'appleevent-send', b'job-creation', b'mach-lookup', b'process-fork')],"
+            " file=sys.stderr)\nsys.exit(1)")
+    assert "\u201c1 1 1 1 1 0\u201d" in refused(home, made(tmp_path, asks))
+
+
+def test_a_program_reaches_neither_the_clipboard_nor_what_loads_files_in_the_background(tmp_path, home, shut):
+    """Such a service would hand over what the user copied, or fetch an address on behalf of the program."""
+    asks = ("import ctypes\nlib, port = ctypes.CDLL('/usr/lib/libSystem.B.dylib'), ctypes.c_uint(0)\nroot = ctypes.c_uint.in_dll(lib, 'bootstrap_port')\n"
+            "print(*[lib.bootstrap_look_up(root, name, ctypes.byref(port)) for name in (b'com.apple.pasteboard.1', b'com.apple.nsurlsessiond')], file=sys.stderr)\nsys.exit(1)")
+    assert "\u201c1100 1100\u201d" in refused(home, made(tmp_path, asks)), "macOS says 1100 to somebody who may not ask"
 
 
 def test_a_program_works_inside_the_block_as_it_does_without(tmp_path, home, shut):
     assert run(home, made(tmp_path, STEADY)).detail["differs"] == [1.25, 0.8, 1.25, 0.8, 0.8, 1.25]
 
 
-@pytest.mark.parametrize("ways", [{}, {sys.platform: lambda *_: ("/no/such/command",)}, {sys.platform: lambda *_: (sys.executable, "-c", "raise SystemExit(1)")}])
-def test_no_program_runs_where_nothing_can_shut_it_off(tmp_path, home, shut, monkeypatch, ways):
+@pytest.mark.parametrize("block", ["/no/such/command", "/usr/bin/false"])
+def test_no_program_runs_where_nothing_can_shut_it_off(tmp_path, home, shut, monkeypatch, block):
+    """No system but macOS has the command, so OIV runs a program nowhere else."""
     programs._shut.cache_clear()
-    monkeypatch.setattr(programs, "_WAYS", ways)
+    monkeypatch.setattr(programs, "BLOCK", block)
     ran = tmp_path / "ran"
     said = refused(home, made(tmp_path, f"open({str(ran)!r}, 'w')"))
     assert said == "OIV cannot shut Lamp test off from the network on this system, so it does not run it." and not ran.exists()
@@ -437,7 +444,6 @@ def attempt(act):
 print(*[attempt(act) for act in (%s)], file=sys.stderr)
 sys.exit(1)
 """
-mac = pytest.mark.skipif(sys.platform != "darwin", reason="macOS alone closes folders to a program")
 
 
 def tries(tmp_path, home, acts, *given) -> str:
@@ -448,7 +454,6 @@ def tries(tmp_path, home, acts, *given) -> str:
     return str(raised.value).partition("wrote \u201c")[2].partition("\u201d")[0]
 
 
-@mac
 @pytest.mark.parametrize("place", ["data/keys/hub", "config/token"])
 def test_a_program_cannot_read_what_oiv_keeps(tmp_path, home, shut, place):
     """OIV's keys lie in its data folder, and a token can lie beside its config."""
@@ -459,7 +464,6 @@ def test_a_program_cannot_read_what_oiv_keeps(tmp_path, home, shut, place):
     assert tries(tmp_path, home, acts, kept.parent, f"/{kept.name}") == "refused refused refused refused refused" and kept.read_text() == "made-up"
 
 
-@mac
 def test_a_program_leaves_nothing_outside_its_own_folder(tmp_path, home, shut):
     kept = tmp_path / "kept"
     kept.write_text("as it was")
@@ -497,21 +501,6 @@ def test_a_program_in_a_folder_that_is_closed_to_it_is_refused(tmp_path, home, f
         run(home, program)
     file = {"program": "lamp.py", "file": "weights.bin", "link": "link.bin"}[which]
     assert str(raised.value) == f"OIV lets no program read its data folder or the folder of its config, so move {file} out of there to run Lamp test."
-
-
-def test_on_linux_all_that_a_program_started_ends_with_it():
-    """What does it there is a set of processes of its own, which ends as a whole."""
-    assert {"--pid", "--fork", "--kill-child", "--net", "--user"} <= {*programs._WAYS["linux"]("run", "data", "config")}
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="macOS cannot end a child that started a session of its own")
-def test_a_child_with_a_session_of_its_own_ends_too(tmp_path, home, shut):
-    late = tmp_path / "late"
-    program = made(tmp_path, "import subprocess\nsubprocess.Popen([sys.executable, '-c', f'import time; time.sleep(1); open({words[0]!r}, \"w\")'], start_new_session=True)\n"
-                             "for line in lines: say(n=line['n'], differs=1)")
-    run(home, Program(**{**vars(program), "run": (*program.run[:2], str(late))}))
-    time.sleep(2)
-    assert not late.exists()
 
 
 def test_the_module_that_runs_programs_reaches_no_network_itself():

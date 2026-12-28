@@ -19,7 +19,6 @@ import selectors
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import time
 import weakref
@@ -43,18 +42,13 @@ MEGABYTES = 4  # the most a program may write
 WORDS = 120  # characters of its own words in an error
 TICK = 0.02  # seconds between two looks at the clock
 FOLDER, STALE = ".program-", 86_400  # how its folder starts, and the seconds after which no run can still use one
-LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
-# The rules of macOS, where the last one that fits wins. A program reaches no network and hands no address to a browser. It
-# writes to the folder of its run alone. It reads nothing in OIV's data folder, which holds the keys, and nothing beside the config.
-_RULES = ('(version 1)(allow default)(deny network*)(deny lsopen)(deny appleevent-send)'
+BLOCK = "/usr/bin/sandbox-exec"  # what shuts a program off. macOS alone has it
+# The rules of macOS, where the last one that fits wins. A program reaches no network, and it asks no browser, no job and no service
+# of the system to do so. It writes to the folder of its run alone. It reads nothing in OIV's data folder, which holds the keys, and
+# nothing beside the config.
+_RULES = ('(version 1)(allow default)(deny network*)(deny lsopen)(deny appleevent-send)(deny job-creation)(deny mach-lookup)'
           '(deny file-write*)(allow file-write* (subpath (param "RUN")) (literal "/dev/null"))'
           '(deny file-read-data (subpath (param "OIV")) (subpath (param "CONFIG")))(allow file-read-data (subpath (param "RUN")))')
-# What shuts a program off, by system, for the folder of a run, the data folder and the folder of the config, each by its real path.
-# On Linux it is a network and a set of processes of its own, and every process of that set ends with the program.
-_WAYS = {
-    "darwin": lambda run, data, config: ("/usr/bin/sandbox-exec", "-D", f"RUN={run}", "-D", f"OIV={data}", "-D", f"CONFIG={config}", "-p", _RULES),
-    "linux": lambda run, data, config: ("unshare", "--user", "--map-root-user", "--net", "--pid", "--fork", "--kill-child"),
-}
 
 
 class NotRun(RuntimeError):
@@ -167,10 +161,11 @@ def _hash(path: Path, name: str, go_on: Callable[[], None]) -> str:
 
 @lru_cache(maxsize=None)
 def _shut(name: str) -> Callable[..., tuple[str, ...]]:
-    """What stands in front of a call to shut it off, for the three folders. It is tried once with a harmless command."""
-    way = _WAYS.get(sys.platform)
+    """What stands in front of a call to shut it off. It takes the real paths of the folder of the run, the data folder and the folder
+    of the config. OIV tries it once with a harmless command."""
+    way = lambda run, data, config: (BLOCK, "-D", f"RUN={run}", "-D", f"OIV={data}", "-D", f"CONFIG={config}", "-p", _RULES)
     with suppress(OSError, subprocess.TimeoutExpired):
-        if way and subprocess.run([*way("/", "/", "/"), "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10).returncode == 0:
+        if subprocess.run([*way("/", "/", "/"), "true"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10).returncode == 0:
             return way
     raise NotRun(f"OIV cannot shut {name} off from the network on this system, so it does not run it.")
 
@@ -200,7 +195,7 @@ def _folder(home: Home, name: str) -> Iterator[Path]:
 
 def _run(name: str, command: list[str], folder: Path, go_on: Callable[[], None]) -> bytes:
     """What a program writes to its output. It ends with everything it started, at the latest when OIV itself ends."""
-    variables = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(folder), "TMPDIR": str(folder), "LC_ALL": LOCALE}
+    variables = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(folder), "TMPDIR": str(folder), "LC_ALL": "en_US.UTF-8"}
     try:
         ran = subprocess.Popen(command, cwd=folder, env=variables, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     except OSError as error:
