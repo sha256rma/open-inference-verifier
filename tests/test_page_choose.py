@@ -40,6 +40,18 @@ def some(client):
     return session_id(client, "audit1", "fp8_other2")
 
 
+@pytest.fixture(scope="module")
+def reading(tmp_path_factory):
+    """One studio for all tests that keep nothing in it."""
+    return start(build_audit_world(tmp_path_factory.mktemp("reading") / "world"), admin=True)
+
+
+@pytest.fixture(scope="module")
+def forty(reading):
+    """Its session with 40 responses to 5 prompts."""
+    return session_id(reading, "audit1", "fp8_other2")
+
+
 @pytest.fixture
 def coding(tmp_path):
     """A studio and a coding session of 14 messages. One failed, and the model still writes to the last one."""
@@ -133,15 +145,15 @@ def end(client, kept, outcome):
 
 
 # the way in ------------------------------------------------------------------------------------
-def test_a_session_can_be_sent_from_under_the_button_that_verifies_it(client, some):
-    pane = part(page(client, f"/sessions/{some}"), "Verification")
-    assert re.findall(r'<a class="button[^"]*" href="([^"]*)">Send for authentication</a>', pane) == [f"/sessions/{some}?choose=100"]
+def test_a_session_can_be_sent_from_under_the_button_that_verifies_it(reading, forty):
+    pane = part(page(reading, f"/sessions/{forty}"), "Verification")
+    assert re.findall(r'<a class="button[^"]*" href="([^"]*)">Send for authentication</a>', pane) == [f"/sessions/{forty}?choose=100"]
     said = words(pane)
     assert said.index("Verify inference") < said.index("It sends nothing.") < said.index("Send for authentication")
 
 
-def test_a_session_that_no_mechanism_fits_can_still_be_sent(client):
-    said = words(part(page(client, f"/sessions/{session_id(client, 'audit_thinking', 'wl_node_same0')}"), "Verification"))
+def test_a_session_that_no_mechanism_fits_can_still_be_sent(reading):
+    said = words(part(page(reading, f"/sessions/{session_id(reading, 'audit_thinking', 'wl_node_same0')}"), "Verification"))
     assert "Verify inference" not in said and "Send for authentication" in said, "it holds 10 responses, the fewest a request takes"
 
 
@@ -171,26 +183,27 @@ def test_the_way_in_waits_while_a_verification_runs(client, some):
 
 
 # the pick --------------------------------------------------------------------------------------
-def test_a_pick_stands_ready_so_that_one_press_sends_it(client):
-    chosen = session_id(client, "ref", "wl_node_maker")  # it holds 200
-    whole, pane = choosing(client, chosen, 100)
-    assert field(pane, "choose") == "100" and numbers(field(pane, "picked")) == sorted(drawn(client, chosen, 100))
+def test_a_pick_stands_ready_so_that_one_press_sends_it(reading):
+    chosen = session_id(reading, "ref", "wl_node_maker")  # it holds 200
+    whole, pane = choosing(reading, chosen, 100)
+    assert field(pane, "choose") == "100" and numbers(field(pane, "picked")) == sorted(drawn(reading, chosen, 100))
     assert f'method="post" action="/sessions/{chosen}/send"' in pane and " disabled" not in pane
     assert re.fullmatch(r"Authentication Responses (Pick )?Send 100 responses OIV picked these at random\. Nothing leaves this computer\. Cancel", seen(pane))
     assert f'href="/sessions/{chosen}">Cancel</a>' in pane
     assert "Verify inference" not in whole and 'name="mechanism"' not in whole
+    assert re.search(r'<input type="number" name="choose"[^>]* autocomplete="off"', pane), "a browser that goes back would put an older number beside this pick"
 
 
 @pytest.mark.parametrize("asked, count", [("40", 40), ("12", 12), ("0", 0), ("", 40), ("none", 40), ("-5", 40), ("1e9", 40), ("5000", 40), ("9" * 40, 40)])
-def test_another_number_makes_another_pick_and_never_more_than_the_session_holds(client, some, asked, count):
-    _, pane = choosing(client, some, asked)
-    assert field(pane, "choose") == str(count) and numbers(field(pane, "picked")) == sorted(drawn(client, some, count))
+def test_another_number_makes_another_pick_and_never_more_than_the_session_holds(reading, forty, asked, count):
+    _, pane = choosing(reading, forty, asked)
+    assert field(pane, "choose") == str(count) and numbers(field(pane, "picked")) == sorted(drawn(reading, forty, count))
     assert f"Send {count} responses" in words(pane)
 
 
 @pytest.mark.parametrize("count, line_of_it", [(0, "Choose at least 10."), (9, "Choose at least 10."), (10, ""), (300, ""), (301, "Choose at most 300.")])
-def test_a_pick_too_small_or_too_large_says_so_and_its_button_rests(client, count, line_of_it):
-    _, pane = choosing(client, late(client, "large", many(70)), count)
+def test_a_pick_too_small_or_too_large_says_so_and_its_button_rests(reading, count, line_of_it):
+    _, pane = choosing(reading, late(reading, "large", many(70)), count)
     button = re.search(r'<button class="button main[^>]*>', pane)[0]
     assert (" disabled" in button) == bool(line_of_it)
     assert f"Send {count} responses {line_of_it or 'OIV picked these at random. Nothing leaves this computer.'} Cancel" in seen(pane)
@@ -203,21 +216,28 @@ def test_a_pick_of_everything_is_not_called_a_pick_at_random(client, some):
     assert "Send 10 responses This session holds no others." in seen(choosing(client, some)[1])
 
 
-def test_a_change_of_the_list_leaves_the_pick_open(client, some):
+def test_a_change_of_the_list_leaves_the_pick_open(reading, forty):
     shows = lambda whole: re.search(r'(?s)<form class="shows".*?</form>', whole)[0]
-    assert '<input type="hidden" name="choose" value="12">' in shows(choosing(client, some, 12)[0])
-    assert 'name="choose"' not in shows(page(client, f"/sessions/{some}"))
+    assert '<input type="hidden" name="choose" value="12">' in shows(choosing(reading, forty, 12)[0])
+    assert 'name="choose"' not in shows(page(reading, f"/sessions/{forty}"))
+
+
+def test_the_keyboard_starts_beside_the_button_and_not_before_every_prompt(reading, forty):
+    """The page puts the keyboard on the element that names itself a heading. A long session has over a hundred stops before its button."""
+    headings = lambda whole: re.findall(r"<(h\d)[^>]* data-heading>([^<]*)<", whole)
+    assert headings(choosing(reading, forty, 12)[0]) == [("h2", "Authentication")]
+    assert headings(page(reading, f"/sessions/{forty}")) == [("h1", "Other2")]
 
 
 # the boxes -------------------------------------------------------------------------------------
-def test_each_prompt_has_a_box_and_says_how_many_of_its_responses_the_pick_holds(client, some):
-    whole, pane = choosing(client, some, 12)
+def test_each_prompt_has_a_box_and_says_how_many_of_its_responses_the_pick_holds(reading, forty):
+    whole, pane = choosing(reading, forty, 12)
     picked, found = set(numbers(field(pane, "picked"))), rows(whole)
     assert sorted(place for _, behind in found for place in behind) == list(range(40)) and [len(behind) for _, behind in found] == [8] * 5
     for said, behind in found:
         assert said.endswith(f" {len(picked & set(behind))} of 8"), said
     assert len(re.findall(r'<label class="tick" hidden><input type="checkbox" data-places="[\d,-]+" aria-label="Responses to [^"]+"></label>', whole)) == 5
-    assert " of 8" not in words(page(client, f"/sessions/{some}")) and "tick" not in page(client, f"/sessions/{some}")
+    assert " of 8" not in words(page(reading, f"/sessions/{forty}")) and "tick" not in page(reading, f"/sessions/{forty}")
 
 
 def test_what_did_not_come_back_has_no_box(client):
@@ -230,12 +250,12 @@ def test_what_did_not_come_back_has_no_box(client):
     assert re.findall(r'data-places="(\d+)"', opened) == [str(n) for n in range(11)] and opened.count("Failed with status 502") == 1
 
 
-def test_each_response_of_an_opened_row_has_a_box_of_its_own(client, some):
-    whole, _ = choosing(client, some, 12)
+def test_each_response_of_an_opened_row_has_a_box_of_its_own(reading, forty):
+    whole, _ = choosing(reading, forty, 12)
     for address, (_, behind) in zip(addresses(whole), rows(whole)):
-        opened = page(client, address)
+        opened = page(reading, address)
         assert [int(place) for place in re.findall(r'<label class="tick" hidden><input type="checkbox" data-places="(\d+)" aria-label="[^"]+"></label>', opened)] == behind
-        assert "tick" not in page(client, address.partition("?")[0])
+        assert "tick" not in page(reading, address.partition("?")[0])
 
 
 def test_a_long_session_takes_no_more_elements_than_a_short_one(client):
@@ -284,10 +304,10 @@ class Boxes:
 
 
 @pytest.fixture
-def boxed(client, some):
+def boxed(reading, forty):
     if NODE is None:
         pytest.skip("node is not installed")
-    return Boxes(client, some, 12)
+    return Boxes(reading, forty, 12)
 
 
 def test_the_boxes_start_out_as_the_server_counted_them(boxed):
@@ -340,6 +360,12 @@ def test_a_page_that_comes_again_keeps_the_choice_and_another_pick_ends_it(boxed
     assert boxed.after(["press", row], ["asks"], ["comes", boxed.drawn])[-1] == {**first, "focused": 1}, "somebody asked for a pick of that size again"
 
 
+def test_somebody_who_looks_at_the_details_of_a_response_finds_their_choice_again(boxed):
+    first, chosen, details, back, given_up, anew = boxed.after(["press", boxed.rows[0]], ["leaves"], ["comes", boxed.drawn], ["comes", None], ["comes", boxed.drawn])
+    assert chosen != first and details is None and back == chosen
+    assert given_up is None and anew == first, "the page of the session without boxes means that somebody sent the choice or gave it up"
+
+
 def test_nothing_goes_out_while_another_number_waits_for_its_pick(boxed):
     """Somebody types a number and presses the button at once. The browser sends the number first, and the old pick must stay here."""
     other = field(choosing(boxed.client, boxed.chosen, 20)[1], "picked")
@@ -369,9 +395,9 @@ def test_the_messages_of_a_coding_session_can_be_sent(coding):
 
 
 @pytest.mark.parametrize("picked", ["x", "1-", "-1", "1--3", "1,,2", "1,", ",1", "0-9 ", "1-2-3", "9-0", "1.5", "+1", "\u0661", "0-9\n", "0x10", "1e3", "9" * 5000, "0-" + "9" * 30])
-def test_a_choice_that_makes_no_sense_is_refused_in_a_sentence(client, some, picked):
-    assert send(client, some, picked) is None
-    assert "OIV could not read your choice. Choose again." in words(page(client, f"/sessions/{some}"))
+def test_a_choice_that_makes_no_sense_is_refused_in_a_sentence(reading, forty, picked):
+    assert send(reading, forty, picked) is None
+    assert "OIV could not read your choice. Choose again." in words(page(reading, f"/sessions/{forty}"))
 
 
 @pytest.mark.parametrize("picked, why", [
@@ -379,12 +405,12 @@ def test_a_choice_that_makes_no_sense_is_refused_in_a_sentence(client, some, pic
     ("0-300", "At once you can send at most 300 responses."), ("0-999999999", "At once you can send at most 300 responses."),
     ("0-9," * 20_000 + "0", "At once you can send at most 300 responses."), ("0-9,5", "You chose a response twice."),
     ("0-9,40", "This session does not hold every response you chose.")])
-def test_a_choice_that_cannot_go_out_is_refused_at_once(client, some, picked, why):
+def test_a_choice_that_cannot_go_out_is_refused_at_once(reading, forty, picked, why):
     began = time.perf_counter()
-    assert send(client, some, picked) is None and time.perf_counter() - began < 1
-    pane = part(page(client, f"/sessions/{some}"), "Session")
+    assert send(reading, forty, picked) is None and time.perf_counter() - began < 1
+    pane = part(page(reading, f"/sessions/{forty}"), "Session")
     assert re.search(r'<p class="trouble" role="alert">([^<]*)</p>', pane)[1] == why
-    assert "trouble" not in part(page(client, f"/sessions/{some}"), "Session"), "it is told once"
+    assert "trouble" not in part(page(reading, f"/sessions/{forty}"), "Session"), "it is told once"
 
 
 def test_places_and_ranges_say_the_same():

@@ -2,8 +2,8 @@
 {% block styles %}<link rel="stylesheet" data-page href="/static/sessions.css?v={{ version }}">
 {% if frame.admin %}<script src="/static/choose.js?v={{ version }}" defer></script>{% endif %}{% endblock %}
 
-{% macro pane_head(name, title) %}
-<header class="pane-head"><h2>{{ title }}</h2><button class="icon-button small" type="button" data-fold="{{ name }}" aria-expanded="{{ 'false' if name in frame.folded else 'true' }}" aria-label="Fold or open {{ title }}">{{ ui.icon("left" if name == "list" else "right", 18) }}</button></header>
+{% macro pane_head(name, title, heading=false) %}
+<header class="pane-head"><h2{% if heading %} data-heading{% endif %}>{{ title }}</h2><button class="icon-button small" type="button" data-fold="{{ name }}" aria-expanded="{{ 'false' if name in frame.folded else 'true' }}" aria-label="Fold or open {{ title }}">{{ ui.icon("left" if name == "list" else "right", 18) }}</button></header>
 {% endmacro %}
 
 {% macro found(part, proof=false) %}{% if part.note %}{{ ui.noted(part.outcome) }}{% else %}{{ ui.outcome(part.outcome, proof=proof) }}{% endif %}{% endmacro %}
@@ -96,7 +96,7 @@
     <header class="pane-head"><h2>{{ session.name if session else "Session" }}</h2></header>
     <div class="pane-body" data-top>
     {% if session %}
-      <h1 class="hidden-text" data-heading>{{ session.name }}</h1>
+      <h1 class="hidden-text"{% if not choosing %} data-heading{% endif %}>{{ session.name }}</h1>
       <dl class="facts session-facts">
       {% for key, value in session.facts %}
         <div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>
@@ -144,11 +144,12 @@
   {% if session and choosing %}
   {% set state = "few" if choosing.count < choosing.least else "many" if choosing.count > choosing.most else "all" if choosing.count == choosing.left else "drawn" %}
   <section class="pane check" aria-label="Authentication">
-    {{ pane_head("check", "Authentication") }}
+    {# The keyboard starts here, so the button is a few steps away and not behind every prompt. #}
+    {{ pane_head("check", "Authentication", heading=true) }}
     <div class="pane-body">
       {# A number outside the limits goes out all the same, since the line under the button says what is wrong with it. #}
       <form class="number" method="get" action="/sessions/{{ session.id }}" novalidate>
-        <label class="field"><span>Responses</span><input type="number" name="choose" value="{{ choosing.count }}" min="{{ choosing.least }}" max="{{ choosing.most }}" data-sends></label>
+        <label class="field"><span>Responses</span><input type="number" name="choose" value="{{ choosing.count }}" min="{{ choosing.least }}" max="{{ choosing.most }}" autocomplete="off" data-sends></label>
         <noscript><button class="button" type="submit">Pick</button></noscript>
       </form>
       <form class="picked" method="post" action="/sessions/{{ session.id }}/send">

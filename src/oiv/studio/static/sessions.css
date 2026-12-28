@@ -7,6 +7,7 @@
 .pane.open, .pane.check { background: var(--surface); }
 .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
 .pane-head h2 { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane-head h2:focus { outline: none; }
 .pane-body { min-height: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
 .list-folded { grid-template-columns: 44px minmax(0, 1fr) 384px; }
 .list-folded:not(:has(.check)) { grid-template-columns: 44px minmax(0, 1fr); }

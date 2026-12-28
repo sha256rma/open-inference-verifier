@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm"
 const [script, given] = process.argv.slice(2)
 const { action, limits, drawn, rows, steps } = JSON.parse(given)
 const heard = {}
-const page = { boxes: [], field: null, focused: 0, number: { value: "", focus: () => { page.focused += 1 } } }
+const page = { boxes: [], field: null, panes: true, focused: 0, number: { value: "", focus: () => { page.focused += 1 } } }
 let changed = () => {}
 
 const box = (places, row) => {
@@ -22,6 +22,7 @@ const comes = (pick) => {
   const lines = ["few", "many", "all", "drawn", "hand"].map((says) => ({ dataset: { says }, hidden: true }))
   page.field = pick === null ? null : { value: pick, dataset: limits,
     form: { action, elements: { drawn: { value: pick } }, querySelector: () => button, querySelectorAll: () => lines, button, lines } }
+  page.panes = true
   page.boxes = pick === null ? [] : [...rows.map((places) => box(places, true)), ...page.boxes.filter((one) => !one.row)]
   heard["oiv:shown"]?.()
 }
@@ -29,7 +30,7 @@ const comes = (pick) => {
 const document = {
   body: {},
   addEventListener: (name, run) => { heard[name] = run },
-  querySelector: (selector) => selector === 'input[name="picked"]' ? page.field : selector === ".tick[hidden]" ? page.boxes.find((one) => one.parentNode.hidden) ?? null : page.field && page.number,
+  querySelector: (selector) => selector === 'input[name="picked"]' ? page.field : selector === "[data-panes]" ? (page.panes ? {} : null) : selector === ".tick[hidden]" ? page.boxes.find((one) => one.parentNode.hidden) ?? null : page.field && page.number,
   querySelectorAll: () => page.boxes,
 }
 class MutationObserver {
@@ -46,6 +47,7 @@ const does = {
     heard.change({ target: one })
   },
   fills: (places) => { page.boxes.push(...places.map((place) => box(place, false))); changed() },
+  leaves: () => { Object.assign(page, { boxes: [], field: null, panes: false }); heard["oiv:shown"]() },  // for a page that shows no session
   asks: () => heard.submit({ target: { matches: (selector) => selector === ".number" } }),
 }
 comes(drawn)

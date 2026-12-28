@@ -49,9 +49,11 @@
     });
   }
 
-  // Puts the choice back on a page that came again. Another session or another pick starts anew.
+  // Puts the choice back on a page that came again. Another session or another pick starts anew. A page that shows no session,
+  // such as the details of a response, leaves the choice alone until somebody goes back.
   function ready() {
     var field = picked(), drawn = field ? field.form.elements.drawn.value : "", pick = field ? field.form.action + " " + drawn : "";
+    if (!field && !document.querySelector("[data-panes]")) { return; }
     if (pick !== from) { mine = null; from = pick; }
     if (field) { show(field, mine || read(drawn)); }
   }
