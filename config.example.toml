@@ -118,6 +118,31 @@ adapter = "opencode"
 #weights = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 #same_service = ["own-machine"]
 
+# A program on this computer that judges responses, as one more mechanism on the page
+# Authenticate (spec/authentication.md). OIV gives it copies of the responses. It gets no
+# network and none of your environment variables.
+#[[program]]
+# Lower-case letters, digits and dashes.
+#id = "lamp-test"
+#name = "Lamp test"
+# The program and its arguments, and then the other files it reads. Keep them outside the
+# folder of this file and outside OIV's data folder, since no program can read there.
+#run = ["/path/to/lamp/test.py", "--deep"]
+#files = ["/path/to/lamp/weights.bin"]
+# The models it can judge.
+#models = ["maker/model-name"]
+# It decides or gives a note. A program that decides has a share, and a larger share lets it
+# decide on less evidence. The shares for one model add up to less than 1, and the text audit
+# takes the rest.
+#gives = "decides"
+#share = 0.5
+# What a response has to hold, in the words of the guide.
+#needs = ["text"]
+#looks_for = "How warm the words are."
+#cost = "free"
+# The longest it may take, in minutes.
+#minutes = 10
+
 # Names shown on screen. A response reports its provider as `router:Name`, as `generic:host`
 # or as a bare name. These tables give each part the name a person reads.
 #[display.routers]

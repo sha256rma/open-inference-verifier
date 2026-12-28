@@ -1,11 +1,14 @@
 """Reads the user's config file. Data stays where it is; the config only points at it."""
 from __future__ import annotations
 
+import math
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from oiv.guide import COPIED, DECIDES, NOTE
 from oiv.home import DEFAULT as DEFAULT_DATA
 from oiv.naming import Display
 from oiv.platforms import PLATFORMS
@@ -73,10 +76,27 @@ class Validation:
 
 
 @dataclass(frozen=True)
+class Program:
+    """A program on this computer that judges the responses of an authentication, as one more mechanism."""
+    id: str
+    name: str
+    run: tuple[str, ...]  # the program and its arguments
+    models: tuple[str, ...]  # the models it can judge
+    gives: str  # "decides" or "note"
+    looks_for: str
+    share: float = 0.0  # its part of the 1 in 100, which places its line. A note has none
+    needs: tuple[str, ...] = ("text",)  # what a response has to hold, in the words of the guide
+    files: tuple[Path, ...] = ()  # the files it reads
+    cost: str = "free"
+    minutes: float = 10  # the longest it may take
+
+
+@dataclass(frozen=True)
 class Config:
     sources: list[Source] = field(default_factory=list)
     references: list[ReferenceConfig] = field(default_factory=list)
     validations: list[Validation] = field(default_factory=list)
+    programs: list[Program] = field(default_factory=list)
     display: Display = field(default_factory=Display)
     rules: Path | None = None
     cache: Path = field(default_factory=lambda: Path(os.path.expanduser("~/.cache/oiv")))
@@ -88,6 +108,7 @@ class Config:
     admin: bool = False  # turns on the pages for the owner alone
     models: Path | None = None  # the folder with the daily list of open models, for one of these pages
     guide: Path | None = None  # the file that lists the mechanisms OIV cannot run yet, for two of them
+    path: Path | None = None  # the file all of this came from
 
 
 def default_path() -> Path:
@@ -104,7 +125,7 @@ def _held_to_its_kind(reference: ReferenceConfig) -> ReferenceConfig:
 
 
 _TEXT, _WHOLE, _TEXTS, _TABLES = "text", "a whole number", "a list of text", "a table with one table for each test"
-_WHOLES, _NAMES, _YES_OR_NO = "a table of whole numbers", "a table of text", "true or false"
+_WHOLES, _NAMES, _YES_OR_NO, _NUMBER = "a table of whole numbers", "a table of text", "true or false", "a number"
 # What can read an entry, by the name the entry gives as its adapter, and the settings each one needs. The first is meant when none is named.
 ADAPTERS = {
     "source": {"probe-runs": ["runs"], "opencode": [], "proofs": ["runs", "verifier"]},
@@ -126,6 +147,8 @@ _EACH = {
                    "seed": _WHOLE, "weights": _TEXT, "seeds": _WHOLES}, ("id", "model"), "id"),
     "validation": ({"reference": _TEXT, "source": _TEXT, "text_audit": _TEXT, "text_audit_honest": _TEXT,
                     "first_token": _TEXT, "answers": _WHOLES}, ("reference", "source"), "reference"),
+    "program": ({"id": _TEXT, "name": _TEXT, "run": _TEXTS, "files": _TEXTS, "models": _TEXTS, "gives": _TEXT, "share": _NUMBER,
+                 "needs": _TEXTS, "looks_for": _TEXT, "cost": _TEXT, "minutes": _NUMBER}, ("id", "name", "run", "models", "gives", "looks_for"), "id"),
 }
 
 
@@ -146,6 +169,8 @@ def _is(kind: str, value) -> bool:
         return whole(value)
     if kind == _YES_OR_NO:
         return isinstance(value, bool)
+    if kind == _NUMBER:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
     if kind == _TEXTS:
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     if kind == _WHOLES:
@@ -219,6 +244,51 @@ def _database(source: dict) -> Path | None:
     return _path(source.get("database")) or DATABASE.expanduser()
 
 
+def _program(entry: dict) -> Program:
+    """One program of the config. What OIV could not run or count is refused."""
+    from oiv.library import STANDARD  # imported here, since that module needs this one
+    from oiv.verify import METHODS
+
+    where, decides, share, minutes = f"program {entry['id']!r}", entry["gives"] == DECIDES, entry.get("share"), entry.get("minutes", Program.minutes)
+    unknown = next((need for need in entry.get("needs", []) if need not in COPIED), None)
+    if decides and share is None:
+        raise ConfigError(f"{where} needs share, since it decides")
+    for wrong, said in (
+        (not re.fullmatch("[a-z0-9-]+", entry["id"]), "id may hold lower-case letters, digits and dashes"),
+        (entry["id"] in METHODS or entry["id"].startswith(("own-", "proof-")), "another mechanism of OIV has this id"),
+        (entry["name"].strip().lower() in {name.lower() for name, *_ in STANDARD.values()}, "another mechanism of OIV has this name"),
+        (not entry["run"][0].strip(), "run must name the program first"),
+        (not all(name.split("/")[-1].strip() for name in entry["models"]), "models holds an empty name"),
+        (not all(name.strip() for name in entry.get("files", [])), "files holds an empty name"),
+        (entry["gives"] not in (DECIDES, NOTE), f"gives must be {DECIDES} or {NOTE}"),
+        (share is not None and not decides, "only a program that decides has a share"),
+        (decides and not 0 < share < 1, "share must be a number over 0 and under 1"),
+        (unknown is not None, f"needs does not take {unknown!r}. It takes {_listed(COPIED)}"),
+        (not 0 < minutes <= 1440, "minutes must be a number over 0 and at most 1440"),
+    ):
+        if wrong:
+            raise ConfigError(f"{where}: {said}")
+    return Program(
+        id=entry["id"], name=entry["name"], run=tuple(map(os.path.expanduser, entry["run"])), models=tuple(entry["models"]), gives=entry["gives"],
+        looks_for=entry["looks_for"], share=float(share or 0), needs=tuple(entry.get("needs", Program.needs)), files=tuple(map(_path, entry.get("files", []))),
+        cost=entry.get("cost") or Program.cost, minutes=minutes)
+
+
+def _held_together(programs: list[Program]) -> list[Program]:
+    """Refuses two programs that nobody could tell apart, and shares that leave nothing for the text audit."""
+    from oiv.pipeline import _model  # imported here, since that module needs this one
+
+    for setting in ("id", "name"):
+        names = [getattr(program, setting) for program in programs]
+        if twice := next((name for name in names if names.count(name) > 1), None):
+            raise ConfigError(f"two programs have the {setting} {twice!r}")
+    for model in dict.fromkeys(_model(name) for program in programs for name in program.models):
+        whole = math.fsum(program.share for program in programs if model in map(_model, program.models))
+        if whole >= 1:
+            raise ConfigError(f"the shares of the programs for {model!r} add up to {whole:g}. Keep them under 1, since the text audit takes the rest")
+    return programs
+
+
 def load_config(path: Path | None = None) -> Config:
     path = Path(path) if path else default_path()
     if not path.exists():
@@ -259,11 +329,11 @@ def load_config(path: Path | None = None) -> Config:
         for v in data.get("validation", [])
     ]
     return Config(
-        sources=sources, references=references, validations=validations,
+        sources=sources, references=references, validations=validations, programs=_held_together([_program(p) for p in data.get("program", [])]),
         display=Display(routers=dict(shown.get("routers", {})), hosts=dict(shown.get("hosts", {})),
                         providers=dict(shown.get("providers", {}))),
         rules=_path(studio.get("rules")), cache=_path(studio.get("cache")) or Path(os.path.expanduser("~/.cache/oiv")),
         data=_path(studio.get("data")) or Path(os.path.expanduser(DEFAULT_DATA)), port=int(studio.get("port", DEFAULT_PORT)),
         service_name=service.get("name") or None, service_url=service.get("url"), service_token_file=_path(service.get("token_file")),
-        admin=studio.get("admin", False), models=_path(studio.get("models")), guide=_path(studio.get("guide")),
+        admin=studio.get("admin", False), models=_path(studio.get("models")), guide=_path(studio.get("guide")), path=path,
     )
