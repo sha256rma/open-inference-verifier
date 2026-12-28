@@ -22,7 +22,7 @@
   <ul class="answers real">{% for text in q.reference_texts %}<li><p>{{ text }}</p></li>{% endfor %}</ul>
   <h4>This host</h4>
   {% endif %}
-  {% macro answer(a) %}<li{% if not a.ok %} data-failed{% endif %}>{% if a.box %}<label class="tick" hidden><input type="checkbox" data-places="{{ a.index }}" aria-label="{{ words.excerpt(a.text, 60) or "An empty response" }}"></label>{% endif %}<p>{{ a.text or "An empty response" }}</p>{% if a.sent %}<span class="tag">Sent</span>{% endif %}{% if q.session %}<a href="/sessions/{{ q.session }}/turns/{{ a.index }}" title="Everything saved for this response">Details</a>{% endif %}</li>{% endmacro %}
+  {% macro answer(a) %}<li{% if not a.ok %} data-failed{% endif %}>{% if a.box %}<label class="pickbox" hidden><input type="checkbox" data-places="{{ a.index }}" aria-label="{{ words.excerpt(a.text, 60) or "An empty response" }}"></label>{% endif %}<p>{{ a.text or "An empty response" }}</p>{% if a.sent %}<span class="tag">Sent</span>{% endif %}{% if q.session %}<a href="/sessions/{{ q.session }}/turns/{{ a.index }}" title="Everything saved for this response">Details</a>{% endif %}</li>{% endmacro %}
   {% if not q.rows %}<ul class="answers">{% for a in q.answers[:q.first] %}{{ answer(a) }}{% endfor %}</ul>{% endif %}
   {% set rest = q.answers if q.rows else q.answers[q.first:] %}
   {% if rest %}

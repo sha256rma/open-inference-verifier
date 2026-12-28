@@ -80,7 +80,7 @@
   });
 
   // A row is filled in when somebody opens it, and nothing else tells when that is done.
-  new MutationObserver(function () { if (document.querySelector(".tick[hidden]")) { ready(); } }).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(function () { if (document.querySelector(".pickbox[hidden]")) { ready(); } }).observe(document.body, { childList: true, subtree: true });
 
   ready();
 })();

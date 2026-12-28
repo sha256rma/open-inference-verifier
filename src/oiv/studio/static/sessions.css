@@ -87,14 +87,14 @@
 .all[open] > summary { margin-bottom: 10px; }
 
 /* The boxes while somebody chooses what goes out. A line without a box keeps the place of one, so all text starts at one edge. */
-.tick { display: grid; place-items: center; cursor: pointer; }
-.tick input { width: 16px; height: 16px; margin: 0; cursor: inherit; }
+.pickbox { display: grid; place-items: center; cursor: pointer; }
+.pickbox input { width: 16px; height: 16px; margin: 0; cursor: inherit; }
 .kind > ul > li { position: relative; }
-.kind > ul > li > .tick { position: absolute; top: 0; left: 0; width: 42px; height: 40px; }
-.pane.open:has(.tick:not([hidden])) .kind > ul > li > .asked > summary { padding-left: 42px; }
-.answers .tick { flex: none; margin: -8px -12px; padding: 8px 12px; align-self: stretch; align-items: start; }
-.answers .tick input { margin-top: 3px; }
-.answers:has(.tick:not([hidden])) li:not(:has(.tick)) { padding-left: 40px; }
+.kind > ul > li > .pickbox { position: absolute; top: 0; left: 0; width: 42px; height: 40px; }
+.pane.open:has(.pickbox:not([hidden])) .kind > ul > li > .asked > summary { padding-left: 42px; }
+.answers .pickbox { flex: none; margin: -8px -12px; padding: 8px 12px; align-self: stretch; align-items: start; }
+.answers .pickbox input { margin-top: 3px; }
+.answers:has(.pickbox:not([hidden])) li:not(:has(.pickbox)) { padding-left: 40px; }
 .answers .tag { flex: none; margin: 0; }
 
 .part-name { margin: 2px 0 6px; color: var(--ink-2); font-size: 13px; }

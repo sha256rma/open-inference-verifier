@@ -28,7 +28,7 @@ from oiv.references.probe_runs import DEFAULT_STATISTICS
 from oiv.reports import Reports, plain
 from oiv.sessions import opencode
 from oiv.sessions.probe_runs import Session, Turn, question_tests
-from oiv.verify import NOTES, SCALE, UNCLEAR
+from oiv.verify import DIFFERS, MATCH, NOTES, SCALE, UNCLEAR
 from oiv.verifying import Found, Subject, keep, read, said_by
 
 FORMAT = "oiv-authentication/1"
@@ -215,6 +215,28 @@ class Authentication:
         return [one for sent in self.sent for one in in_turn([turn(copy) for copy in sent])]
 
 
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _outcome(value) -> bool:
+    return value in (MATCH, DIFFERS, UNCLEAR)
+
+
+# What a step of a record holds besides when it was, each with what makes it sound.
+_STEPS = {
+    "sent": {"count": _count, "of": _count, "how": lambda how: how in (AT_RANDOM, BY_HAND), "digest": lambda text: isinstance(text, str)},
+    "ran": {"mechanisms": lambda names: isinstance(names, list) and all(isinstance(name, str) for name in names), "read": lambda read: read == 0 or _count(read),
+            "of": _count, "before": _number, "after": lambda after: after is None or _number(after), "outcome": _outcome},
+    "asked": {"count": _count},
+    "ended": {"outcome": _outcome},
+}
+
+
 @lru_cache(maxsize=64)
 def _read(path: str, stamp: tuple) -> Authentication | None:
     """A request as its file holds it. None for a file that holds something else, since anybody can change one by hand."""
@@ -223,12 +245,12 @@ def _read(path: str, stamp: tuple) -> Authentication | None:
         if held["format"] != FORMAT or held["id"] != Path(path).stem:
             return None
         kept = Authentication(**{field.name: held[field.name] for field in fields(Authentication)})
-        number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-        sound = (number(kept.at) and isinstance(kept.model, str) and isinstance(kept.buyer["session"], str) and isinstance(kept.buyer["host"], str)
+        sound = (_number(kept.at) and isinstance(kept.model, str) and isinstance(kept.buyer["session"], str) and isinstance(kept.buyer["host"], str)
                  and kept.sent and all(sent and all(isinstance(copy["index"], int) and isinstance(copy["kind"], str) for copy in sent) for sent in kept.sent)
-                 and kept.record[0]["did"] == "sent" and all(isinstance(step["did"], str) and number(step["at"]) for step in kept.record)
+                 and kept.record[0]["did"] == "sent"
+                 and all(_number(step["at"]) and all(fits(step[name]) for name, fits in _STEPS[step["did"]].items()) for step in kept.record)
                  and sum(step["count"] for step in kept.record if step["did"] == "sent") == len(kept.responses)
-                 and all(_PART <= part.keys() and (part["value"] is None or number(part["value"])) for part in kept.parts)
+                 and all(_PART <= part.keys() and (part["value"] is None or _number(part["value"])) for part in kept.parts)
                  and isinstance(kept.references, list) and (kept.report is None or isinstance(kept.report, str)))
         return kept if sound else None
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):

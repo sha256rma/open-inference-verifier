@@ -33,7 +33,7 @@
 {% endmacro %}
 
 {# A box for the responses of a row. Only the script can work with it, so the script shows it. #}
-{% macro tick(places, label) %}<label class="tick" hidden><input type="checkbox" data-places="{{ places }}" aria-label="{{ label }}"></label>{% endmacro %}
+{% macro pickbox(places, label) %}<label class="pickbox" hidden><input type="checkbox" data-places="{{ places }}" aria-label="{{ label }}"></label>{% endmacro %}
 
 {% macro asked_groups(groups, query="") %}
 {% for group in groups %}
@@ -41,7 +41,7 @@
   <summary><h3>{{ group.name }}</h3><span class="count">{{ group.questions|length }}</span>{{ ui.icon("down", 18) }}</summary>
   <ul>
   {% for q in group.questions %}
-    <li data-key="{{ q.id }}">{% if choosing and q.box %}{{ tick(q.box, "Responses to " ~ q.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/questions/{{ q.id|urlencode }}{% if query %}?{{ query }}{% endif %}">
+    <li data-key="{{ q.id }}">{% if choosing and q.box %}{{ pickbox(q.box, "Responses to " ~ q.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/questions/{{ q.id|urlencode }}{% if query %}?{{ query }}{% endif %}">
       <summary><span class="asked-text">{{ q.text }}</span>{% if choosing and q.box %}<span class="asked-count" data-chosen>{{ words.number(q.picked) }} of {{ words.number(q.can) }}</span>{% else %}<span class="asked-count">{{ words.number(q.sent) ~ " sent" if choosing and q.sent else words.plural(q.answers, "response") }}</span>{% endif %}{{ ui.icon("down", 16) }}</summary>
       <div data-body></div>
     </details></li>
@@ -125,7 +125,7 @@
         <summary><h3>Messages</h3><span class="count">{{ session.messages|length }}</span>{{ ui.icon("down", 18) }}</summary>
         <ul>
         {% for m in session.messages %}
-          <li data-key="m{{ m.at }}">{% if choosing and m.box %}{{ tick(m.box, "Response to " ~ m.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/messages/{{ m.at }}">
+          <li data-key="m{{ m.at }}">{% if choosing and m.box %}{{ pickbox(m.box, "Response to " ~ m.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/messages/{{ m.at }}">
             <summary><span class="asked-text">{{ m.text }}</span><span class="asked-count">{{ "Sent" if choosing and m.sent else m.calls }}</span>{{ ui.icon("down", 16) }}</summary>
             <div data-body></div>
           </details></li>
@@ -220,7 +220,7 @@
       {% for card in panel.cards if card.decides %}{% for part in card.parts if not part.note %}<div class="finding" data-key="{{ part.method }}">{{ ui.scale(part.scale, panel.state == "running") }}</div>{% endfor %}{% endfor %}
       {% endif %}
       {% if panel.state in ("ready", "failed") %}
-      <button class="button main wide large" type="submit">Verify inference</button>
+      <button class="button wide{% if not (sent and sent.state == "asked" and sent.left) %} main large{% endif %}" type="submit">Verify inference</button>
       {% if panel.ask %}
       <p class="under">OIV sends {{ panel.ask.host }} up to {{ panel.ask.requests }} short prompts and stops once it knows enough. This costs at most {{ panel.ask.dollars }}. Nothing from this session leaves your machine.</p>
       {% elif session.proven %}

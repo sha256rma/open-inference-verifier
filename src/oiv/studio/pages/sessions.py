@@ -30,7 +30,7 @@ from oiv.sessions import opencode, proofs
 from oiv.sessions.probe_runs import Session, SourceError, load_turns, question_tests, read_page, reason
 from oiv.studio import chart, records, transcript, words
 from oiv.studio.core import Kept, Now, Studio, failure, form, whole
-from oiv.verify import DECIDES, DIFFERS, MATCH, NO_QUESTION, UNCLEAR
+from oiv.verify import DECIDES, NO_QUESTION
 from oiv.verifying import Subject, prove, verify
 from oiv.wire import WireError
 
@@ -318,9 +318,8 @@ def sendable(library: Library, session: Session, held: list) -> Sendable:
 
 
 def asked_for(kept: authentication.Authentication) -> int:
-    """How many responses somebody asked the buyer for last. Anybody can change a file by hand, and an odd number there counts as the usual one."""
-    count = next((step.get("count") for step in reversed(kept.record) if step["did"] == "asked"), None)
-    return whole(str(count)) or authentication.USUAL
+    """How many responses somebody asked the buyer for last."""
+    return next((step["count"] for step in reversed(kept.record) if step["did"] == "asked"), authentication.USUAL)
 
 
 def pick(session: Session, can: Sendable, number: str) -> list[int]:
@@ -444,9 +443,8 @@ def add(app: FastAPI, studio: Studio) -> None:
         view = {"state": kept.state, "count": len(kept.responses), "at": words.when(last["sent"]["at"]), "needs": asked_for(kept), "left": len(can.left) if readable else None,
                 "outcome": "", "said": "", "report": ""}
         if kept.state == authentication.DONE:
-            outcome, report = last["ended"].get("outcome"), studio.reports.load(kept.report or "")
-            view["outcome"] = outcome if outcome in (MATCH, DIFFERS) else UNCLEAR
-            view.update({"said": reports.read(report)["said"], "report": report["id"]} if report else {})
+            report = studio.reports.load(kept.report or "")
+            view.update(outcome=last["ended"]["outcome"], **({"said": reports.read(report)["said"], "report": report["id"]} if report else {}))
         return view
 
     def draw(request: Request, now: Now, session: Session | None = None, run: str = "", status: int = 200, choose: str | None = None) -> HTMLResponse:

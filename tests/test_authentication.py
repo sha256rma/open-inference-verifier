@@ -201,7 +201,15 @@ def test_a_file_that_somebody_broke_is_passed_over(world):
     whole = json.loads(book.path(id).read_text())
     for name, change in (("odd-sent", {"sent": [["x"]]}), ("odd-record", {"record": "x"}), ("odd-buyer", {"buyer": 3}), ("nothing-sent", {"sent": []})):
         library.home.write(book.path(name), json.dumps({**whole, "id": name, **change}))
+    ran = {"did": "ran", "mechanisms": ["Text audit"], "read": 20, "of": 20, "before": 0.0, "after": 4.5, "outcome": "unclear"}
+    for at, step in enumerate(({"did": "dance"}, {"did": "asked"}, {"did": "asked", "count": "-3"}, {"did": "asked", "count": 0}, {"did": "asked", "count": True},
+                               {"did": "ended"}, {"did": "ended", "outcome": "<b>great</b>"}, {"did": "ended", "outcome": ["match"]}, {**ran, "mechanisms": "Text audit"},
+                               {**ran, "after": "far"}, {**ran, "read": -1}, {**whole["record"][0], "count": 0, "how": "by a friend"})):
+        library.home.write(book.path(f"odd-step{at}"), json.dumps({**whole, "id": f"odd-step{at}", "record": [*whole["record"], {"at": 1.0, **step}]}))
     assert [one.id for one in book.all()] == [id] and book.load("../../etc/passwd") is None and book.load("none") is None
+    for name, step in (("sound", ran), ("of-notes", {**ran, "after": None}), ("waits", {"did": "asked", "count": 5})):
+        library.home.write(book.path(name), json.dumps({**whole, "id": name, "record": [*whole["record"], {"at": 1.0, **step}]}))
+        assert book.load(name).record[-1]["did"] == step["did"], name
 
 
 # what can be read ---------------------------------------------------------------------------

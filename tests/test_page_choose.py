@@ -120,7 +120,7 @@ def choosing(client, chosen, count=""):
 
 def rows(whole):
     """Each row of a session as what it says and the places behind its box, or None where it has no box."""
-    found = re.findall(r'(?s)<li data-key="[^"]*">(<label class="tick".*?</label>)?<details class="asked"[^>]*>\s*<summary>(.*?)</summary>', whole)
+    found = re.findall(r'(?s)<li data-key="[^"]*">(<label class="pickbox".*?</label>)?<details class="asked"[^>]*>\s*<summary>(.*?)</summary>', whole)
     return [(words(said), numbers(re.search(r'data-places="([^"]*)"', box)[1]) if box else None) for box, said in found]
 
 
@@ -236,8 +236,8 @@ def test_each_prompt_has_a_box_and_says_how_many_of_its_responses_the_pick_holds
     assert sorted(place for _, behind in found for place in behind) == list(range(40)) and [len(behind) for _, behind in found] == [8] * 5
     for said, behind in found:
         assert said.endswith(f" {len(picked & set(behind))} of 8"), said
-    assert len(re.findall(r'<label class="tick" hidden><input type="checkbox" data-places="[\d,-]+" aria-label="Responses to [^"]+"></label>', whole)) == 5
-    assert " of 8" not in words(page(reading, f"/sessions/{forty}")) and "tick" not in page(reading, f"/sessions/{forty}")
+    assert len(re.findall(r'<label class="pickbox" hidden><input type="checkbox" data-places="[\d,-]+" aria-label="Responses to [^"]+"></label>', whole)) == 5
+    assert " of 8" not in words(page(reading, f"/sessions/{forty}")) and "pickbox" not in page(reading, f"/sessions/{forty}")
 
 
 def test_what_did_not_come_back_has_no_box(client):
@@ -254,8 +254,8 @@ def test_each_response_of_an_opened_row_has_a_box_of_its_own(reading, forty):
     whole, _ = choosing(reading, forty, 12)
     for address, (_, behind) in zip(addresses(whole), rows(whole)):
         opened = page(reading, address)
-        assert [int(place) for place in re.findall(r'<label class="tick" hidden><input type="checkbox" data-places="(\d+)" aria-label="[^"]+"></label>', opened)] == behind
-        assert "tick" not in page(reading, address.partition("?")[0])
+        assert [int(place) for place in re.findall(r'<label class="pickbox" hidden><input type="checkbox" data-places="(\d+)" aria-label="[^"]+"></label>', opened)] == behind
+        assert "pickbox" not in page(reading, address.partition("?")[0])
 
 
 def test_a_long_session_takes_no_more_elements_than_a_short_one(client):
@@ -281,7 +281,7 @@ def test_a_message_of_a_coding_session_is_one_row_with_one_box(coding):
     assert [behind for _, behind in found] == [[n] for n in range(12)] + [None, None], "one failed, and one still runs"
     assert found[3][0] == "Fix file 3. 2 calls" and 'aria-label="Response to Fix file 3."' in whole
     assert "Send 12 responses" in words(pane) and field(pane, "picked") == "0-11"
-    assert "tick" not in page(client, addresses(whole)[3])
+    assert "pickbox" not in page(client, addresses(whole)[3])
 
 
 # the script ------------------------------------------------------------------------------------
@@ -552,14 +552,23 @@ def test_a_session_that_cannot_be_read_just_now_does_not_say_how_much_it_holds(c
     assert words(part(page(client, f"/sessions/{some}"), "Authentication")) == "The authenticator needs 21 more responses."
 
 
-def test_a_request_that_somebody_changed_by_hand_still_has_a_page(client, some):
+def test_a_request_that_somebody_broke_by_hand_is_passed_over(client, some):
     kept = send(client, some, "0-9")
     path = book(client).path(kept.id)
     held = json.loads(path.read_text(encoding="utf-8"))
-    for step, said in (({"did": "asked", "count": "-3"}, "The authenticator needs 100 more responses. This session holds 30 more. Choose 30 more"),
-                       ({"did": "ended", "outcome": "<b>great</b>"}, "Authentication Can\u2019t tell")):
+    for step in ({"did": "asked", "count": "-3"}, {"did": "ended", "outcome": "<b>great</b>"}):
         path.write_text(json.dumps({**held, "record": [*held["record"], {"at": kept.at, **step}]}), encoding="utf-8")
-        assert words(part(page(client, f"/sessions/{some}"), "Authentication")) == said
+        whole = page(client, f"/sessions/{some}")
+        assert 'aria-label="Authentication"' not in whole and "Send for authentication" in whole
+
+
+def test_while_the_authenticator_waits_the_way_on_is_the_one_dark_button(client, some):
+    dark = lambda: [words(one) for one in re.findall(r'(?s)<(?:a|button) class="button[^"]* main\b[^>]*>.*?</(?:a|button)>', part(page(client, f"/sessions/{some}"), "Verification"))]
+    assert dark() == ["Verify inference"]
+    kept = send(client, some, "0-9")
+    assert dark() == ["Verify inference"]
+    book(client).ask(kept.id, 5)
+    assert dark() == ["Choose 5 more"]
 
 
 def test_the_result_comes_back_with_its_sentence_and_its_report(tmp_path):
@@ -600,7 +609,7 @@ def test_without_admin_no_page_names_links_or_answers_any_of_it(client, some):
     client.app.state.studio.owner = False
     plain = page(client, f"/sessions/{some}")
     assert "choose.js" in owned and "choose.js" not in plain and "uthentic" not in plain
-    assert page(client, f"/sessions/{some}?choose=5") == plain and "tick" not in page(client, address)
+    assert page(client, f"/sessions/{some}?choose=5") == plain and "pickbox" not in page(client, address)
     before, missing = book(client).of(some), client.post("/no/such/page")
     answer = client.post(f"/sessions/{some}/send", data={"picked": "10-14"}, follow_redirects=False)
     assert (answer.status_code, words(answer.text)) == (404, words(missing.text)) and book(client).of(some) == before

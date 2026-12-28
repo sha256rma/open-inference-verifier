@@ -30,7 +30,7 @@ const comes = (pick) => {
 const document = {
   body: {},
   addEventListener: (name, run) => { heard[name] = run },
-  querySelector: (selector) => selector === 'input[name="picked"]' ? page.field : selector === "[data-panes]" ? (page.panes ? {} : null) : selector === ".tick[hidden]" ? page.boxes.find((one) => one.parentNode.hidden) ?? null : page.field && page.number,
+  querySelector: (selector) => selector === 'input[name="picked"]' ? page.field : selector === "[data-panes]" ? (page.panes ? {} : null) : selector === ".pickbox[hidden]" ? page.boxes.find((one) => one.parentNode.hidden) ?? null : page.field && page.number,
   querySelectorAll: () => page.boxes,
 }
 class MutationObserver {
