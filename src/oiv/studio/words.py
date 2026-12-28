@@ -210,9 +210,13 @@ def proved(part: dict, outcome: str) -> str:
     return " ".join([*said, ONE_ANSWER])
 
 
-def conclusion(report: dict) -> str:
+NOT_ENOUGH = "The evidence was not enough for a result."  # said of an authentication, where more responses can come in after a run
+
+
+def conclusion(report: dict, who: str = "The authenticator") -> str:
     """The outcome of a report in one or two sentences. It says what was seen and accuses nobody.
-    Where a report rests on more than one reference, it names those the outcome comes from."""
+    Where a report rests on more than one reference, it names those the outcome comes from.
+    `who` ended the authentication a report came from. A page that may not name one says "Somebody"."""
     proof = next((part for part in report["mechanisms"] if part["method"] == "proof"), None)
     if proof is not None:
         return proved(proof, report["outcome"])
@@ -224,10 +228,16 @@ def conclusion(report: dict) -> str:
     if report["outcome"] == "differs":
         return (f"OIV found a difference from {' and '.join(labels) or 'what it compared with'}. It cannot say why. "
                 "The host may run another version, another setup or another model.")
+    sent = report.get("authentication")
+    sent = sent if isinstance(sent, dict) else {}
+    if sent.get("held_back") in ("match", "differs"):
+        return f"The evidence said {OUTCOMES[sent['held_back']]}. {who} held it back."
+    if sent and not report["mechanisms"]:
+        return f"{who} sent this result before OIV compared anything."
     if not decides and report["mechanisms"]:
-        return "Nothing you chose reads the responses themselves. What a host says about itself decides nothing."
+        return f"Nothing {'that ran' if sent else 'you chose'} reads the responses themselves. What a host says about itself decides nothing."
     if any(part["outcome"] == "not-enough" for part in decides):
-        return "The responses ran out before the evidence was enough."
+        return NOT_ENOUGH if sent else "The responses ran out before the evidence was enough."
     return "OIV had too little to compare."
 
 
@@ -253,11 +263,17 @@ def often(share: float) -> str:
     return f"{plural(tenths, 'time')} in 10" if tenths and abs(share * 10 - tenths) < 1e-9 else f"{share:.0%} of the time"
 
 
-def reach(outcome: str, line: float, share: float) -> str:
-    """How far a result goes, in one or two short sentences. Nothing for a reading that ended between its lines."""
+def reach(outcome: str, line: float | None, share: float) -> str:
+    """How far a result goes, in one or two short sentences. Nothing for a reading that ended between its lines.
+    Without a `line` nobody can say how often the result comes by chance."""
     if outcome == "match":
         return f"This result can miss a small change. OIV looks for hosts that give unusual responses {often(share)} or more."
-    return f"A host that serves the same model gets this result at most {chance(line)}." if outcome == "differs" else ""
+    return f"A host that serves the same model gets this result at most {chance(line)}." if outcome == "differs" and line is not None else ""
+
+
+def by_hand(some: bool = False, who: str = "The buyer") -> str:
+    """What a reader has to know of a pick by hand, which takes the place of the chance. `some` when OIV drew the other responses."""
+    return f"{who} picked {'some of ' if some else ''}these responses by hand. A pick by hand can make an honest host look different."
 
 
 def moves(steps: list[float]) -> str:

@@ -15,11 +15,11 @@
 
   {% if reports %}
   <div class="report-list">
-    <div class="report-line report-head"><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means OIV found no difference from what it compared with. Differs means it found one and cannot say why. Can’t tell means the responses ran out before the evidence was enough.") }}</span><span>Responses read {{ ui.info("OIV stops once it knows enough, so it seldom reads every response.") }}</span><span>When</span></div>
+    <div class="report-line report-head"><span>Host</span><span>Model</span><span>Result {{ ui.info("Matches means OIV found no difference from what it compared with. Differs means it found one and cannot say why. Can’t tell means " ~ ("the evidence was not enough for either, or " ~ who ~ " held the result back." if who else "the responses ran out before the evidence was enough.")) }}</span><span>Responses read {{ ui.info("OIV stops once it knows enough, so it seldom reads every response.") }}</span><span>When</span></div>
     <ul>
     {% for r in reports %}
       <li class="report" data-key="{{ r.id }}">
-        <a class="report-line" href="/reports/{{ r.id }}"><span class="report-host">{{ r.host }}</span><span>{{ r.short }}</span><span class="report-result">{{ ui.outcome(r.outcome, proof=r.proofs) }}{% if r.changed %}<span class="pill bad">Changed</span>{% endif %}</span><span class="report-read">{{ r.read }}</span><span class="report-when">{{ r.at }}</span></a>
+        <a class="report-line" href="/reports/{{ r.id }}"><span class="report-whose"><span class="report-host">{{ r.host }}</span>{% if r.who and frame.admin %} <span class="tag">Authentication</span>{% endif %}</span><span>{{ r.short }}</span><span class="report-result">{{ ui.outcome(r.outcome, proof=r.proofs) }}{% if r.changed %}<span class="pill bad">Changed</span>{% endif %}</span><span class="report-read">{{ r.read }}</span><span class="report-when">{{ r.at }}</span></a>
         <div class="report-acts">
           <a class="icon-button" href="/reports/{{ r.id }}.json" download aria-label="Download the report on {{ r.host }}" title="Download">{{ ui.icon("download", 18) }}</a>
           <form method="post" action="/reports/{{ r.id }}/forget" data-sure="Forget this report? OIV deletes its file.">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}<button class="icon-button" type="submit" aria-label="Forget the report on {{ r.host }}" title="Forget">{{ ui.icon("trash", 18) }}</button></form>

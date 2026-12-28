@@ -7,7 +7,7 @@
   {% call ui.head(r.host, r.model ~ ", " ~ r.at, "Report", "report") %}
   <a class="button" href="/reports/{{ r.id }}.json" download>{{ ui.icon("download", 18) }}Download</a>
   <button class="button" type="button" data-print hidden>{{ ui.icon("print", 18) }}Print</button>
-  {% if frame.admin %}<a class="button" href="/attack?report={{ r.id }}">{{ ui.icon("target", 18) }}Attack this result</a>{% endif %}
+  {% if frame.admin and r.parts %}<a class="button" href="/attack?report={{ r.id }}">{{ ui.icon("target", 18) }}Attack this result</a>{% endif %}
   {% endcall %}
 
   <section class="verdict" data-outcome="{{ r.outcome }}" aria-label="Result">
@@ -15,6 +15,7 @@
     <p class="verdict-said">{{ r.said }}</p>
     {% if r.took %}<p class="verdict-took">{{ r.took }}</p>{% endif %}
     {% if r.reach %}<p class="verdict-took">{{ r.reach }}</p>{% endif %}
+    {% if r.by_hand %}<p class="verdict-took">{{ r.by_hand }}</p>{% endif %}
     {% if r.older %}<p class="soft">An earlier version of OIV made this report. Back then every part decided, and none stopped early.</p>{% endif %}
     {% if r.changed %}
     <p class="sealed" data-changed>{{ ui.icon("cross", 16) }}Somebody changed this report after OIV made it. Do not rely on it.</p>
@@ -22,6 +23,17 @@
     <p class="sealed">{{ ui.icon("check", 16) }}The seal on this report fits. {{ ui.info("OIV computes this code from the whole file. A damaged or edited file fails it. It signs nothing, so anybody could compute a new one.") }}</p>
     {% endif %}
   </section>
+
+  {% if r.record %}
+  <section class="box came-about" aria-label="How this result came about">
+    <h2>How this result came about</h2>
+    <ol>
+    {% for step in r.record %}
+      <li><span class="came-at">{{ step.at }}</span><span>{{ step.text }}</span></li>
+    {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
 
   {% for part in r.parts if part.scale %}
   {% if frame.admin %}
@@ -78,7 +90,7 @@
   {% if r.notes %}<p class="note">OIV shows what a host says about itself beside the result. It decides nothing.</p>{% endif %}
   {% if r.distances %}<p class="note">A distance measures how far this host's numbers lie from the real model's. A smaller distance means closer numbers.</p>{% endif %}
   {% endif %}
-  {% else %}
+  {% elif not r.who or r.outcome != "unclear" %}
   <p class="box soft">This report lists nothing that OIV compared.</p>
   {% endif %}
 
@@ -138,9 +150,9 @@
     <dl class="facts">
       <div><dt>{{ ui.outcome("match") }}</dt><dd>OIV found no difference from what it compared with, which does not prove that nothing changed.</dd></div>
       <div><dt>{{ ui.outcome("differs") }}</dt><dd>OIV found a difference from what it compared with. It cannot say why.</dd></div>
-      <div><dt>{{ ui.outcome("unclear") }}</dt><dd>The responses ran out before the evidence was enough for either.</dd></div>
+      <div><dt>{{ ui.outcome("unclear") }}</dt><dd>{% if r.who %}The evidence was not enough for either, or {{ r.who }} held the result back.{% else %}The responses ran out before the evidence was enough for either.{% endif %}</dd></div>
     </dl>
-    <p>{% if r.outcome != "differs" or not r.reach %}A host that serves the same model OIV compares with still ends at Differs at most {{ r.chance }}. {% endif %}Verify another session before you act on one result.</p>
+    <p>{% if r.chance and (r.outcome != "differs" or not r.reach) %}A host that serves the same model OIV compares with still ends at Differs at most {{ r.chance }}. {% endif %}Verify another session before you act on one result.</p>
     {% endif %}
   </details>
 </div>
