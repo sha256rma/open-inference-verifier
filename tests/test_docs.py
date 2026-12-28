@@ -13,8 +13,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import line, write_jsonl
 from helpers import WIDE, Source as Sampler, make_reference, turns, wide_reference
-from oiv import ask, asking, attack, cli, config as settings, evidence, fetch, gate, home, library, pipeline, reports, verify, verifying
+from oiv import ask, asking, attack, authentication, cli, config as settings, evidence, fetch, gate, home, library, pipeline, reports, verify, verifying
 from oiv.config import DEFAULT_PORT, Config, Source, load_config
 from oiv.evidence import Evidence, Rule
 from oiv.mechanisms import first_token, samples, text_audit, token_count
@@ -26,12 +27,14 @@ from oiv.sessions import probe_runs, proofs, proxy_db
 from oiv.sessions.probe_runs import discover, load_turns
 from oiv.verify import DEFAULT_MARKS, MANY_ANSWERS, MANY_HELD, METHODS, NOTES, SCALE, Judge, Result
 from oiv.studio import chart, words as studio_words
+from oiv.studio.core import ADMIN
 from oiv.studio.pages import reports as reports_page
 from oiv.studio.records import LABELS
+from test_authentication import MESSAGES, message_session
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ["README.md", "spec/evidence.md", "spec/results.md", "spec/threats.md", "spec/reference.md", "spec/proofs.md", "spec/live.md",
-        "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
+        "spec/authentication.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
 PATH_KEYS = {"runs", "questions", "routes", "proxy_db", "path", "reference_run", "honest_runs", "rules", "cache", "data", "database", "verifier",
              "text_audit", "text_audit_honest", "first_token", "token_file"}
 SERVICE = "References from a reference service"
@@ -608,6 +611,46 @@ def test_the_result_spec_names_the_results_the_findings_and_the_parts_of_a_repor
     assert named == set(kept) and all(f"`{name}`" in listed for name in kept["rule"])
 
 
+def test_the_authentication_spec_gives_the_numbers_of_the_code():
+    text, rule = flat(doc("spec/authentication.md")), Rule()
+    assert f"A request needs at least {authentication.LEAST} responses. {authentication.USUAL} stand ready at first, and at most {authentication.MOST} go out at once." in text
+    assert f"One response moves the pointer by at most {rule.points(1.0):.2f} points toward Matches." in text
+    assert f"So Matches takes at least {authentication.fewest()} responses, and about {authentication.needed(0)} on average for a host that serves the real model." in text
+    assert f"Differs takes responses to at least {math.ceil(rule.line / rule.question_cap)} different prompts." in text
+    assert authentication.fewest() > authentication.LEAST and f"So {authentication.LEAST} responses can end at Differs or at Can't tell, and never at Matches." in text
+
+
+def test_the_authentication_spec_names_everything_a_request_and_its_copies_hold(tmp_path):
+    """The names come from a request that went the whole way, so a field that is added later has to be written down too."""
+    text = doc("spec/authentication.md")
+    held = table(part(text, "The file of a request"), "Field")
+    named = {name.strip("` ") for row in held for name in row.split(",")}
+    kept, message = authentic(tmp_path)
+    assert named == {"format", *kept} and f"`{authentication.FORMAT}`" in text
+    steps = table(part(text, "The record"), "Step")
+    assert set(steps) == {step["did"] for step in kept["record"]} == {"sent", "ran", "asked", "ended"}
+    for step in kept["record"]:
+        assert set(re.findall(r"`(\w+)`", " ".join(steps[step["did"]]))) == set(step) - {"did", "at"}, step["did"]
+    copies = part(text, "What a copy holds")
+    for copy in (kept["sent"][0][0], message, message["steps"][0]):
+        assert all(f"`{name}`" in copies for name in copy), copy.keys()
+    assert "It leaves out the host, the time and the price." in flat(copies)
+
+
+def authentic(tmp_path) -> tuple[dict, dict]:
+    """What the file of a request holds after every kind of step, and the copy of a message of a coding session."""
+    write_jsonl(tmp_path / "runs" / "one.jsonl", [line(f"q{n}", "Lamp") for n in range(12)])
+    (session,), kept_in = discover(Source(name="made-up", runs=tmp_path / "runs")), home.Home(tmp_path / "data")
+    book, copies = authentication.Authentications(kept_in), authentication.copies(session, load_turns(session), range(12))
+    id = book.open(session, "Alpha", copies[:10], authentication.AT_RANDOM, 12)
+    found = reports.part_of(verify.Part(SCALE, "unclear", value=1.0, mark=20.0, answers=10), "Text audit") | {"mechanism": SCALE}
+    book.ran(id, 1, ["Text audit"], verifying.Found("unclear", [found], [{"id": "made-up", "digest": "a"}], 10, 10))
+    book.ask(id, 1)
+    book.send(id, copies[10:], authentication.BY_HAND, 2)
+    book.end(id, "unclear", reports.Reports(kept_in))
+    return json.loads(book.path(id).read_text(encoding="utf-8")), authentication.copies(message_session(), MESSAGES, [1])[0]
+
+
 def test_the_docs_say_that_a_report_opens_each_response_and_keeps_none_of_the_texts():
     results, readme = part(doc("spec/results.md"), "Reports"), part(doc("README.md"), "How a verification works")
     assert "| `mechanisms` |" in results and "`run`" in results  # where a host that was asked left what it said
@@ -839,6 +882,18 @@ def test_the_readme_privacy_lines_name_everything_the_program_writes():
     assert "`oiv fetch` writes each reference it downloads as a folder" in privacy
     assert "`~/.cache/oiv/references`" in privacy and "`--into`" in privacy
     assert "removes the cache and the references fetched into it" in privacy
+
+
+def test_the_readme_has_a_part_on_every_admin_page_and_says_which_file_holds_responses():
+    readme = doc("README.md")
+    pages, did = part(readme, "Admin pages"), part(readme, "What you can do with it")
+    assert len(ADMIN) == 4 and "Four pages serve the owner." in pages
+    for _, label, _, _ in ADMIN.values():
+        assert f"### {label}\n" in pages, label
+    assert f"| Audit | {ADMIN['authenticate'][1]}, for the admin |" in did
+    assert "`models` under `[studio]`" in pages and "opens no connection" in flat(pages)
+    assert "A request for an authentication does hold prompts and responses, the ones you sent." in flat(part(readme, "Privacy"))
+    assert "the two admin pages" not in readme
 
 
 def test_the_docs_name_every_setting_the_config_takes_and_say_that_others_are_refused():

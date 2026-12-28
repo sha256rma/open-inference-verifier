@@ -26,6 +26,7 @@ fails. OIV is early work. [spec/threats.md](spec/threats.md) says what it leaves
 | | In the studio | What happens |
 |---|---|---|
 | Audit | Sessions | Open a past session and press Verify inference. |
+| Audit | Authenticate, for the admin | Read responses that a buyer sent and send a result back. |
 | Prove | Sessions | OIV verifies a host's proof against fingerprints from the model's maker or from somebody else you trust. |
 | Pay | Guardrails | OpenCode's calls go only to the cheapest host that passed. |
 | Report | Reports | Every verification leaves a report to open, download and print. |
@@ -171,9 +172,30 @@ session and the reference, so the report file holds none of them.
 
 ## Admin pages
 
-Two pages serve the owner. They show only with `admin = true` under `[studio]` in the config.
+Four pages serve the owner. They show only with `admin = true` under `[studio]` in the config.
 Without it their addresses respond with "not found", and no page links to them. The admin also
 sees each mechanism and its switch in a session's Verification pane.
+
+### Authenticate
+
+A buyer can send responses of a session to somebody who knows what to look for. So far both
+work in one studio, for the admin alone, and no request leaves your machine.
+
+1. In a session, press Send for authentication. At least 10 responses go out. OIV picks them at
+   random unless you choose them by hand.
+2. The Authenticate page shows them sorted by kind, without the host's name. Turn on the
+   mechanisms to run, and watch how far each response moves the pointer.
+3. Ask the buyer for more responses, or send the result that the evidence gives. You can hold a
+   result back as Can't tell and never send another one.
+
+[spec/authentication.md](spec/authentication.md) says what goes out and what a request keeps.
+
+### Hot models
+
+This page lists open models that many people want, with what a host gains from a cheaper copy.
+Another program writes the list, one file a day. `models` under `[studio]` in the config names
+its folder. OIV reads the files and opens no connection for this page. A number that nobody
+read shows as missing, with the reason.
 
 ### Verification mechanisms
 
@@ -195,7 +217,7 @@ reference service or yourself. Add a mechanism builds one in four steps.
 4. Start the run, which shows its most cost first.
 
 <p align="center">
-  <img src="docs/figures/studio-mechanisms.png" width="100%" alt="The page of verification mechanisms as the admin sees it. The reference source is on top. A table lists each mechanism with what a host has to send for it, its models, its source and a switch. Every mechanism has an ATTACK button, and the two admin pages sit at the bottom of the left bar.">
+  <img src="docs/figures/studio-mechanisms.png" width="100%" alt="The page of verification mechanisms as the admin sees it. The reference source is on top. A table lists each mechanism with what a host has to send for it, its models, its source and a switch. Every mechanism has an ATTACK button, and the admin pages sit at the bottom of the left bar.">
 </p>
 
 <sub>The admin's page of mechanisms, on made-up data.</sub>
@@ -298,7 +320,8 @@ these cases.
 
 - OIV sends nothing of your past sessions anywhere.
 - The studio keeps what you make in `~/.local/share/oiv`. Only the owner can read it. A report
-  and a receipt hold no prompt and no response.
+  and a receipt hold no prompt and no response. A request for an authentication does hold prompts
+  and responses, the ones you sent.
 - The cache folder (`~/.cache/oiv` unless the config says otherwise) keeps what OIV can work
   out again. It holds none of your prompts and responses. `oiv validate` saves its last table
   beside the database as `validation.txt`. The database and the table can be read by their
