@@ -218,9 +218,11 @@ OIV cannot see if the factors are fair. Whoever writes the program has to show t
   responses were.
 - Both hold for the responses that the program gets, since OIV leaves the others out.
 
-With several models to rule out, a program can keep one product for each of them. The lowest one
-counts, and `matches` gives the step that it took. This also works for `differs` when a model has
-several honest setups.
+With several models to rule out, a program can keep one product for each of them and follow the
+lowest one. `matches` then gives the step that the lowest product took. A single step may average
+over 1 for one of the models. The limit on wrong results still holds. The lowest product never
+passes the one kept for the model that wrote the responses. This also works for `differs` when a
+model has several honest setups.
 
 Take care with a program that compares every response with the same set of examples. Its factors
 rise and fall together, and their product can average far over 1. To avoid that, add each response
@@ -241,22 +243,20 @@ mechanisms found stays.
 
 ### What a program is shut off from
 
-A program gets the texts of responses, so OIV shuts it off. No setting turns that off. Where a
-system offers no way to do it, OIV does not run the program.
+A program gets the texts of responses, so OIV shuts it off. No setting turns that off. Only macOS
+offers a way that OIV uses, so a program runs on no other system.
 
-- It reaches no network. On macOS it cannot hand an address to a browser either.
-- It works in a new folder, which goes away when it ends.
+- It reaches no network. It cannot ask macOS to reach one for it either, through a browser, a job
+  or a service of the system.
+- It works in a new folder, which goes away when it ends. It writes to that folder alone.
+- It cannot read OIV's data folder, which holds the keys, or the folder of the config. OIV
+  refuses a program that lies in one of these two or needs a file there.
 - OIV gives it `PATH`, `HOME`, `TMPDIR` and `LC_ALL`, and no other variable.
-- On macOS it writes to its own folder alone. It cannot read OIV's data folder, which holds the
-  keys, or the folder of the config. OIV refuses a program that lies in one of these two or
-  needs a file there.
-- On Linux everything it started ends with it.
 
-Some doors stay open. On Linux a program can still read and write the files that its user can. It
-can also reach a service of the same computer through a socket file. On macOS a child that starts a
-session of its own can outlive the run. That child still has no network. It cannot write outside
-the folder, which is gone by then. Both systems show every program which variables the other
-programs of its user started with.
+Three doors stay open. A program can read the other files of its user, since the library or the
+weights it needs may lie anywhere. It can see which variables the other programs of its user
+started with. A child that starts a session of its own can outlive the run. That child still has
+no network. It cannot write outside the folder, which is gone by then.
 
 ## The file of a request
 
