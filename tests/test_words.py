@@ -314,5 +314,57 @@ def test_a_result_that_was_held_back_says_so():
     assert words.history([sent, step("ended", outcome="unclear")])[-1]["text"] == "The authenticator sent the result Can’t tell."
 
 
+def sent_in(outcome, *parts, **more):
+    """A report that came from an authentication, as its file holds it."""
+    return {**report(outcome, *parts), "authentication": {"id": "20270115-080000-abc123", "record": [], "held_back": None, **more}}
+
+
+@pytest.mark.parametrize("found, said", [("match", "Matches"), ("differs", "Differs")])
+def test_a_conclusion_says_who_held_a_result_back(found, said):
+    held = sent_in("unclear", ("text-audit", found, "r0"), held_back=found)
+    assert words.conclusion(held) == f"The evidence said {said}. The authenticator held it back."
+    assert words.conclusion(held, "Somebody") == f"The evidence said {said}. Somebody held it back.", "a page that may not name the authenticator"
+
+
+def test_only_a_result_can_have_been_held_back():
+    ran_out = ("text-audit", "not-enough", "r0")
+    for odd in (None, "unclear", "splendid", "", 7, True, [], ["match"], {}, {"match": 1}):
+        assert "held it back" not in words.conclusion(sent_in("unclear", ran_out, held_back=odd)), odd
+    for outcome in ("match", "differs"):
+        found = ("text-audit", outcome, "r0")
+        assert words.conclusion(sent_in(outcome, found, held_back="match")) == words.conclusion(report(outcome, found)), "this one went out as it was"
+
+
+def test_an_authentication_without_a_run_says_who_sent_it():
+    assert words.conclusion(sent_in("unclear")) == "The authenticator sent this result before OIV compared anything."
+    assert words.conclusion(sent_in("unclear"), "Somebody") == "Somebody sent this result before OIV compared anything."
+
+
+def test_a_conclusion_of_an_authentication_says_nothing_about_what_you_chose_or_what_ran_out():
+    """Somebody else chose the mechanisms, and more responses can have come in after the last run."""
+    assert words.conclusion(sent_in("unclear", ("token-count", "same", "r0"))) == (
+        "Nothing that ran reads the responses themselves. What a host says about itself decides nothing.")
+    assert words.conclusion(sent_in("unclear", ("text-audit", "not-enough", "r0"))) == words.NOT_ENOUGH == "The evidence was not enough for a result."
+    assert words.conclusion(sent_in("unclear", ("text-audit", "cannot", "r0"))) == "OIV had too little to compare."
+
+
+@pytest.mark.parametrize("odd", [None, "", "text", 7, True, [], ["match"], {}])
+def test_an_odd_authentication_leaves_a_conclusion_as_it_was(odd):
+    ran_out = report("unclear", ("text-audit", "not-enough", "r0"))
+    assert words.conclusion({**ran_out, "authentication": odd}) == words.conclusion(ran_out)
+
+
+def test_a_result_says_how_seldom_it_comes_by_chance_only_where_that_is_known():
+    assert words.reach("differs", 20.0, 0.3) == "A host that serves the same model gets this result at most 1 time in 100."
+    assert words.reach("differs", None, 0.3) == "" == words.reach("unclear", None, 0.3)
+    assert words.reach("match", None, 0.3) == words.reach("match", 20.0, 0.3) != ""
+
+
+def test_a_pick_by_hand_says_what_it_can_do():
+    assert words.by_hand() == "The buyer picked these responses by hand. A pick by hand can make an honest host look different."
+    assert words.by_hand(some=True).startswith("The buyer picked some of these responses by hand. A pick by hand can")
+    assert words.by_hand(who="Somebody").startswith("Somebody picked these responses by hand.")
+
+
 def test_every_kind_of_response_has_a_name():
     assert set(words.KINDS) == {*authentication.WAYS, authentication.TEXT, authentication.CODE, authentication.TOOLS, authentication.OTHER}
