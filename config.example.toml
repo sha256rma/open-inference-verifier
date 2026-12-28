@@ -17,9 +17,12 @@ port = 8740
 # A rules file for the replay command, which still uses the older reading (spec/rules.md).
 # Without it, the rules that ship with the program run.
 #rules = "~/.config/oiv/rules.toml"
-# Shows the admin pages, Verification mechanisms and Attack. Without it their addresses
-# respond with "not found".
+# Shows the admin pages, Authenticate, Verification mechanisms and Attack. Without it their
+# addresses respond with "not found".
 #admin = true
+# A folder with a daily list of open models that another program writes. The admin sees it as
+# the page Hot models.
+#models = "/path/to/hot-models"
 
 # Sessions of open models that OpenCode saved. OIV opens its database read-only.
 [[source]]

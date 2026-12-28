@@ -30,7 +30,7 @@
     </ul>
 {% if frame.admin %}
     <ul class="side-admin" aria-label="Admin">
-{% for name, (address, label, icon, step) in owned.items() %}
+{% for name, (address, label, icon, step) in frame.owned.items() %}
       <li><a href="{{ address }}"{% if frame.place == name %} aria-current="page"{% endif %} title="{{ label }}">{{ ui.icon(icon) }}<span class="side-label">{{ label }}</span></a></li>
 {% endfor %}
     </ul>

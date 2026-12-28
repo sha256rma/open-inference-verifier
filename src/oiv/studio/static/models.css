@@ -1,0 +1,19 @@
+/* Hot models. The table of a day and the card of one model. */
+.page.wide { max-width: 1240px; }
+.page.narrow { max-width: 760px; }
+.day select { width: auto; min-width: 170px; }
+.read { margin-bottom: 14px; color: var(--ink-2); font-size: 14.5px; }
+.models { font-size: 14.5px; }
+.models .number { white-space: nowrap; }
+.models td .cell-sub { display: block; font-size: 12.5px; }
+.models td:nth-child(2) { min-width: 170px; }
+.models .stated { min-width: 200px; }
+.left { margin-top: 26px; }
+.left summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+.left h2 { font-size: 16px; }
+.left ul { display: grid; gap: 6px; margin-top: 12px; font-size: 14.5px; }
+.back { margin-bottom: 12px; }
+.back a { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-size: 14.5px; text-decoration: none; }
+.of { margin-left: 8px; color: var(--ink-2); font-size: 14.5px; font-weight: 400; }
+.box > h2 + .soft { margin: -10px 0 14px; font-size: 14.5px; }
+.box .under { margin-top: 12px; }

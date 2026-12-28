@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/models.css?v={{ version }}">{% endblock %}
+
+{% macro facts(held) %}
+<dl class="facts">{% for one in held %}<div><dt>{{ one.name }}</dt><dd>{% if one.text %}{{ one.text }}{% if one.files %} {{ ui.info("Read from " ~ one.files|join(", ") ~ ".") }}{% endif %}{% else %}<span class="soft">{{ words.sentence(one.why) }}</span>{% endif %}</dd></div>{% endfor %}</dl>
+{% endmacro %}
+
+{% block main %}
+<div class="page narrow">
+  <p class="back"><a href="{{ back }}">{{ ui.icon("left", 17) }}Hot models</a></p>
+  {{ ui.head(m.name, m.id) }}
+  {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
+  <p class="read">{% if m.why_cut %}Left out. {{ words.sentence(m.why_cut) }}{% else %}Rank {{ m.rank }} with a score of {{ m.score }}.{% endif %} Read on {{ read.at }}. {{ ui.info(read.rule) }}</p>
+  {% for part in m.parts %}
+  <section class="box"><h2>{{ part.name }} <span class="of">{% if part.value %}{{ part.value }} of 5{% else %}not known{% endif %}</span></h2><p class="soft">{{ part.what }}</p>{{ facts(part.facts) }}</section>
+  {% endfor %}
+  <section class="box"><h2>More about it</h2>{{ facts(m.context) }}</section>
+  <section class="box" aria-label="Our tests">
+    <h2>Our tests</h2>
+    {% if m.tests %}
+    <dl class="facts">
+      {% for copy in m.tests.copies %}<div><dt>{{ copy.name }}</dt><dd>{% if copy.text %}{{ copy.text }}{% if copy.tries %} <span class="soft">{{ copy.tries }}</span>{% endif %}{% else %}<span class="soft">Not tested</span>{% endif %}</dd></div>{% endfor %}
+      {% if m.tests.honest %}<div><dt>Honest hosts that read as fake</dt><dd>{{ m.tests.honest }}</dd></div>{% endif %}
+      {% if m.tests.date %}<div><dt>Last run</dt><dd>{{ m.tests.date }}</dd></div>{% endif %}
+      {% if m.tests.report %}<div><dt>Report</dt><dd><code>{{ m.tests.report }}</code></dd></div>{% endif %}
+      {% if m.tests.plan %}<div><dt>Plan</dt><dd>{{ m.tests.plan }}</dd></div>{% endif %}
+    </dl>
+    <p class="under">The count of responses says how many we needed, in the middle of all tries, to tell the copy from the real model.</p>
+    {% else %}
+    <p class="soft">We have not run this model yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

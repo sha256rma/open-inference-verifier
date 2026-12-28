@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/models.css?v={{ version }}">{% endblock %}
+
+{# A number of the day, or that nobody read it. #}
+{% macro cell(held) %}{% if held.text %}{{ held.text }}{% else %}<span class="soft">Not read</span> {{ ui.info(held.why) }}{% endif %}{% endmacro %}
+
+{% block main %}
+<div class="page wide">
+  {% call ui.head("Hot models", "Open models that many people want, and what a host gains from a cheaper copy.") %}
+  {% if days|length > 1 %}
+  <form class="day" method="get" action="/models"><label class="hidden-text" for="day">Day</label><select id="day" name="day" data-sends>{% for one in days %}<option value="{{ one.day }}"{% if one.day == chosen %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select><noscript><button class="button" type="submit">Open</button></noscript></form>
+  {% endif %}
+  {% endcall %}
+  {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
+
+  {% if not folder %}
+  <div class="box empty"><h2>No list yet</h2><p>Another program writes this list, one file a day. Name its folder in <code>{{ config }}</code>, as <code>models = "/path/to/hot-models"</code> under <code>[studio]</code>.</p></div>
+  {% elif not days %}
+  <div class="box empty"><h2>No day yet</h2><p>The folder <code>{{ folder }}/days</code> holds no file.</p></div>
+  {% elif read %}
+  <p class="read">Read on {{ read.at }} from {{ read.sources }}.{% if read.failed %} {{ read.failed }} failed.{% endif %} {{ ui.info(read.rule) }}</p>
+  <section aria-label="Models">
+  <div class="table-wrap"><table class="models">
+    <thead><tr><th scope="col" class="number">Rank</th><th scope="col">Model</th><th scope="col" class="number">Score</th>{% for name, what in parts %}<th scope="col" class="number">{{ name }} {{ ui.info(what ~ " From 1 to 5.") }}</th>{% endfor %}<th scope="col" class="number">Hosts</th><th scope="col" class="number">Price {{ ui.info("The usual price of a million tokens out.") }}</th><th scope="col">Hosts state</th><th scope="col">Our tests</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr data-key="{{ r.id }}">
+        <td class="number">{{ r.rank }}{% if r.move %}<span class="cell-sub">{{ r.move }}</span>{% endif %}</td>
+        <td><a class="cell-main" href="/models/{{ r.id|urlencode }}{% if chosen != days[0].day %}?day={{ chosen }}{% endif %}">{{ r.name }}</a><span class="cell-sub">{{ r.maker }}</span></td>
+        <td class="number"><strong>{{ r.score }}</strong></td>
+        {% for value in r.parts %}<td class="number">{{ value }}</td>{% endfor %}
+        <td class="number">{{ cell(r.hosts) }}</td>
+        <td class="number">{{ cell(r.price) }}</td>
+        <td class="stated">{{ cell(r.stated) }}</td>
+        <td>{% if r.tested %}{{ r.tested }}{% else %}<span class="soft">Not yet</span>{% endif %}{% if r.plan %}<span class="cell-sub">{{ r.plan }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  </section>
+  {% if left %}
+  <section aria-label="Left out">
+    <details class="left"><summary><h2>Left out</h2><span class="count">{{ left|length }}</span>{{ ui.icon("down", 18) }}</summary>
+      <ul>{% for one in left %}<li><a href="/models/{{ one.id|urlencode }}{% if chosen != days[0].day %}?day={{ chosen }}{% endif %}">{{ one.name }}</a> <span class="soft">{{ one.why }}</span></li>{% endfor %}</ul>
+    </details>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -6,7 +6,7 @@ import pytest
 from conftest import build_audit_world, press
 from studio_kit import page, part, session_id, start, words
 
-OWNED = ("/mechanisms", "/attack")
+OWNED = ("/authenticate", "/models", "/mechanisms", "/attack")
 
 
 def owned_routes(client) -> list[tuple[str, str]]:
@@ -14,7 +14,7 @@ def owned_routes(client) -> list[tuple[str, str]]:
     found = []
     for route in client.app.routes:
         path = getattr(route, "path", "")
-        if path.split("/")[1:2] in (["mechanisms"], ["attack"]):
+        if f"/{path.split('/')[1]}" in OWNED:
             for method in sorted(route.methods - {"HEAD"}):
                 found.append((method, re.sub(r"\{[^}]+\}", "made-up", path)))
     return found
@@ -35,7 +35,7 @@ def owner(tmp_path_factory):
 
 def test_every_address_of_the_owners_pages_is_not_found_without_admin(plain):
     routes = owned_routes(plain)
-    assert ("GET", "/mechanisms") in routes and ("POST", "/attack") in routes and ("POST", "/mechanisms/made-up/made-up") in routes
+    assert {("GET", "/mechanisms"), ("POST", "/attack"), ("POST", "/mechanisms/made-up/made-up"), ("POST", "/authenticate/made-up/run"), ("GET", "/models")} <= set(routes)
     asked = routes + [("GET", "/mechanisms/new"), ("GET", "/mechanisms/references/model-x.maker"), ("GET", "/attack?report=x"),
                       ("GET", "/mechanisms?tab=references"), ("POST", "/mechanisms/trust"), ("GET", "/mechanisms/made-up/more/parts")]
     for method, path in asked:
@@ -72,7 +72,7 @@ def regular_pages(client) -> list[str]:
 def test_no_regular_page_links_to_the_owners_pages_without_admin(plain):
     for path in regular_pages(plain):
         text = plain.get(path).text
-        links = re.findall(r'(?:href|action|formaction)="(/(?:mechanisms|attack)[^"]*)"', text)
+        links = re.findall(r'(?:href|action|formaction)="(/(?:authenticate|models|mechanisms|attack)[^"]*)"', text)
         # the one way in that stays open builds a verification for a session that has none
         assert all(re.fullmatch(r"/mechanisms/new\?session=[0-9a-z]+", link) for link in links), (path, links)
 
