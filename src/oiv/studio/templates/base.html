@@ -26,7 +26,9 @@
 {% endfor %}
     </ul>
     <ul class="side-foot">
-      <li><a href="/settings"{% if frame.place == "settings" %} aria-current="page"{% endif %} title="Keys">{{ ui.icon("key") }}<span class="side-label">Keys</span></a></li>
+{% for name, (address, label, icon, step) in foot.items() %}
+      <li><a href="{{ address }}"{% if frame.place == name %} aria-current="page"{% endif %} title="{{ label }}">{{ ui.icon(icon) }}<span class="side-label">{{ label }}</span></a></li>
+{% endfor %}
     </ul>
 {% if frame.admin %}
     <ul class="side-admin" aria-label="Admin">

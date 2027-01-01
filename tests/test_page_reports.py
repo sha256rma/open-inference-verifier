@@ -436,7 +436,7 @@ def test_an_odd_report_breaks_no_session(tmp_path):
     chosen = session_id(client, "audit1", "fp8_other2")
     for place, session in enumerate(ODD):
         write(client, {**REPORT, "session": session, "at": session}, f"20270115-0800{place:02}-abc123")
-    assert "Verify inference" in words(page(client, f"/sessions/{chosen}"))
+    assert "Verify inference" in words(page(client, f"/sessions/{chosen}/verify"))
 
 
 def test_a_report_with_nothing_in_it_still_reads(bare):

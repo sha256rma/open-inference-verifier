@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/sessions.css?v={{ version }}">
+<link rel="stylesheet" data-page href="/static/reports.css?v={{ version }}">
+<link rel="stylesheet" data-page href="/static/requests.css?v={{ version }}">{% endblock %}
+
+{% macro pane_head(name, title) %}
+<header class="pane-head"><h2>{{ title }}</h2><button class="icon-button small" type="button" data-fold="{{ name }}" aria-expanded="{{ 'false' if name in frame.folded else 'true' }}" aria-label="Fold or open {{ title }}">{{ ui.icon("left" if name == "list" else "right", 18) }}</button></header>
+{% endmacro %}
+
+{# How far a response moved the pointer. #}
+{% macro moved(way) %}{% if way %}<span class="row-moved" data-side="{{ way.side }}">{{ way.points }}</span>{% endif %}{% endmacro %}
+
+{# One mechanism. A tick stands where it has read every response, and else a box. #}
+{% macro mechanism(row) %}
+<li class="tick" data-key="{{ row.id }}"{% if not row.reads %} data-off{% endif %}>
+  {% if row.done %}<span class="tick-done">{{ ui.icon("check", 18) }}</span>{% else %}<input type="checkbox" name="mechanism" value="{{ row.id }}" id="tick-{{ row.id }}"{% if row.on %} checked{% endif %}{% if not row.reads or a.running %} disabled{% endif %}>{% endif %}
+  <div>
+    <p class="tick-name"><label{% if not row.done %} for="tick-{{ row.id }}"{% endif %}>{{ row.name }}</label>{{ ui.info(row.what) }}<span class="tag">{{ row.tag }}</span></p>
+    {% if row.reads %}<p class="tick-line">{{ row.reads }}. This computer, {{ row.cost }}.{% if row.beside %} Decides together with {{ row.beside }}.{% endif %}</p>{% else %}<p class="tick-line">{{ row.why }}</p>{% endif %}
+    {% for said in row.said %}<p class="tick-said">{{ said }}</p>{% endfor %}
+  </div>
+</li>
+{% endmacro %}
+
+{% block main %}
+<div class="panes{% for pane in ("list", "check") if pane in frame.folded %} {{ pane }}-folded{% endfor %}" data-panes>
+  <section class="pane list" aria-label="Requests">
+    {{ pane_head("list", "Requests") }}
+    <div class="pane-body" id="cards">
+      <div class="cards">
+      {% for group in groups %}
+        <section data-key="{{ group.name }}">
+          <h3>{{ group.name }}</h3>
+          <ul>
+          {% for card in group.cards %}
+            <li data-key="{{ card.id }}"><a class="card" href="/requests/{{ card.id }}"{% if card.id == opened %} aria-current="page"{% endif %}>
+              <span class="card-name">{{ card.model }}</span>
+              <span class="card-line">{{ card.count }}</span>
+              <span class="card-line">{{ card.at }}</span>
+              {% if card.outcome %}{{ ui.outcome(card.outcome) }}{% endif %}
+            </a></li>
+          {% endfor %}
+          </ul>
+        </section>
+      {% endfor %}
+      </div>
+    </div>
+    <div class="list-edge" role="separator" aria-orientation="vertical" aria-label="Width of the list" aria-valuemin="200" tabindex="0" data-widens></div>
+  </section>
+
+  <section class="pane open" aria-label="Responses">
+    <header class="pane-head"><h2>{{ a.model if a else "Requests" }}</h2></header>
+    <div class="pane-body" data-top>
+    {% if a %}
+      <h1 class="hidden-text" data-heading>Responses that claim to come from {{ a.model }}</h1>
+      {% for kind in kinds %}
+      <details class="kind" open data-key="{{ kind.key }}">
+        <summary><h3>{{ kind.name }}</h3><span class="count">{{ kind.rows|length }}</span>{{ moved(kind.moved) }}{{ ui.icon("down", 18) }}</summary>
+        <ul>
+        {% for row in kind.rows %}
+          <li data-key="r{{ row.place }}"><details class="asked" data-src="{{ row.address }}">
+            <summary><span class="row-place">{{ row.place }}</span><span class="row-words"><span class="row-prompt">{{ row.prompt }}</span><span class="row-text">{{ row.text or "An empty response" }}</span></span>{{ moved(row.moved) }}{{ ui.icon("down", 16) }}</summary>
+            <div data-body></div>
+          </details></li>
+        {% endfor %}
+        </ul>
+      </details>
+      {% endfor %}
+    {% elif groups %}
+      <div class="empty"><h2>Open a request</h2><p>Pick one to see its responses and what can read them.</p></div>
+    {% else %}
+      <div class="empty"><h2>No requests yet</h2><p>Open a session, pick its responses and press Send for authentication. The request then waits here, without the name of the host.</p></div>
+    {% endif %}
+    </div>
+  </section>
+
+  {% if a %}
+  <section class="pane check" aria-label="Authentication">
+    {{ pane_head("check", "Authentication") }}
+    <div class="pane-body"{% if a.running %} data-live{% endif %}>
+      {% if a.trouble %}<p class="trouble" role="alert">{{ a.trouble }}</p>{% endif %}
+      {% if a.result %}
+      <div class="result" data-outcome="{{ a.result }}" role="status">
+        {{ ui.outcome(a.result, big=true) }}
+        {% if a.report %}<div class="result-acts"><a class="button" href="/reports/{{ a.report }}">Open the report</a></div>{% endif %}
+      </div>
+      {% elif a.running %}
+      <div class="working" role="status"><p><strong>{{ a.said }}</strong>{% if a.total %}<span>{{ words.number(a.answers) }} of up to {{ words.number(a.total) }}</span>{% endif %}</p></div>
+      {% endif %}
+      {% if a.scale %}<div class="pointer">{{ ui.scale(a.scale, a.running) }}<p class="under">The pointer counts in decibans.{% if a.follows %} It follows {{ a.follows }}.{% endif %}</p></div>{% endif %}
+      <dl class="facts">
+        <div><dt>Claims to be</dt><dd>{{ a.model }}</dd></div>
+        <div><dt>Responses</dt><dd>{{ a.sent }}</dd></div>
+        <div><dt>Trusted source</dt><dd>{{ a.trusted }}</dd></div>
+        {% if a.against %}<div><dt>Compared with</dt><dd>{{ a.against }}</dd></div>{% endif %}
+      </dl>
+      {% if a.rows %}
+      <form class="ticks" method="post" action="/requests/{{ a.id }}/run">
+        <h3 class="group-name">Mechanisms</h3>
+        <ul class="mechanisms">{% for row in a.rows %}{{ mechanism(row) }}{% endfor %}</ul>
+        {% if a.beyond %}
+        <details class="beyond" data-key="guide">
+          <summary><h3 class="group-name">{{ words.plural(a.beyond.rows|length, "more mechanism") }}</h3>{{ ui.icon("down", 16) }}</summary>
+          <p class="soft">OIV cannot run these yet.</p>
+          {% if a.beyond.trouble %}<p class="trouble" role="alert">{{ a.beyond.trouble }}</p>{% endif %}
+          <ul class="mechanisms">{% for row in a.beyond.rows %}
+            <li class="tick" data-off data-key="guide-{{ row.id }}"><input type="checkbox" disabled aria-label="{{ row.name }}"><details>
+              <summary><span class="tick-name"><span>{{ row.name }}</span><span class="tag">{{ row.gives }}</span></span> <span class="tick-line">{{ row.why }}</span></summary>
+              <dl class="facts">{% for name, said in row.facts %}<div><dt>{{ name }}</dt><dd>{{ said }}</dd></div>{% endfor %}</dl>
+            </details></li>
+          {% endfor %}</ul>
+        </details>
+        {% endif %}
+        {% if a.running %}<button class="button wide" type="button" disabled>{{ a.said }}</button>
+        {% elif a.can_run %}<button class="button wide{% if a.ready and not a.decided %} main large{% endif %}" type="submit">Run mechanisms</button>{% endif %}
+      </form>
+      {% endif %}
+      {% if not a.result and not a.running %}
+      {% if a.waits %}<p class="soft">Waits for {{ a.waits }}.</p>{% endif %}
+      {% if a.ask %}
+      <form class="ask" method="post" action="/requests/{{ a.id }}/ask">
+        <input type="number" name="count" min="1" max="{{ a.ask.most }}" value="{{ a.ask.count }}" required aria-label="How many more responses">
+        <button class="button{% if a.scale and not a.ready %} main{% endif %}" type="submit">Ask for more responses</button>
+      </form>
+      {% endif %}
+      <form class="ends" method="post" action="/requests/{{ a.id }}/end">
+        {% if a.decided %}<button class="button main wide large" type="submit" name="outcome" value="{{ a.outcome }}">Submit {{ words.OUTCOMES[a.outcome] }}</button>{% endif %}
+        <button class="button wide" type="submit" name="outcome" value="unclear">Submit {{ words.OUTCOMES["unclear"] }}</button>
+      </form>
+      {% endif %}
+      <section class="history" aria-label="What happened">
+        <h3 class="group-name">What happened</h3>
+        <ol>{% for line in a.history %}<li data-did="{{ line.did }}"><p>{{ line.text }}</p><time>{{ line.at }}</time></li>{% endfor %}</ol>
+      </section>
+      {% if not a.running %}
+      <form method="post" action="/requests/{{ a.id }}/forget" data-sure="Delete this request and its copies of the responses? The session stays with its buyer."><button class="link" type="submit">Delete this request</button></form>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

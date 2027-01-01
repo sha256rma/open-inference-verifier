@@ -25,7 +25,7 @@ from oiv.sessions import proofs
 from oiv.sessions.probe_runs import Session, question_counts
 from oiv.studio import words
 from oiv.studio.core import Studio, form, whole
-from oiv.studio.pages.sessions import asked_model, name_of
+from oiv.studio.pages.verification import asked_model, name_of
 from oiv.wire import WireError
 
 ADDRESS = "/mechanisms/new"

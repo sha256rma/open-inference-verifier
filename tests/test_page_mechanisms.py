@@ -68,7 +68,7 @@ def test_the_trusted_source_is_on_top_and_can_be_changed(own):
     text = page(own, "/mechanisms")
     assert re.search(r'name="source" value="own" checked', text) and not rows(text)
     assert "You have built no mechanism yet" in words(text)
-    chosen = words(part(page(own, f"/sessions/{session_id(own, 'audit1', 'fp8_other2')}"), "Verification"))
+    chosen = words(part(page(own, f"/sessions/{session_id(own, 'audit1', 'fp8_other2')}/verify"), "Verification"))
     assert "Compared with" not in chosen and "Verify inference" not in chosen and "Build a verification" in chosen
 
 
@@ -246,7 +246,7 @@ def test_only_a_reference_made_here_can_be_removed(own):
 def test_the_choice_made_here_counts_on_the_sessions_page(own):
     send(own, "/mechanisms/token-count/switch")
     chosen = session_id(own, "audit1", "fp8_other2")
-    text = page(own, f"/sessions/{chosen}")
+    text = page(own, f"/sessions/{chosen}/verify")
     assert 'value="token-count" checked' not in text and 'value="first-token" checked' in text
     said = words(part(page(own, press(own, chosen, "token-count").headers["location"]), "Verification"))
     assert "Token count" in said, "it can still be picked for one session"
@@ -312,7 +312,7 @@ def test_another_source_can_be_added_and_is_trusted_from_then_on(own, lab):
     source = library(own).trusted()
     assert (source.name, source.kind, source.address) == ("Second Lab", "other", lab.url) and re.search(rf'value="{source.id}" checked', box)
     assert "Second Lab 1 reference" in words(box) and TOKEN not in box
-    chosen = words(part(page(own, f"/sessions/{session_id(own, 'audit1', 'fp8_other2')}"), "Verification"))
+    chosen = words(part(page(own, f"/sessions/{session_id(own, 'audit1', 'fp8_other2')}/verify"), "Verification"))
     assert "Compared with the second lab's run" in chosen and "Second Lab" not in chosen and "Verify inference" in chosen
     other = session_id(own, "audit1", "fp8_other2")
     press(own, other)

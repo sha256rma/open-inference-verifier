@@ -357,3 +357,15 @@ def test_the_module_does_not_claim_to_mask_what_the_mechanisms_read():
     said = " ".join(oiv.redact.__doc__.split())
     assert "every value read from a data folder" not in said
     assert "shown" in said and "kept in the cache" in said and "Mechanisms score the stored text as it is" in said
+
+
+@pytest.mark.parametrize("secret", [
+    "-----BEGIN PRIVATE KEY-----\nQUJDRA==\nQUJDRA==\n-----END PRIVATE KEY-----", "-----BEGIN OPENSSH PRIVATE KEY-----\nQUJDRA==\nQUJD", "ghp_" + "a1" * 18, "github_pat_" + "a1_" * 20,
+    "AKIA" + "A1" * 8, "xoxb-" + "12-ab" * 6, "AIza" + "a1" * 17 + "b", "hf_" + "aB" * 17])
+def test_what_a_coding_session_can_print_is_masked(secret):
+    assert redact(f"It says {secret}") == "It says [redacted]"
+
+
+@pytest.mark.parametrize("plain", ["ghp_short", "AKIA is a prefix", "the hf_hub client", "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----"])
+def test_names_that_only_look_like_one_stay(plain):
+    assert redact(plain) == plain

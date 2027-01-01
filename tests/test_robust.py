@@ -35,6 +35,7 @@ from oiv.sessions import proxy_db
 from oiv.sessions.probe_runs import discover, load_turns, read_page
 from oiv.store import Store
 from oiv.studio.app import create_app
+from studio_kit import ALL
 
 
 def requests(answers):
@@ -530,7 +531,7 @@ def test_the_studio_says_of_a_disk_that_is_full_when_a_page_needs_the_cache_what
     full_at(monkeypatch, "reference")
     client = start(config)
     alpha = sid(client.app.state.studio.workspace, "audit1", ALPHA)
-    text = shown(client, f"/sessions/{alpha}", 503)
+    text = shown(client, f"/sessions/{alpha}/verify", 503)
     assert unusable(cache, "database or disk is full") in text and "OIV could not use its saved data" in text and "OperationalError" not in text
     assert press(client, alpha).status_code == 503
 
@@ -1497,10 +1498,10 @@ UNREADABLE = {
 def test_every_page_answers_with_odd_files_in_the_folder(odd):
     client, workspace, _ = odd
     assert len(workspace.sessions) == 33
-    shown(client, "/")
+    shown(client, ALL)
     assert "No page with that address" in shown(client, "/no/such/page", 404)
     for session in workspace.sessions:
-        shown(client, f"/sessions/{session.id}")
+        shown(client, f"/sessions/{session.id}/verify")
         every = session.source == "direct" or session.route in UNREADABLE
         for index in range(session.turns if every else min(session.turns, 1)):
             shown(client, f"/sessions/{session.id}/turns/{index}")
@@ -1525,7 +1526,7 @@ def test_scored_sessions_read_as_they_do_without_the_odd_files(odd, audit_world,
 
 def test_a_file_that_could_not_be_read_stays_in_the_list_and_says_so(odd):
     client, workspace, _ = odd
-    text = shown(client, "/")
+    text = shown(client, ALL)
     assert text.count(CARD) == 33 and text.count('class="card-error"') == 3
     for route in UNREADABLE:
         some = sid(workspace, "audit2", route)
@@ -1538,10 +1539,10 @@ def test_the_page_of_a_file_that_could_not_be_read_says_why_and_still_shows_its_
     client, workspace, _ = odd
     for route, holds in (("wl_node_bent", "5 prompts, 9 responses, 1 failed"), ("wl_node_millis", "5 prompts, 10 responses"),
                          ("wl_node_folder", "0 prompts, 0 responses")):
-        text = shown(client, f"/sessions/{sid(workspace, 'audit2', route)}")
+        text = shown(client, f"/sessions/{sid(workspace, 'audit2', route)}/verify")
         assert f"OIV could not read this session. {UNREADABLE[route]}" in text and holds in text and DECOY_SECRETS[0] not in text, route
     bent = sid(workspace, "audit2", "wl_node_bent")
-    assert "Name one fruit. One word." in shown(client, f"/sessions/{bent}") and "Response 4" in shown(client, f"/sessions/{bent}/turns/3")
+    assert "Name one fruit. One word." in shown(client, f"/sessions/{bent}/verify") and "Response 4" in shown(client, f"/sessions/{bent}/turns/3")
     assert DECOY_SECRETS[0] not in shown(client, f"/sessions/{bent}/turns/5")
 
 
@@ -1549,9 +1550,9 @@ def test_a_session_whose_file_could_not_be_read_in_full_is_not_verified(odd):
     client, workspace, _ = odd
     for route in ("wl_node_bent", "wl_node_millis"):
         some = sid(workspace, "audit2", route)
-        text = shown(client, f"/sessions/{some}")
+        text = shown(client, f"/sessions/{some}/verify")
         assert "It compares none of its responses" in text and "Verify inference" not in text, route
-        assert press(client, some).headers["location"] == f"/sessions/{some}" and client.app.state.studio.reports.all() == [], route
+        assert press(client, some).headers["location"] == f"/sessions/{some}/verify" and client.app.state.studio.reports.all() == [], route
 
 
 # text that nests deeply ---------------------------------------------------------------------
@@ -1570,7 +1571,7 @@ def test_a_session_that_holds_deeply_nested_text_opens_on_every_page(world, tmp_
     deep = sid(workspace, "audit1", "deep")
     assert workspace.session(deep).turns == 3
     home, listed, *prompts = [client.get(path) for path in (
-        "/", f"/sessions/{deep}", *(f"/sessions/{deep}/turns/{index}" for index in range(3)), f"/sessions/{deep}/questions/t1-fruit")]
+        "/", f"/sessions/{deep}/verify", *(f"/sessions/{deep}/turns/{index}" for index in range(3)), f"/sessions/{deep}/questions/t1-fruit")]
     assert [answer.status_code for answer in (home, listed, *prompts)] == [200] * 6
     # These pages are read as they were sent, since turning 100,000 escaped quotes back takes seconds.
     assert "[" * 1_000 in prompts[0].text and prompts[1].text.count("{") >= 50_000
@@ -1590,9 +1591,9 @@ def test_a_reference_that_cannot_be_loaded_is_blamed_on_the_reference_and_named(
     good = run.read_bytes()
     add_to(run, {"ts": 10.0, "status": 200, "a": "Pear"})
     client = start(config, admin=True)
-    assert shown(client, "/").count(CARD) == 4       # the list needs no reference
+    assert shown(client, ALL).count(CARD) == 4       # the list needs no reference
     said = f"eference 'model-x.maker': {run}, line 5: the response has no q"
-    alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}"
+    alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}/verify"
     text = shown(client, alpha)
     assert said in text and "Verify inference" not in text and "config file could not" not in text and "rules file" not in text
     assert "OIV could not load this reference" in shown(client, "/mechanisms/references/model-x.maker", 503) and shown(client, "/mechanisms?tab=references")
@@ -1607,14 +1608,14 @@ def test_a_reference_folder_that_goes_away_is_told_on_the_page_that_needs_it_unt
     if before == "the studio starts":
         (world / "kept").rename(world / "away")
     client = start(config)
-    alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}"
+    alpha = f"/sessions/{sid(client.app.state.studio.workspace, 'audit1', ALPHA)}/verify"
     if before == "a page is opened again":
         assert "Verify inference" in shown(client, alpha)
         (world / "kept").rename(world / "away")
     text = shown(client, alpha)
     assert f"eference 'model-x.maker': the folder {world / 'kept'} does not exist" in text and "Verify inference" not in text
     assert "Fetch it again with oiv fetch, or fix the path in the config" in text
-    home = shown(client, "/")
+    home = shown(client, ALL)
     assert home.count(CARD) == 4 and "could not be" not in home and client.app.state.studio.state == "ready"
     (world / "away").rename(world / "kept")
     assert "Verify inference" in shown(client, alpha)
@@ -1644,9 +1645,9 @@ def test_a_marked_file_that_is_mended_reads_again_on_the_next_page(world):
     mended = path.read_bytes()
     add_line(world, {**GOOD, "pt": "12"})
     client = start(config)
-    assert "Could not be read" in shown(client, "/")
+    assert "Could not be read" in shown(client, ALL)
     path.write_bytes(mended)
-    assert "Could not be read" not in shown(client, "/")
+    assert "Could not be read" not in shown(client, ALL)
 
 
 # the studio: a proxy that cannot be read, and no telemetry -----------------------------------

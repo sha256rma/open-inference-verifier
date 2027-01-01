@@ -6,7 +6,7 @@ import pytest
 from conftest import build_audit_world, press
 from studio_kit import page, part, session_id, start, words
 
-OWNED = ("/authenticate", "/models", "/mechanisms", "/attack")
+OWNED = ("/requests", "/models", "/mechanisms", "/attack")
 
 
 def owned_routes(client) -> list[tuple[str, str]]:
@@ -35,7 +35,7 @@ def owner(tmp_path_factory):
 
 def test_every_address_of_the_owners_pages_is_not_found_without_admin(plain):
     routes = owned_routes(plain)
-    assert {("GET", "/mechanisms"), ("POST", "/attack"), ("POST", "/mechanisms/made-up/made-up"), ("POST", "/authenticate/made-up/run"), ("GET", "/models")} <= set(routes)
+    assert {("GET", "/mechanisms"), ("POST", "/attack"), ("POST", "/mechanisms/made-up/made-up"), ("POST", "/requests/made-up/run"), ("GET", "/models")} <= set(routes)
     asked = routes + [("GET", "/mechanisms/new"), ("GET", "/mechanisms/references/model-x.maker"), ("GET", "/attack?report=x"),
                       ("GET", "/mechanisms?tab=references"), ("POST", "/mechanisms/trust"), ("GET", "/mechanisms/made-up/more/parts")]
     for method, path in asked:
@@ -64,7 +64,7 @@ def test_the_owner_opens_every_page_as_before(owner):
 def regular_pages(client) -> list[str]:
     chosen, own = session_id(client, "audit1", "fp8_other2"), session_id(client, "ref", "wl_node_maker")
     (report,) = client.app.state.studio.reports.all()
-    return ["/", "/?from=direct", f"/sessions/{chosen}", f"/sessions/{own}", f"/sessions/{session_id(client, None, 'gamma')}",
+    return ["/", "/?from=direct", f"/sessions/{chosen}/verify", f"/sessions/{own}/verify", f"/sessions/{session_id(client, None, 'gamma')}/verify",
             f"/sessions/{chosen}/questions/t1-fruit", f"/sessions/{chosen}/turns/0", "/live", "/reports", f"/reports/{report['id']}",
             "/settings", "/nowhere"]
 
@@ -72,7 +72,7 @@ def regular_pages(client) -> list[str]:
 def test_no_regular_page_links_to_the_owners_pages_without_admin(plain):
     for path in regular_pages(plain):
         text = plain.get(path).text
-        links = re.findall(r'(?:href|action|formaction)="(/(?:authenticate|models|mechanisms|attack)[^"]*)"', text)
+        links = re.findall(r'(?:href|action|formaction)="(/(?:requests|models|mechanisms|attack)[^"]*)"', text)
         # the one way in that stays open builds a verification for a session that has none
         assert all(re.fullmatch(r"/mechanisms/new\?session=[0-9a-z]+", link) for link in links), (path, links)
 
@@ -87,7 +87,7 @@ def fresh(tmp_path):
 
 
 def test_somebody_who_is_no_admin_sees_one_button_and_what_the_answers_get_compared_with(plain):
-    pane = part(page(plain, f"/sessions/{session_id(plain, 'audit1', 'wl_node_same1')}"), "Verification")
+    pane = part(page(plain, f"/sessions/{session_id(plain, 'audit1', 'wl_node_same1')}/verify"), "Verification")
     said = words(pane)
     assert "Verify inference" in said and "Compared with Maker's service" in said
     assert 'name="mechanism"' not in pane and 'role="switch"' not in pane and not any(name in said for name in NAMES), said
@@ -95,7 +95,7 @@ def test_somebody_who_is_no_admin_sees_one_button_and_what_the_answers_get_compa
 
 
 def test_the_admin_keeps_the_mechanisms_and_their_switches(owner):
-    pane = part(page(owner, f"/sessions/{session_id(owner, 'audit1', 'wl_node_same1')}"), "Verification")
+    pane = part(page(owner, f"/sessions/{session_id(owner, 'audit1', 'wl_node_same1')}/verify"), "Verification")
     said = words(pane)
     assert 'role="switch" name="mechanism" value="text-audit"' in pane and "Text audit" in said and "Compared with Maker's service" in said
     assert "Trusted source" not in said and "Example Lab" not in said
@@ -123,10 +123,10 @@ def test_a_press_by_the_admin_uses_the_mechanisms_the_form_names(tmp_path):
 def test_a_model_without_a_verification_offers_to_build_one(plain, owner):
     for client in (plain, owner):
         gamma = session_id(client, None, "gamma")
-        pane = part(page(client, f"/sessions/{gamma}"), "Verification")
+        pane = part(page(client, f"/sessions/{gamma}/verify"), "Verification")
         said = words(pane)
         assert f'href="/mechanisms/new?session={gamma}">' in pane and "Build a verification" in said and "Verify inference" not in said
-    assert not any(name in words(part(page(plain, f"/sessions/{session_id(plain, None, 'gamma')}"), "Verification")) for name in NAMES)
+    assert not any(name in words(part(page(plain, f"/sessions/{session_id(plain, None, 'gamma')}/verify"), "Verification")) for name in NAMES)
 
 
 # reports ------------------------------------------------------------------------------------

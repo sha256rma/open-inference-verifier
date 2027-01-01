@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block styles %}<link rel="stylesheet" data-page href="/static/sessions.css?v={{ version }}">
+{% if frame.admin %}<script src="/static/choose.js?v={{ version }}" defer></script>{% endif %}{% endblock %}
+
+{% macro pane_head(name, title, heading=false) %}
+<header class="pane-head"><h2{% if heading %} data-heading{% endif %}>{{ title }}</h2><button class="icon-button small" type="button" data-fold="{{ name }}" aria-expanded="{{ 'false' if name in frame.folded else 'true' }}" aria-label="Fold or open {{ title }}">{{ ui.icon("left" if name == "list" else "right", 18) }}</button></header>
+{% endmacro %}
+
+{% macro found(part, proof=false) %}{% if part.note %}{{ ui.noted(part.outcome) }}{% else %}{{ ui.outcome(part.outcome, proof=proof) }}{% endif %}{% endmacro %}
+
+{% macro mechanism(card) %}
+<li class="mechanism{% if not card.decides %} is-note{% endif %}" data-key="{{ card.id }}" data-how="{{ card.how }}">
+  <div class="mechanism-top">
+    <h4>{{ ui.named(card.name, card.what) }}</h4>
+    {% if panel.state in ("ready", "failed") %}
+    {{ ui.switch("mechanism", card.id, card.on, "Use " ~ card.name, disabled=card.how == "cannot") }}
+    {% elif card.parts|length == 1 and panel.state == "done" %}
+    {{ found(card.parts[0], card.how == "proof") }}
+    {% endif %}
+  </div>
+  {% if card.parts %}
+  {% for part in card.parts %}
+  <div class="finding" data-key="{{ part.method }}">
+    {% if card.parts|length > 1 %}<p class="finding-name">{{ part.name.split(", ")|last }}{% if panel.state == "done" %} {{ found(part, card.how == "proof") }}{% endif %}</p>{% endif %}
+    {{ ui.scale(part.scale, panel.state == "running") }}
+    <p class="finding-said">{{ part.said }}</p>
+  </div>
+  {% endfor %}
+  {% elif card.how == "cannot" and panel.state != "none" %}
+  <p class="finding-said">{{ card.why }}</p>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# A box for the responses of a row. Only the script can work with it, so the script shows it. #}
+{% macro pickbox(places, label) %}<label class="pickbox" hidden><input type="checkbox" data-places="{{ places }}" aria-label="{{ label }}"></label>{% endmacro %}
+
+{% macro asked_groups(groups, query="") %}
+{% for group in groups %}
+<details class="kind" open data-key="{{ group.key }}">
+  <summary><h3>{{ group.name }}</h3><span class="count">{{ group.questions|length }}</span>{{ ui.icon("down", 18) }}</summary>
+  <ul>
+  {% for q in group.questions %}
+    <li data-key="{{ q.id }}">{% if choosing and q.box %}{{ pickbox(q.box, "Responses to " ~ q.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/questions/{{ q.id|urlencode }}{% if query %}?{{ query }}{% endif %}">
+      <summary><span class="asked-text">{{ q.text }}</span>{% if choosing and q.box %}<span class="asked-count" data-chosen>{{ words.number(q.picked) }} of {{ words.number(q.can) }}</span>{% else %}<span class="asked-count">{{ words.number(q.sent) ~ " sent" if choosing and q.sent else words.plural(q.answers, "response") }}</span>{% endif %}{{ ui.icon("down", 16) }}</summary>
+      <div data-body></div>
+    </details></li>
+  {% endfor %}
+  </ul>
+</details>
+{% endfor %}
+{% endmacro %}
+
+{% block main %}
+<div class="panes{% for pane in ("list", "check") if pane in frame.folded %} {{ pane }}-folded{% endfor %}" data-panes>
+  <section class="pane list" aria-label="Sessions">
+    {{ pane_head("list", "Sessions") }}
+    <div class="pane-body" id="cards">
+      {% if total %}
+      <div class="finds">
+        <input type="search" placeholder="Search" aria-label="Search the sessions" data-finds="cards">
+        <form class="shows" method="get" action="{{ frame.address }}">
+          {% if choosing %}<input type="hidden" name="choose" value="{{ choosing.count }}">{% elif run %}<input type="hidden" name="run" value="{{ run }}">{% endif %}
+          {% if platforms %}
+          <select name="from" aria-label="Show the sessions of" data-sends><option value="">All platforms</option>{% for one in platforms %}<option value="{{ one.id }}"{% if one.id == platform %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select>
+          {% endif %}
+          {% if coding %}<input type="hidden" name="coding" value="1">{% endif %}
+          <select name="sort" aria-label="Sort the sessions by" data-sends>{% for id, name in sorts %}<option value="{{ id }}"{% if id == sort %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+          <noscript><button class="button" type="submit">Show</button></noscript>
+        </form>
+      </div>
+      {% endif %}
+      <div class="cards">
+      {% for group in days %}
+        <section data-group data-key="{{ group.day or "all" }}">
+          {% if group.day %}<h3>{{ group.day }}</h3>{% endif %}
+          <ul>
+          {% for card in group.cards %}
+            <li data-key="{{ card.id }}" data-words="{{ card.words }}"><a class="card" href="/sessions/{{ card.id }}/verify"{% if card.id == opened %} aria-current="page"{% endif %}>
+              <span class="card-name">{{ card.name }}</span>
+              {% if card.project %}<span class="card-project">{{ card.project }}</span>{% endif %}
+              {% if card.preview %}<span class="card-preview">{{ card.preview }}</span>{% endif %}
+              <span class="card-line">{{ card.line }}</span>
+              {% if card.recent %}<span class="tag card-recent">Active recently</span>{% endif %}
+              {% if card.unreadable %}<span class="card-error">Could not be read</span>{% endif %}
+            </a></li>
+          {% endfor %}
+          </ul>
+        </section>
+      {% endfor %}
+      </div>
+    </div>
+    <div class="list-edge" role="separator" aria-orientation="vertical" aria-label="Width of the list" aria-valuemin="200" tabindex="0" data-widens></div>
+  </section>
+
+  <section class="pane open" aria-label="Session">
+    <header class="pane-head"><h2>{{ session.name if session else "Session" }}</h2></header>
+    <div class="pane-body" data-top>
+    {% if session %}
+      <h1 class="hidden-text"{% if not choosing %} data-heading{% endif %}>{{ session.name }}</h1>
+      <dl class="facts session-facts">
+      {% for key, value in session.facts %}
+        <div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>
+        {% if key == "Router" and session.host %}
+        <div><dt>Host {{ ui.info("OpenCode does not save which host responded. Few hosts ask the same price, so the price it paid names the host.") }}</dt><dd>{{ session.host.name }}{% if session.host.find %} <form class="inline" method="post" action="/sessions/{{ session.id }}/host"><button class="link" type="submit">Find the host</button></form>{% endif %}</dd></div>
+        {% endif %}
+      {% endfor %}
+      </dl>
+      {% if session.error %}<p class="trouble">OIV could not read this session. {{ session.error }}</p>{% endif %}
+      {% if trouble %}<p class="trouble" role="alert">{{ trouble }}</p>{% endif %}
+      {% if asked %}
+      <div class="for-this" data-key="asked"><h3 class="part-name">Sent for this verification</h3>{{ asked_groups(asked.groups, asked.query) }}</div>
+      {% endif %}
+      {{ asked_groups(session.groups, "choose=" ~ choosing.gone if choosing else "report=" ~ panel.result.report if panel.result else "") }}
+      {% if session.proven %}
+      <div class="proven" data-key="proven">
+        <h3 class="part-name">Prompt</h3><p class="proven-text">{{ session.proven.question }}</p>
+        <h3 class="part-name">Response</h3><p class="proven-text">{{ session.proven.answer }}</p>
+        <h3 class="part-name">Proof</h3>
+        {% if session.proven.facts %}<dl class="facts">{% for name, value in session.proven.facts %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+        {% if session.proven.note %}<p class="soft">{{ session.proven.note }}</p>{% endif %}
+      </div>
+      {% endif %}
+      {% if session.messages %}
+      <details class="kind" open data-key="messages">
+        <summary><h3>Messages</h3><span class="count">{{ session.messages|length }}</span>{{ ui.icon("down", 18) }}</summary>
+        <ul>
+        {% for m in session.messages %}
+          <li data-key="m{{ m.at }}">{% if choosing and m.box %}{{ pickbox(m.box, "Response to " ~ m.text) }}{% endif %}<details class="asked" data-key="row" data-src="/sessions/{{ session.id }}/messages/{{ m.at }}">
+            <summary><span class="asked-text">{{ m.text }}</span><span class="asked-count">{{ "Sent" if choosing and m.sent else m.calls }}</span>{{ ui.icon("down", 16) }}</summary>
+            <div data-body></div>
+          </details></li>
+        {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    {% elif total %}
+      <div class="empty"><h2>Open a session</h2><p>Pick one to see its messages and verify it.</p></div>
+    {% else %}
+      <div class="empty"><h2>No sessions yet</h2><p>{% if from_opencode %}Send a message to an open model in OpenCode, or name{% else %}Name{% endif %} a folder of past sessions in <code>{{ config }}</code>. Then reload this page.</p></div>
+    {% endif %}
+    </div>
+  </section>
+
+  {% if session and choosing %}
+  {% set state = "few" if choosing.count < choosing.least else "many" if choosing.count > choosing.most else "all" if choosing.count == choosing.left else "drawn" %}
+  <section class="pane check" aria-label="Authentication">
+    {# The keyboard starts here, so the button is a few steps away and not behind every prompt. #}
+    {{ pane_head("check", "Authentication", heading=true) }}
+    <div class="pane-body">
+      {# A number outside the limits goes out all the same, since the line under the button says what is wrong with it. #}
+      <form class="number" method="get" action="/sessions/{{ session.id }}/verify" novalidate>
+        <label class="field"><span>Responses</span><input type="number" name="choose" value="{{ choosing.count }}" min="{{ choosing.least }}" max="{{ choosing.most }}" autocomplete="off" data-sends></label>
+        <noscript><button class="button" type="submit">Pick</button></noscript>
+      </form>
+      <form class="picked" method="post" action="/sessions/{{ session.id }}/send">
+        <input type="hidden" name="picked" value="{{ choosing.picked }}" data-least="{{ choosing.least }}" data-most="{{ choosing.most }}" data-all="{{ choosing.left }}">
+        <input type="hidden" name="drawn" value="{{ choosing.picked }}">
+        <input type="hidden" name="request" value="{{ choosing.request }}">
+        <button class="button main wide large" type="submit"{% if state in ("few", "many") %} disabled{% endif %}>Send {{ words.plural(choosing.count, "response") }}</button>
+        <p class="under" role="status">
+          <span data-says="few"{% if state != "few" %} hidden{% endif %}>Choose at least {{ choosing.least }}.</span>
+          <span data-says="many"{% if state != "many" %} hidden{% endif %}>Choose at most {{ choosing.most }}.</span>
+          <span data-says="all"{% if state != "all" %} hidden{% endif %}>This session holds no others. Nothing leaves this computer.</span>
+          <span data-says="drawn"{% if state != "drawn" %} hidden{% endif %}>OIV picked these at random. Nothing leaves this computer.</span>
+          <span data-says="hand" hidden>You picked these by hand. That can make an honest host look different. Nothing leaves this computer.</span>
+        </p>
+        <a class="link" href="/sessions/{{ session.id }}/verify">Cancel</a>
+      </form>
+    </div>
+  </section>
+  {% elif session %}
+  <section class="pane check" aria-label="Verification">
+    {{ pane_head("check", "Verification") }}
+    <form class="pane-body" method="post" action="/sessions/{{ session.id }}/verify"{% if panel.state == "running" %} data-live{% endif %}>
+      {% if sent %}
+      <section class="sent" aria-label="Authentication" data-key="sent" role="status"{% if sent.state != "done" %} data-live="3000"{% endif %}>
+        {% if sent.state == "open" %}
+        <p>You sent {{ words.plural(sent.count, "response") }} for authentication.</p>
+        <p class="small soft">{{ sent.at }}</p>
+        {% elif sent.state == "asked" %}
+        <p>The authenticator needs {{ words.number(sent.needs) }} more response{{ "" if sent.needs == 1 else "s" }}.{% if sent.left == 0 %} This session holds no more responses.{% elif sent.left and sent.left < sent.needs %} This session holds {{ words.number(sent.left) }} more.{% endif %}</p>
+        {% if sent.left %}{% set offer = [sent.needs, sent.left]|min %}<a class="button main" href="/sessions/{{ session.id }}/verify?choose={{ offer }}">Choose {{ words.number(offer) }} more</a>{% endif %}
+        {% else %}
+        <h3 class="group-name">Authentication</h3>
+        {{ ui.outcome(sent.outcome) }}
+        {% if sent.report %}
+        <p>{{ sent.said }}</p>
+        <a class="button" href="/reports/{{ sent.report }}">Open the report</a>
+        {% endif %}
+        {% endif %}
+      </section>
+      {% endif %}
+      {% if panel.state == "done" %}
+      <div class="result" data-outcome="{{ panel.result.outcome }}" role="status">
+        {{ ui.outcome(panel.result.outcome, big=true, proof=session.kind == "proof") }}
+        <p>{{ panel.result.said }}</p>
+        {% if frame.admin and panel.result.took %}<p class="result-took">{{ panel.result.took }}</p>{% endif %}
+        <div class="result-acts"><a class="button" href="/reports/{{ panel.result.report }}">Open the report</a>{% if frame.admin %}<a class="button" href="/attack?report={{ panel.result.report }}">Attack this result</a>{% endif %}</div>
+      </div>
+      {% elif panel.state == "running" %}
+      <div class="working" role="status"><p><strong>{{ panel.said }}</strong>{% if panel.total %}<span>{{ words.number(panel.answers) }} of up to {{ words.number(panel.total) }}</span>{% endif %}</p></div>
+      {% elif panel.state == "failed" %}
+      <div class="trouble" role="alert"><p>{{ panel.trouble }}</p>{% if panel.detail %}<p class="small">{{ panel.detail }}</p>{% endif %}</div>
+      {% endif %}
+      {% if panel.compared %}
+      <p class="soft compared">Compared with {{ panel.compared }}</p>
+      {% elif session.kind == "proof" and panel.pinned %}
+      <div class="trusted"><strong>Compared with the model you trust</strong><span class="soft">Its maker, or somebody else you trust, vouches for it.</span></div>
+      {% elif session.kind == "proof" %}
+      <div class="trusted"><strong>No trusted model named yet</strong><span class="soft">Name it as <code>trusted</code> in your settings file. Until then, a proof that holds reads Can’t tell.</span></div>
+      {% endif %}
+      {% if panel.state == "key" %}
+      <div class="nothing"><p>To verify {{ panel.ask.host }}, OIV sends it a few short prompts. That needs an OpenRouter key.</p><a class="button main" href="/settings">{{ ui.icon("key", 18) }}Add your OpenRouter key</a></div>
+      {% elif panel.state == "none" %}
+      <div class="nothing"><p>{{ panel.why if frame.admin or panel.broken or not panel.build else "No verification exists for this model yet." }}</p>{% if panel.build %}<a class="button main" href="/mechanisms/new?session={{ session.id }}">{{ ui.icon("plus", 18) }}Build a verification</a>{% endif %}</div>
+      {% elif frame.admin %}
+      <h3 class="group-name">Verification mechanisms</h3>
+      <ul class="mechanisms">{% for card in panel.cards %}{% if panel.state in ("ready", "failed") or card.parts %}{{ mechanism(card) }}{% endif %}{% endfor %}</ul>
+      {% else %}
+      {% for card in panel.cards if card.decides %}{% for part in card.parts if not part.note %}<div class="finding" data-key="{{ part.method }}">{{ ui.scale(part.scale, panel.state == "running") }}</div>{% endfor %}{% endfor %}
+      {% endif %}
+      {% if panel.state in ("ready", "failed") %}
+      <button class="button wide{% if not (sent and sent.state == "asked" and sent.left) %} main large{% endif %}" type="submit">Verify inference</button>
+      {% if panel.ask %}
+      <p class="under">OIV sends {{ panel.ask.host }} up to {{ panel.ask.requests }} short prompts and stops once it knows enough. This costs at most {{ panel.ask.dollars }}. Nothing from this session leaves your machine.</p>
+      {% elif session.proven %}
+      <p class="under">OIV verifies the proof on this machine and sends nothing.</p>
+      {% else %}
+      <p class="under">OIV reads the responses saved in this session and stops once it knows enough. It sends nothing.</p>
+      {% endif %}
+      {% elif panel.state == "done" %}
+      <a class="button wide" href="/sessions/{{ session.id }}/verify">Verify again</a>
+      {% endif %}
+      {% if sends %}<a class="button wide" href="/sessions/{{ session.id }}/verify?choose={{ sends }}">Send for authentication</a>{% endif %}
+      {% if short %}<p class="under">An authentication takes at least {{ least }} responses. This session holds {{ short }}.</p>{% endif %}
+      {% if panel.last and not (sent and sent.report == panel.last.id) %}<p class="under"><a href="/reports/{{ panel.last.id }}">Last report</a>, {{ panel.last.at }}</p>{% endif %}
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

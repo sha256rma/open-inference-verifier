@@ -23,7 +23,7 @@ from oiv.reports import FORMAT, intact
 from oiv.sessions import proofs
 from oiv.studio import chart, words
 from oiv.studio.core import Kept, Now, Studio, form, whole
-from oiv.studio.pages.sessions import Opened, made_here
+from oiv.studio.pages.verification import Opened, made_here
 from oiv.verify import RAN_OUT, SCALE
 
 SHOWN = ("match", "differs", "unclear")  # the outcomes a report can have, in the order the page names them

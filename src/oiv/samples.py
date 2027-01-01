@@ -224,8 +224,8 @@ class Sets:
         found = [self.load(path.stem) for path in self._home.place("samples").glob("*.json")]
         return sorted((one for one in found if one), key=lambda one: (one.at, one.id), reverse=True)
 
-    def open(self, session, held: list[Sample], chosen: Iterable[str]) -> str:
-        """Keeps copies of the chosen samples and returns the id of the authentication, which sorts by time."""
+    def open(self, session, held: list[Sample], chosen: Iterable[str], title: str = "") -> str:
+        """Keeps copies of the chosen samples and returns the id of the authentication, which sorts by time. `title` is what the session is called."""
         chosen, by_id = list(chosen), {one.id: one for one in held}
         if len(set(chosen)) != len(chosen):
             raise Refused("You picked a sample twice.")
@@ -246,7 +246,7 @@ class Sets:
         now = time.time()
         made = f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}-{secrets.token_hex(3)}"
         ((model, provider),) = ways
-        kept = Set(id=made, at=now, session=session.id, title=session.title or "", model=model, provider=provider, coding=bool(session.coding),
+        kept = Set(id=made, at=now, session=session.id, title=title or session.title or "", model=model, provider=provider, coding=bool(session.coding),
                    samples=[{"id": one.id, "kind": one.kind, "after": one.after, "prompt": one.prompt, "part": asdict(one.part),
                              "before": asdict(one.before) if one.before else None} for one in picked])
         self._home.write(self.path(made), json.dumps(plain({"format": FORMAT, **asdict(kept)}), ensure_ascii=False) + "\n")

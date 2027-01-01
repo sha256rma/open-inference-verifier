@@ -33,7 +33,13 @@ def test_a_card_shows_the_beginning_and_masks_secrets():
     tile = tiles.tile(sample(tool("shell", {"command": f"curl -H 'Authorization: Bearer {SECRET}' x"}, "\n".join(f"line {at}" for at in range(50)))))
     said = json.dumps(tile)
     assert SECRET not in said and "curl" in said and "line 1" in said and "line 40" not in said
-    assert tile["size"] == "50 lines back"
+    assert tiles.tile(sample(tool("read", {"path": "/home/cook/bakery/pie.md"})))["about"] == "pie.md"
+
+
+def test_a_secret_of_many_lines_is_masked_as_a_whole():
+    key = "-----BEGIN PRIVATE KEY-----\n" + "\n".join("QUJD" * 12 + str(at) for at in range(4)) + "\n-----END PRIVATE KEY-----"
+    for part in (tool("shell", {"command": "cat key"}, key), tool("write", {"path": "key", "content": key}), Part("text", key)):
+        assert "QUJDQUJD" not in json.dumps(tiles.tile(sample(part)))
 
 
 def test_a_picture_holds_shapes_and_no_word():

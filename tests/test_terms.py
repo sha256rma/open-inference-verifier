@@ -11,7 +11,7 @@ FILES = re.compile(r"\b(?:answers\.jsonl|questions\.json|answer_tokens)\b")
 MODULES = sorted((ROOT / "src/oiv").rglob("*.py"))
 TEMPLATES = sorted((ROOT / "src/oiv/studio/templates").glob("*.html"))
 DOCS = [ROOT / "README.md", ROOT / "integrations/opencode/README.md", *sorted((ROOT / "spec").glob("*.md"))]
-ASKED_BACK = {"transcript.py", "message.html"}  # there a model puts a question to a person
+ASKED_BACK = {"transcript.py", "told.html"}  # there a model puts a question to a person
 KEPT = {  # what a report file or the config calls a thing, and what goes to a model as it is
     "evidence.py": {"a question the reference does not hold", "enough of this question"},
     "words.py": {"a question the reference does not hold", "enough of this question"},

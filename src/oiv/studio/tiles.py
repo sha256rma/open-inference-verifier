@@ -6,9 +6,11 @@ long as the word. So code looks like code and a list like a list, and nobody can
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 
+from oiv.redact import redact
 from oiv.samples import AFTER_EDIT, AFTER_ERROR, CODE, LONG, NAMES, SHORT, THINKING, Sample, failed
 from oiv.sessions.opencode import CHANGES, RUNS, Part
 from oiv.studio import transcript, words
@@ -30,6 +32,13 @@ def _given(part: Part) -> dict:
     except (ValueError, RecursionError):
         return {}
     return held if isinstance(held, dict) else {}
+
+
+def _masked(part: Part) -> Part:
+    """A part with its secrets masked. Each text is masked as a whole, since a key can take more than one line."""
+    given = _given(part)
+    return dataclasses.replace(part, text=words.shown(part.text), output=words.shown(part.output), error=words.shown(part.error),
+                               input=json.dumps(redact(given), ensure_ascii=False) if given else words.shown(part.input))
 
 
 def _text(given: dict, *names: str) -> str:
@@ -65,8 +74,7 @@ def _size(sample: Sample, scene: str, rows: list) -> str:
     if scene in ("page", "line", "notes"):
         return words.plural(len(sample.part.text.split()), "word")
     if scene == "terminal":
-        back = sum(tone in ("back", "trouble") for tone, _ in rows)
-        return f"{words.plural(back, 'line')} back" if back else ""
+        return ""
     return words.plural(len(rows), "line")
 
 
@@ -163,17 +171,18 @@ def _named(sample: Sample, scene: str) -> tuple[str, str, str]:
         return {CODE: "code", LONG: "page", SHORT: "line"}[sample.kind], NAMES[sample.kind], ""
     line = transcript._tool(sample.part)
     script = sample.kind == CODE and sample.part.name in RUNS
-    return "code" if script else line["icon"], "Ran a script" if script else line["did"], "" if script or line["icon"] == "terminal" else line["what"]
+    return "code" if script else line["icon"], "Ran a script" if script else line["did"], "" if script or line["icon"] == "terminal" else line["what"].rsplit("/", 1)[-1] if line["tail"] else line["what"]
 
 
 def tile(sample: Sample) -> dict:
     """Everything a card says about a sample. What comes from the session has its secrets masked and is cut short."""
+    sample = dataclasses.replace(sample, part=_masked(sample.part))
     scene, rows = _rows(sample)
     icon, name, about = _named(sample, scene)
     lines = []
     for tone, line in rows[:ROWS]:
-        said = words.shown(_MARKS.sub("", line) if scene in ("page", "line", "notes") else line.expandtabs(4)).rstrip()
-        lines.append({"tone": tone, "text": words.excerpt(said, LETTERS * (4 if scene in ("page", "line", "notes") else 1)) if scene in ("page", "line", "notes") else said[:LETTERS]})
+        prose = scene in ("page", "line", "notes")
+        lines.append({"tone": tone, "text": words.excerpt(_MARKS.sub("", line), LETTERS * 4) if prose else line.expandtabs(4).rstrip()[:LETTERS]})
     return {"id": sample.id, "kind": sample.kind, "fits": " ".join(sample.fits), "after": {"edit": NAMES[AFTER_EDIT], "error": NAMES[AFTER_ERROR]}.get(sample.after, ""),
             "model": sample.model, "provider": sample.provider, "icon": icon, "name": name, "about": about, "scene": scene, "lines": lines,
             "size": _size(sample, scene, rows), "picture": _picture(sample, scene, rows)}

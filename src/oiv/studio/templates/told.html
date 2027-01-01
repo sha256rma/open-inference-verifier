@@ -1,0 +1,48 @@
+{# What a model did, written out. Each line opens to what it was given and what came back. #}
+{% import "parts.html" as ui with context %}
+{# The words of a block. Each run wears its marks, and the page escapes every word. #}
+{% macro inline(runs) %}{% for run in runs %}{% if run.bold %}<strong>{% endif %}{% if run.italic %}<em>{% endif %}{% if run.code %}<code>{{ run.text }}</code>{% else %}{{ run.text }}{% endif %}{% if run.italic %}</em>{% endif %}{% if run.bold %}</strong>{% endif %}{% endfor %}{% endmacro %}
+{% macro bullets(held) %}{% if held.ordered %}<ol start="{{ held.start }}">{% else %}<ul>{% endif %}{% for point in held.points %}<li>{{ inline(point.runs) }}{% if point.inner %}{{ bullets(point.inner) }}{% endif %}</li>{% endfor %}{% if held.ordered %}</ol>{% else %}</ul>{% endif %}{% endmacro %}
+{# Text a model wrote, block by block. A heading stays small, and a link is its words and its address. #}
+{% macro prose(blocks) %}
+{% for b in blocks %}
+{% if b.kind == "heading" %}
+<h4 class="prose-head"{% if b.level < 3 %} data-big{% endif %}>{{ inline(b.runs) }}</h4>
+{% elif b.kind == "code" %}
+<pre class="did-code">{{ b.text }}</pre>
+{% elif b.kind == "list" %}
+{{ bullets(b) }}
+{% elif b.kind == "quote" %}
+<blockquote>{{ prose(b.blocks) }}</blockquote>
+{% elif b.kind == "table" %}
+<div class="prose-table"><table><thead><tr>{% for cell in b.head %}<th>{{ inline(cell) }}</th>{% endfor %}</tr></thead><tbody>{% for row in b.rows %}<tr>{% for cell in row %}<td>{{ inline(cell) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% elif b.kind == "rule" %}
+<hr>
+{% else %}
+<p>{{ inline(b.runs) }}</p>
+{% endif %}
+{% endfor %}
+{% endmacro %}
+{# What stands under a line once somebody opens it. #}
+{% macro under(b) %}
+{% if b.kind == "rows" %}
+<dl class="did-rows">{% for row in b.rows %}<dt>{{ row.name }}</dt><dd>{% if row.long %}<pre class="did-code">{{ row.text }}</pre>{% else %}{{ row.text }}{% endif %}{% if row.cut %}<p class="did-cut">{{ row.cut }}</p>{% endif %}</dd>{% endfor %}</dl>
+{% elif b.kind == "asked" %}
+<dl class="did-asked">{% for one in b.asked %}<dt>{{ one.text }}</dt><dd>{% if one.answer %}{{ one.answer }}{% else %}<span class="soft">No answer</span>{% endif %}{% if one.cut %}<p class="did-cut">{{ one.cut }}</p>{% endif %}</dd>{% endfor %}</dl>
+{% elif b.kind == "note" %}
+<p class="did-cut">{{ b.text }}</p>
+{% elif b.kind == "prose" %}
+<div class="prose">{{ prose(b.blocks) }}</div>
+{% else %}
+{% if b.kind == "diff" %}
+<div class="did-diff"><div class="diff-lines">{% for line in b.lines %}<div data-way="{{ line.way }}"><span class="diff-sign">{{ line.sign }}</span><span class="diff-text">{{ line.text }}</span></div>{% endfor %}</div></div>
+{% elif b.kind == "trouble" %}
+<p class="trouble">{{ b.text }}</p>
+{% else %}
+<pre class="did-{{ b.kind }}">{{ b.text }}</pre>
+{% endif %}
+{% if b.cut %}<p class="did-cut">{{ b.cut }}</p>{% endif %}
+{% endif %}
+{% endmacro %}
+{# One thing the model did, in a line. #}
+{% macro told(d) %}{{ ui.icon(d.icon, 15) }}<span class="did-words">{{ d.did }}</span>{% if d.what %}<code class="did-what"{% if d.whole %} data-whole{% endif %}{% if d.tail %} data-tail{% endif %}><bdi>{{ d.what }}</bdi></code>{% endif %}{% if d.more %}<span class="did-more">{{ d.more }}</span>{% endif %}{% if d.fact %}<span class="did-fact">{{ d.fact }}</span>{% endif %}{% if d.bad %}<span class="did-bad">{{ d.bad }}</span>{% endif %}{% if d.note %}<span class="did-note">{{ d.note }}</span>{% endif %}{% endmacro %}

@@ -19,6 +19,14 @@ _SHAPES = [
     ("cashu", re.compile(r"cashu[AB][A-Za-z0-9_\-=+/]{16,}")),
     ("nsec1", re.compile(r"nsec1[a-z0-9]{20,}")),
     ("sk-", re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-]{20,}")),
+    # What a coding session can print: a private key over many lines, and the tokens of services that programmers use.
+    ("PRIVATE KEY", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL)),
+    ("gh", re.compile(r"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36,}")),
+    ("github_pat_", re.compile(r"(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{40,}")),
+    ("AKIA", re.compile(r"(?<![A-Za-z0-9])AKIA[A-Z0-9]{16}(?![A-Za-z0-9])")),
+    ("xox", re.compile(r"xox[abprs]-[A-Za-z0-9\-]{20,}")),
+    ("AIza", re.compile(r"(?<![A-Za-z0-9])AIza[A-Za-z0-9_\-]{35}")),
+    ("hf_", re.compile(r"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{30,}")),
 ]
 # A scheme word in any case and the credentials after it, where no header name stands in front. A
 # run of letters that reads as a plain word is left alone, so prose that says "basic" or "bearer" stays whole.

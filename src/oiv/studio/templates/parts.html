@@ -34,8 +34,19 @@
 {% elif name == "terminal" %}<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 14.5h4"/>
 {% elif name == "pencil" %}<path d="m4.5 19.5 1-4L16 5l3 3L8.5 18.5zM13.5 7.5l3 3"/>
 {% elif name == "globe" %}<circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4M12 3.8c2.2 2.3 3.3 5 3.3 8.2s-1.1 5.9-3.3 8.2c-2.2-2.3-3.3-5-3.3-8.2s1.1-5.9 3.3-8.2z"/>
+{% elif name == "code" %}<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.3 6.5l-2.6 11"/>
+{% elif name == "page" %}<path d="M5 6h14M5 10h14M5 14h14M5 18h8"/>
+{% elif name == "line" %}<path d="M5 10h14M5 14.5h7"/>
+{% elif name == "thought" %}<path d="M8 15.5a4 4 0 0 1-.7-7.9 5 5 0 0 1 9.4-1.1 4.5 4.5 0 0 1 .6 9z"/><circle class="dot" cx="8.2" cy="18.6" r="1.2"/><circle class="dot" cx="5.7" cy="20.8" r=".8"/>
+{% elif name == "alert" %}<path d="M12 4.5 3.8 19h16.4z"/><path d="M12 10v4.2M12 16.6v.2"/>
+{% elif name == "flask" %}<path d="M9.5 4h5M10.5 4v5.5L5.6 18a1.7 1.7 0 0 0 1.5 2.5h9.8a1.7 1.7 0 0 0 1.5-2.5l-4.9-8.5V4M8 15h8"/>
+{% elif name == "chip" %}<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/>
+{% elif name == "laptop" %}<rect x="5" y="5.5" width="14" height="9.5" rx="1.5"/><path d="M3 18.5h18"/>
 {% endif %}</svg>
 {% endmacro %}
+
+{# The picture of a sample. It has the shape of what the model wrote and none of its words. `p` comes from tiles.py. #}
+{% macro picture(p) %}<svg class="picture" data-scene="{{ p.scene }}" viewBox="0 0 160 100" aria-hidden="true" focusable="false"><rect class="pic-paper" width="160" height="100"/>{% if p.band %}<rect class="pic-band" data-band="{{ p.band }}" width="160" height="11"/><path class="pic-sign" d="{{ "M12 3v3.6M12 8.2v.3" if p.band == "error" else "m9.5 5.8 1.8 1.8 3.4-4" }}"/>{% endif %}{% for tone, d in p.paths %}<path class="pic-{{ tone }}" d="{{ d }}"/>{% endfor %}</svg>{% endmacro %}
 
 {# The mark of the studio. It is the scale: two lines and the pointer between them. #}
 {% macro mark(size=26) %}<svg class="mark" viewBox="0 0 32 32" width="{{ size }}" height="{{ size }}" aria-hidden="true" focusable="false"><path class="mark-lines" d="M5 8v16M27 8v16M5 16h22"/><circle class="mark-dot" cx="19.5" cy="16" r="4.6"/></svg>{% endmacro %}

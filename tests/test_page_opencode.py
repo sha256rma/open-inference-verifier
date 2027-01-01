@@ -15,7 +15,7 @@ from helpers import Maker
 from made_up_host import KEY, Host, shown_of, token
 from oiv import ask, asking, hosts, wire
 from oiv.sessions import opencode
-from studio_kit import page, part, session_id, start, words
+from studio_kit import ALL, page, part, session_id, start, words
 from test_asking import NAMED, wide_folder
 from test_hosts import entry
 from test_opencode import ANSWER, PROMPT, START, Database, text, thought, tool
@@ -76,13 +76,13 @@ def find_host(client, session_id):
 # what was said ---------------------------------------------------------------------------
 def test_its_card_has_the_title_it_was_given_and_its_model(world):
     client, chosen, _ = world
-    card = re.search(rf'(?s)<a class="card" href="/sessions/{chosen}[^>]*>(.*?)</a>', page(client, "/"))[1]
+    card = re.search(rf'(?s)<a class="card" href="/sessions/{chosen}[^>]*>(.*?)</a>', page(client, ALL))[1]
     assert "Fruit for a pie" in words(card) and "model-x" in words(card)
 
 
 def test_an_open_session_shows_every_message_and_how_many_calls_it_took(world):
     client, chosen, _ = world
-    said = words(part(page(client, f"/sessions/{chosen}"), "Session"))
+    said = words(part(page(client, f"/sessions/{chosen}/verify"), "Session"))
     assert "Which fruit goes in a pie?" in said and "2 calls" in said and "And which tool peels them?" in said and "1 call" in said
     assert "2 messages, 3 model calls" in said and "OpenRouter" in said and "$" in said
 
@@ -104,7 +104,7 @@ def spans(card):
 
 
 def card_of(client, chosen):
-    return re.search(rf'(?s)<a class="card" href="/sessions/{chosen}"[^>]*>(.*?)</a>', page(client, "/"))[1]
+    return re.search(rf'(?s)<a class="card" href="/sessions/{chosen}"[^>]*>(.*?)</a>', page(client, ALL))[1]
 
 
 def test_its_card_shows_the_name_the_project_how_it_begins_and_one_line_with_the_model_and_the_time(world):
@@ -136,7 +136,7 @@ def test_how_a_session_begins_is_cut_on_its_card_and_shows_no_secret(world):
     database.touch("ses_pie", 60)  # OpenCode notes each change in the row of the session
     begins = dict(spans(card_of(client, chosen)))["preview"]
     assert begins.startswith("Use [redacted] for it. Peel the pears.") and begins.endswith("\u2026") and len(begins) == opencode.PREVIEW
-    assert DECOY_SECRETS[2] not in page(client, "/")
+    assert DECOY_SECRETS[2] not in page(client, ALL)
 
 
 def test_a_session_opencode_gave_no_title_is_called_untitled(world):
@@ -151,7 +151,7 @@ def test_a_card_is_tagged_while_its_session_changed_in_the_past_half_hour(world,
     client, chosen, _ = world
     changed = client.app.state.studio.workspace.session(chosen).updated
     monkeypatch.setattr("oiv.studio.pages.sessions.time", SimpleNamespace(time=lambda: changed + minutes * 60))  # the clock of this page alone
-    text = page(client, "/")
+    text = page(client, ALL)
     assert ("recent", "Active recently") in spans(card_of(client, chosen)) if tagged else "Active recently" not in text
     assert text.count("Active recently") == (1 if tagged else 0), "the run files of the made-up audit are older"
 
@@ -161,7 +161,7 @@ def test_the_search_finds_its_card_by_the_platform_the_project_and_how_it_begins
     database.project("prj_pie", "/home/cook/kitchen")
     database.db.execute("UPDATE session_v2 SET project_id = 'prj_pie'")
     database.db.commit()
-    found = html.unescape(re.search(rf'<li data-key="{chosen}" data-words="([^"]*)"', page(client, "/"))[1])
+    found = html.unescape(re.search(rf'<li data-key="{chosen}" data-words="([^"]*)"', page(client, ALL))[1])
     assert all(word in found for word in ("fruit for a pie", "kitchen", "opencode", "model-x", "which fruit goes in a pie?"))
 
 
@@ -224,23 +224,23 @@ def cookie_of(answer):
 
 def test_a_choice_in_the_address_is_kept_in_a_cookie(three):
     kept = cookie_of(three.get("/?from=opencode&sort=name"))
-    assert kept[0] == "oiv-list=opencode.name" and {"Max-Age=31536000", "Path=/", "SameSite=strict"} <= set(kept)
-    assert cookie_of(three.get("/?sort=created"))[0] == "oiv-list=.created" and cookie_of(three.get("/?from=opencode"))[0] == "oiv-list=opencode.updated"
+    assert kept[0] == "oiv-cards=opencode.name.all" and {"Max-Age=31536000", "Path=/", "SameSite=strict"} <= set(kept)
+    assert cookie_of(three.get("/?sort=created"))[0] == "oiv-cards=.created.all" and cookie_of(three.get("/?from=opencode"))[0] == "oiv-cards=opencode.updated.all"
     assert cookie_of(three.get("/")) == [""], "a page that was asked for nothing sets none"
-    assert cookie_of(three.get("/?from=%3Cb%3E&sort=%22%3E"))[0] == "oiv-list=.updated", "what nobody knows is never repeated"
+    assert cookie_of(three.get("/?from=%3Cb%3E&sort=%22%3E"))[0] == "oiv-cards=.updated.all", "what nobody knows is never repeated"
 
 
 def test_the_cookie_is_read_when_the_address_is_silent_and_the_address_comes_first(three):
-    asked = lambda path: three.get(path, headers={"cookie": "oiv-list=opencode.name"})
+    asked = lambda path: three.get(path, headers={"cookie": "oiv-cards=opencode.name.all"})
     by_name = [(None, ["apple tart", "Banana bread", "cherry cake", "Fruit for a pie"])]
     assert days_of(asked("/").text) == by_name and cookie_of(asked("/")) == [""]
-    assert days_of(asked(f"/sessions/{session_id(three, 'audit1', 'fp8_other2')}").text) == by_name, "an open session changes nothing of it"
-    assert cookie_of(asked("/?sort=created"))[0] == "oiv-list=opencode.created"
+    assert days_of(asked(f"/sessions/{session_id(three, 'audit1', 'fp8_other2')}/verify").text) == by_name, "an open session changes nothing of it"
+    assert cookie_of(asked("/?sort=created"))[0] == "oiv-cards=opencode.created.all"
     every = asked("/?from=")
-    assert cookie_of(every)[0] == "oiv-list=.name" and len(days_of(every.text)[0][1]) == len(three.app.state.studio.workspace.sessions)
+    assert cookie_of(every)[0] == "oiv-cards=.name.all" and len(days_of(every.text)[0][1]) == len(three.app.state.studio.workspace.sessions)
 
 
-@pytest.mark.parametrize("cookie", ["oiv-list=", "oiv-list=.", "oiv-list=<b>.\"><i>", "oiv-list=" + "." * 3000, "oiv-list=name", "oiv-list=name.opencode"])
+@pytest.mark.parametrize("cookie", ["oiv-cards=", "oiv-cards=.", "oiv-cards=<b>.\"><i>", "oiv-cards=" + "." * 3000, "oiv-cards=name", "oiv-cards=name.opencode"])
 def test_nonsense_in_the_cookie_of_the_list_changes_nothing_and_is_never_repeated(three, cookie):
     answer = three.get("/", headers={"cookie": cookie})
     usual = three.get("/")
@@ -250,15 +250,15 @@ def test_nonsense_in_the_cookie_of_the_list_changes_nothing_and_is_never_repeate
 # which host answered ----------------------------------------------------------------------
 def test_a_session_without_a_known_host_offers_to_find_it(world):
     client, chosen, _ = world
-    text = page(client, f"/sessions/{chosen}")
+    text = page(client, f"/sessions/{chosen}/verify")
     assert "Find the host" in words(part(text, "Session")) and "Verify inference" not in words(text)
 
 
 def test_the_price_it_paid_names_the_host(world, monkeypatch):
     client, chosen, _ = world
     listed(monkeypatch, entry("alpha/us", "Alpha"), entry("beta", "Beta", prompt=3e-7))
-    assert find_host(client, chosen).headers["location"] == f"/sessions/{chosen}"
-    said = words(part(page(client, f"/sessions/{chosen}"), "Session"))
+    assert find_host(client, chosen).headers["location"] == f"/sessions/{chosen}/verify"
+    said = words(part(page(client, f"/sessions/{chosen}/verify"), "Session"))
     assert "Alpha" in said and "Beta" not in said and "Find the host" not in said
 
 
@@ -267,14 +267,14 @@ def test_hosts_that_took_turns_are_named_with_their_calls(world, monkeypatch):
     database.step("ses_pie", 50, text("Bye."), input=100, cost=100 * 3e-7 + 50 * ANSWER)
     listed(monkeypatch, entry("alpha/us", "Alpha"), entry("beta", "Beta", prompt=3e-7))
     find_host(client, chosen)
-    assert "Alpha (3 calls), Beta (1 call)" in words(part(page(client, f"/sessions/{chosen}"), "Session"))
+    assert "Alpha (3 calls), Beta (1 call)" in words(part(page(client, f"/sessions/{chosen}/verify"), "Session"))
 
 
 def test_hosts_with_one_price_are_both_named_and_none_is_asked(world, monkeypatch):
     client, chosen, _ = world
     listed(monkeypatch, entry("alpha/us", "Alpha"), entry("gamma", "Gamma"))
     find_host(client, chosen)
-    text = page(client, f"/sessions/{chosen}")
+    text = page(client, f"/sessions/{chosen}/verify")
     assert "Alpha or Gamma" in words(part(text, "Session")) and "Verify inference" not in words(text)
 
 
@@ -285,8 +285,8 @@ def test_a_list_that_cannot_be_read_is_told_once(world, monkeypatch):
         raise wire.WireError("Could not reach openrouter.ai.", kind="down")
     monkeypatch.setattr(hosts, "get_json", down)
     find_host(client, chosen)
-    assert "Could not reach openrouter.ai." in words(page(client, f"/sessions/{chosen}"))
-    assert "Could not reach openrouter.ai." not in words(page(client, f"/sessions/{chosen}"))
+    assert "Could not reach openrouter.ai." in words(page(client, f"/sessions/{chosen}/verify"))
+    assert "Could not reach openrouter.ai." not in words(page(client, f"/sessions/{chosen}/verify"))
 
 
 def test_a_database_another_program_holds_is_told_and_stops_no_page(world, monkeypatch):
@@ -296,15 +296,15 @@ def test_a_database_another_program_holds_is_told_and_stops_no_page(world, monke
     monkeypatch.setattr(opencode, "WAIT", 0.05)
     database.db.execute("PRAGMA locking_mode = EXCLUSIVE")
     database.db.execute("BEGIN EXCLUSIVE")
-    text = page(client, f"/sessions/{chosen}")
+    text = page(client, f"/sessions/{chosen}/verify")
     assert "is in use by another program" in words(part(text, "Session")) and "Verify inference" not in text
     message = client.get(f"/sessions/{chosen}/messages/0")
     assert message.status_code == 503 and "is in use by another program" in message.text
-    assert press(client, chosen).headers["location"] == f"/sessions/{chosen}"
+    assert press(client, chosen).headers["location"] == f"/sessions/{chosen}/verify"
     database.db.execute("ROLLBACK")
     database.db.execute("PRAGMA locking_mode = NORMAL")
     database.db.execute("SELECT count(*) FROM session_v2").fetchall()  # SQLite lets the file go with the next read
-    assert "Which fruit goes in a pie?" in page(client, f"/sessions/{chosen}")
+    assert "Which fruit goes in a pie?" in page(client, f"/sessions/{chosen}/verify")
 
 
 # asking it --------------------------------------------------------------------------------
@@ -342,16 +342,16 @@ def planned(client, reference="model-x.maker"):
 
 def test_without_a_key_nothing_can_be_asked(known):
     client, chosen = known
-    text = page(client, f"/sessions/{chosen}")
+    text = page(client, f"/sessions/{chosen}/verify")
     said = words(part(text, "Verification"))
     assert "Add your OpenRouter key" in said and 'href="/settings"' in text and "Verify inference" not in said
-    assert press(client, chosen).headers["location"] == f"/sessions/{chosen}", "a press without a key starts nothing"
+    assert press(client, chosen).headers["location"] == f"/sessions/{chosen}/verify", "a press without a key starts nothing"
 
 
 def test_the_price_is_shown_before_the_press(known):
     client, chosen = known
     client.app.state.studio.home.save_key("openrouter", KEY)
-    said = words(part(page(client, f"/sessions/{chosen}"), "Verification"))
+    said = words(part(page(client, f"/sessions/{chosen}/verify"), "Verification"))
     found, most = re.search(r"OIV sends Alpha up to (\d+) short prompts and stops once it knows enough\. This costs at most (\$[\d.]+)\.", said), planned(client)
     assert found and int(found[1]) == len(most.jobs) > 0 and float(found[2][1:]) == pytest.approx(most.most) and most.most > 0 and "Verify inference" in said
 

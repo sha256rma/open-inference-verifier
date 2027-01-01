@@ -1,0 +1,42 @@
+/* Samples. The picture of one, its print on a card, and the window that shows it in full.
+
+   A picture looks like the thing it stands for: a command is a dark screen, code is a page of short
+   colored bars, and thinking is a string of dots. It wears neither blue nor orange, since those two
+   belong to the scale. */
+.picture { display: block; width: 100%; height: auto; }
+.pic-paper { fill: var(--pic-paper); }
+.picture[data-scene="terminal"] .pic-paper { fill: var(--pic-night); }
+.picture[data-scene="notes"] .pic-paper { fill: var(--pic-dream); }
+.pic-plain, .pic-page { fill: var(--pic-bar); }
+.pic-strong { fill: var(--ink); }
+.pic-sign, .pic-same { fill: var(--pic-bar-soft); }
+.pic-key { fill: var(--pic-key); }
+.pic-text { fill: var(--pic-good); }
+.pic-note { fill: var(--pic-bar-soft); }
+.picture[data-scene="notes"] .pic-note { fill: var(--pic-dream-ink); }
+.pic-in, .pic-inside { fill: var(--pic-good); }
+.pic-out, .pic-outside { fill: var(--pic-gone); }
+.pic-prompt { fill: var(--pic-good); }
+.pic-order { fill: var(--pic-night-ink); }
+.pic-back { fill: var(--pic-night-soft); opacity: .75; }
+.pic-trouble { fill: var(--pic-night-bad); }
+.pic-band { fill: var(--pic-good); }
+.pic-band[data-band="error"] { fill: var(--trouble); }
+.picture path.pic-sign:not([d*="z"]) { fill: none; stroke: var(--pic-paper); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the window that shows one sample in full */
+.closer { width: min(760px, calc(100vw - 48px)); max-height: min(80vh, 820px); padding: 0; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); overflow: hidden; }
+.closer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.closer::backdrop { background: var(--shade); }
+.closer-head { display: flex; align-items: center; gap: 14px; padding: 14px 14px 14px 18px; border-bottom: 1px solid var(--line); }
+.closer-head .picture { width: 72px; border: 1px solid var(--line); border-radius: 5px; }
+.closer-head .icon-button { margin-left: auto; align-self: start; }
+.closer-body.message { gap: 18px; padding: 18px; overflow-y: auto; overscroll-behavior: contain; }
+.closer-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.closer-part > h3 { color: var(--ink-2); font-size: 13px; }
+.closer .did-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.closer-foot { display: flex; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--line); }
+
+/* a session that is not about code */
+.experimental { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 9px 14px; border: 1px solid var(--pic-note-line); border-radius: var(--round); background: var(--pic-note); font-size: 14px; }
+.experimental .icon { color: var(--pic-note-ink); }

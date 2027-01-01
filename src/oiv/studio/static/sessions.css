@@ -1,5 +1,4 @@
 /* Sessions. Three panes side by side: the sessions, the open one, and its verification. */
-:root { --list-width: minmax(200px, 15%); }  /* the script puts a width in pixels here once somebody drags the list */
 .panes { display: grid; grid-template-columns: var(--list-width) minmax(0, 1fr) 384px; height: 100%; }
 .panes:not(:has(.check)) { grid-template-columns: var(--list-width) minmax(0, 1fr); }
 .pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); overflow: hidden; }

@@ -20,7 +20,7 @@ from oiv.reports import Reports
 from oiv.sessions import opencode
 from oiv.studio import words
 from oiv.studio.core import Now, Studio, form
-from oiv.studio.pages.sessions import name_of
+from oiv.studio.pages.verification import name_of
 from oiv.studio.passage import AT, Passage
 from oiv.verify import DIFFERS, MATCH, METHODS, UNCLEAR
 from oiv.verifying import rounds

@@ -16,7 +16,7 @@ from oiv import authentication
 from oiv.sessions.probe_runs import load_turns
 from oiv.studio.app import OPEN, OWNED
 from oiv.verify import SCALE, UNCLEAR
-from studio_kit import session_id, start
+from studio_kit import ALL, session_id, start
 from test_authentication_programs import add as add_program
 from test_authentication_programs import open_air  # noqa: F401  (it is used by itself)
 from test_guide import line as mechanism_line
@@ -28,7 +28,7 @@ from test_proofs import world as proofs_world  # noqa: F401
 from test_verifying import Told
 
 LOCAL = ("127.0.0.1", "::1", "localhost")
-POINTS = re.compile(r'\b(?:href|data-src)="(/[^"#]*)')
+POINTS = re.compile(r'\b(?:href|data-src|data-look)="(/[^"#]*)')
 # Addresses no page points to. A program asks for them, so the walk starts there too.
 ASKED_BY_PROGRAMS = ("/healthz", "/live/standing", "/live/standing?nonce=0123456789abcdef")
 # The pass-through address belongs to the program that calls through it. Its calls go to the router by design.
@@ -119,7 +119,16 @@ def made(tmp_path, admin: bool):
     mechanism = next(m for m in client.app.state.studio.library.mechanisms() if m.methods == ("proof",))
     finish(client, f"/sessions/{proof_of(client).id}/verify", mechanism=mechanism.id)
     requests(client)
+    # a pick of samples, which the Authenticate page shows
+    one = session_id(client, "audit1", "wl_node_same1")
+    picked = re.findall(r'name="sample" value="([^"]+)"', client.get(f"/sessions/{one}").text)[:10]
+    assert client.post(f"/sessions/{one}/authenticate", data={"sample": picked}, follow_redirects=False).headers["location"].startswith("/authenticate/")
     return client
+
+
+def starts(client):
+    """Where a walk begins. The older page of a session is one that only the owner's pages and a finished build point to."""
+    return ["/", ALL, f"/sessions/{session_id(client, 'audit1', 'wl_node_same1')}/verify", *ASKED_BY_PROGRAMS]
 
 
 @pytest.fixture
@@ -169,7 +178,8 @@ def pages(client):
 
 @pytest.mark.parametrize("who", ["studio", "regular"])
 def test_no_page_opens_a_connection_when_it_is_only_looked_at(who, request, offline):
-    seen = walk(request.getfixturevalue(who), ["/", *ASKED_BY_PROGRAMS])
+    who = request.getfixturevalue(who)
+    seen = walk(who, starts(who))
     assert offline == [], f"a page tried to reach {offline}"
     assert len(seen) < MOST
     broken = {address: status for address, status in seen.items() if status >= 500}
@@ -178,13 +188,13 @@ def test_no_page_opens_a_connection_when_it_is_only_looked_at(who, request, offl
 
 def test_the_walk_reaches_every_page_the_studio_has(studio, offline):
     """A page the walk never opens would pass the test above without being looked at."""
-    seen = [address.split("?")[0] for address, status in walk(studio, ["/", *ASKED_BY_PROGRAMS]).items() if status < 400]
+    seen = [address.split("?")[0] for address, status in walk(studio, starts(studio)).items() if status < 400]
     missed = [route.path for route in pages(studio) if not any(route.path_regex.fullmatch(address) for address in seen)]
     assert not missed, f"no page points to {missed}, so add a start for it"
 
 
 def test_a_regular_person_reaches_every_page_but_the_owners(regular, offline):
-    seen = [address.split("?")[0] for address, status in walk(regular, ["/", *ASKED_BY_PROGRAMS]).items() if status < 400]
+    seen = [address.split("?")[0] for address, status in walk(regular, starts(regular)).items() if status < 400]
     missed = [route.path for route in pages(regular) if not owners(route.path) and not any(route.path_regex.fullmatch(address) for address in seen)]
     assert not missed, f"no page points to {missed}, so add a start for it"
     assert not [address for address in seen if owners(address)], "a page led somebody who is no admin to a page of the owner"

@@ -157,7 +157,7 @@
     var name = button.dataset.fold, target = name === "side" ? document.body : button.closest("[data-panes]");
     var is = target.classList.toggle(name + "-folded");
     each(document.querySelectorAll('[data-fold="' + name + '"]'), function (one) { one.setAttribute("aria-expanded", String(!is)); });
-    var now = (/(?:^|; )oiv-folded=([^;]*)/.exec(document.cookie) || [0, ""])[1].split(".").filter(function (one) { return one && one !== name; });
+    var now = (/(?:^|; )oiv-folded=([^;]*)/.exec(document.cookie) || [0, "side"])[1].split(".").filter(function (one) { return one && one !== name; });
     cookie("oiv-folded", (is ? now.concat(name) : now).join("."));
     widen();  // the room for the list is another now
   }

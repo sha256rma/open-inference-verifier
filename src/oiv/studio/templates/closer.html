@@ -1,0 +1,10 @@
+{% import "parts.html" as ui with context %}
+{% from "told.html" import prose, told, under with context %}
+{% macro written(flow) %}{% for item in flow %}{% if item.kind == "text" %}<div class="prose">{{ prose(item.blocks) }}</div>{% else %}<div class="did-open"><p class="did">{{ told(item) }}</p>{% if item.detail %}<div class="did-detail">{% for b in item.detail %}{{ under(b) }}{% endfor %}</div>{% endif %}</div>{% endif %}{% endfor %}{% endmacro %}
+<div class="closer-head">{{ ui.picture(s.tile.picture) }}<div><h2>{{ s.tile.after or s.tile.name }}</h2>{% if s.tile.size %}<p class="soft">{{ s.tile.size }}</p>{% endif %}</div><button class="icon-button" type="button" data-close aria-label="Close">{{ ui.icon("cross") }}</button></div>
+<div class="closer-body message">
+  {% if s.prompt %}<div class="closer-part"><h3>Prompt</h3><p class="question-text">{{ s.prompt }}</p></div>{% endif %}
+  {% if s.before %}<div class="closer-part"><h3>{{ "The error" if s.tile.after == "After an error" else "The edit" }}</h3>{{ written(s.before) }}</div>{% endif %}
+  <div class="closer-part"><h3>{{ "What came next" if s.before else "What the model did" }}</h3>{{ written(s.flow) }}</div>
+</div>
+{% if picks %}<div class="closer-foot"><button class="button main" type="button" data-pick="{{ s.tile.id }}">Pick this sample</button></div>{% endif %}

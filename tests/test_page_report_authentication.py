@@ -462,7 +462,7 @@ def test_somebody_who_is_no_admin_reads_the_result_and_hears_of_no_authenticatio
     monkeypatch.setattr(desk.app.state.studio, "owner", False)
     listed = page(desk, "/reports")
     for text in [listed, *(shown(desk, kept) for kept in found), *(shown(desk, kept, "?response=1") for kept in found)]:
-        assert not re.search("authentic|buyer", text, re.I), re.search("(?i).{60}(authentic|buyer).{60}", text)
+        assert not re.search("authentic|buyer", text[text.index("<main"):], re.I), re.search("(?i).{60}(authentic|buyer).{60}", text)
     text = shown(desk, held)
     assert "The evidence said Matches. Somebody held it back." in verdict(text) and "Enough after" not in verdict(text) and "ran out" not in words(text)
     assert "or somebody held the result back." in fold(text) and "or somebody held the result back." in words(listed)

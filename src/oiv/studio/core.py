@@ -36,12 +36,17 @@ FORM = 200_000  # characters of a form, which is more than any page here sends
 # The pages in the sidebar, by the name a page gives itself: its address, its label, its icon and the step it shows.
 PLACES = {
     "sessions": ("/", "Sessions", "sessions", "Audit and prove"),
+    "authenticate": ("/authenticate", "Authenticate", "loupe", "Audit"),
+}
+# The quieter pages at the foot of it, in the same shape.
+FOOT = {
     "live": ("/live", "Guardrails", "lock", "Pay"),
     "reports": ("/reports", "Reports", "report", "Report"),
+    "settings": ("/settings", "Keys", "key", ""),
 }
 # The pages for the owner alone, which the config turns on with admin, in the same shape.
 ADMIN = {
-    "authenticate": ("/authenticate", "Authenticate", "loupe", "Audit"),
+    "requests": ("/requests", "Requests", "target", "Audit"),
     "models": ("/models", "Hot models", "rise", ""),
     "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
     "attack": ("/attack", "Attack", "target", "Attack"),
@@ -145,7 +150,7 @@ class Studio:
         self._proxies: dict[str, ProxyDb | None] = {}
         self._templates = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True, undefined=StrictUndefined,
                                       trim_blocks=True, lstrip_blocks=True)
-        self._templates.globals.update(version=_version(), places=PLACES, words=words)
+        self._templates.globals.update(version=_version(), places=PLACES, foot=FOOT, words=words)
 
     @property
     def home(self) -> Home:
@@ -252,7 +257,7 @@ class Studio:
         cookies = request.cookies
         # Without a cookie the theme is left out, and the page follows what the system is set to.
         frame = {"place": place, "title": title, "theme": theme if (theme := cookies.get("oiv-theme")) in ("light", "dark") else "",
-                 "folded": {part for part in cookies.get("oiv-folded", "").split(".") if part}, "stale": words.shown(self.now().stale),
+                 "folded": {part for part in cookies.get("oiv-folded", "side").split(".") if part}, "stale": words.shown(self.now().stale),
                  "address": request.url.path, "admin": self.admin(), "owned": self.owned()}
         # Stored text can hold half of a two-part character, and a page with one in it cannot be sent.
         return HTMLResponse(whole_text(self._templates.get_template(template).render(frame=frame, **context)), status_code=status)

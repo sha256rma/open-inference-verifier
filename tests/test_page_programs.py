@@ -14,7 +14,7 @@ from studio_kit import page, part, session_id, start, words
 from test_authentication import MESSAGES, message_session
 from test_authentication_programs import add, open_air  # noqa: F401  (open_air is used by itself)
 from test_guide import line, written
-from test_page_authenticate import boxes, more, post, right, run
+from test_page_requests import boxes, more, post, right, run
 from test_page_report_authentication import table, told, verdict, write
 
 UNEVEN = "'differs': 1 + line['n'] % 3 / 10, 'matches': 1 / (1 + line['n'] % 3 / 10)"  # a program whose responses differ in how far they move it
@@ -95,7 +95,7 @@ def test_a_program_stands_among_the_mechanisms_with_its_line(world):
     add(world, share=0.25)
     add(world, id="glow-test", gives="note", cost="about a minute")
     desk = start(world, admin=True)
-    text = right(page(desk, f"/authenticate/{send(desk)}"))
+    text = right(page(desk, f"/requests/{send(desk)}"))
     said = rows(text)
     assert list(said)[:2] == [SCALE, "lamp-test"], "those that decide come first"
     assert said["lamp-test"] == "Lamp test How warm the words are. Decides at 26 decibans Reads 40 of 40. This computer, free."
@@ -111,9 +111,9 @@ def test_a_program_waits_until_somebody_ticks_it(world):
     desk = start(world, admin=True)
     id, own = send(desk), dict.fromkeys(["token-count", "first-token"], (True, True))
     waits = dict.fromkeys(["lamp-test", "glow-test"], (False, True))
-    assert boxes(right(page(desk, f"/authenticate/{id}"))) == {SCALE: (True, True), **own, **waits}
+    assert boxes(right(page(desk, f"/requests/{id}"))) == {SCALE: (True, True), **own, **waits}
     assert boxes(right(run(desk, id, SCALE, *own))) == waits
-    ready = boxes(right(page(desk, f"/authenticate/{messages(desk)}")))
+    ready = boxes(right(page(desk, f"/requests/{messages(desk)}")))
     assert {name for name, box in ready.items() if box == (True, True)} == {"lamp-test", "glow-test"}
 
 
@@ -134,9 +134,9 @@ def test_two_text_audits_have_one_line_together(world):
 def test_no_line_is_told_where_one_mechanism_decides(world):
     add(world, gives="note")
     desk = start(world, admin=True)
-    text = page(desk, f"/authenticate/{send(desk)}")
+    text = page(desk, f"/requests/{send(desk)}")
     assert "Decides at" not in text
-    alone = rows(right(page(desk, f"/authenticate/{messages(desk)}")))
+    alone = rows(right(page(desk, f"/requests/{messages(desk)}")))
     assert alone["lamp-test"].endswith("Note Reads 12 of 12. This computer, free.") and alone[SCALE].endswith("Decides The reference holds none of these prompts.")
 
 
@@ -187,11 +187,11 @@ def test_an_opened_response_tells_the_same_move_as_its_row(world):
     desk = start(world, admin=True)
     id = send(desk)
     run(desk, id, "lamp-test")
-    before = page(desk, f"/authenticate/{id}/responses/3")
-    move = moves(page(desk, f"/authenticate/{id}"))[3]
+    before = page(desk, f"/requests/{id}/responses/3")
+    move = moves(page(desk, f"/requests/{id}"))[3]
     assert f"{move} decibans" in words(before) and "The real model" not in before, "the text audit has not read it yet"
     assert moves(run(desk, id, SCALE))[3] == move and book(desk).load(id).leading["mechanism"] == "lamp-test"
-    opened = page(desk, f"/authenticate/{id}/responses/3?run=2")
+    opened = page(desk, f"/requests/{id}/responses/3?run=2")
     assert f"{move} decibans" in words(opened) and "The real model" in opened and opened.count("decibans") == 1
 
 
@@ -206,9 +206,9 @@ def test_a_run_that_goes_on_shows_the_mechanism_closest_to_its_line(world):
         """The page while the text audit stands there."""
         live = [] if value is None else [{"name": "Text audit", "method": SCALE, "outcome": "not-enough", "value": value, "mark": 23.0103, "unit": "points", "answers": 2,
                                           "detail": {"trail": [4.0, value]}, "why": "", "mechanism": SCALE}]
-        job = Job("authenticate", id, said="Reading the responses", view={"found": {SCALE: live} if live else {}, "answers": 2, "total": 40, "chosen": {SCALE}})
+        job = Job("requests", id, said="Reading the responses", view={"found": {SCALE: live} if live else {}, "answers": 2, "total": 40, "chosen": {SCALE}})
         desk.app.state.studio.jobs._jobs[job.id] = job
-        return right(page(desk, f"/authenticate/{id}?run={job.id}"))
+        return right(page(desk, f"/requests/{id}?run={job.id}"))
 
     assert lamp["value"] == pytest.approx(-13.4, abs=0.1) and drawn(going(None)) == drawn(going(9.0)) == way(lamp)
     text = going(16.0)
@@ -262,7 +262,7 @@ def test_a_mechanism_of_the_guide_that_a_program_runs_leaves_the_list(world):
     listing(world, "lamp-test", "glow")
     add(world)
     desk = start(world, admin=True)
-    text = page(desk, f"/authenticate/{send(desk)}")
+    text = page(desk, f"/requests/{send(desk)}")
     assert "1 more mechanism" in words(more(text)) and re.findall(r'data-key="guide-([^"]+)"', text) == ["glow"] and "lamp-test" in rows(right(text))
     table = page(desk, "/mechanisms?tab=guide")
     assert "Not here yet 1" in words(table) and "The glow" in words(table) and "The lamp-test" not in words(table)
@@ -272,7 +272,7 @@ def test_a_guide_whose_mechanisms_all_run_shows_no_list(world):
     listing(world, "lamp-test")
     add(world)
     desk = start(world, admin=True)
-    assert 'data-key="guide"' not in page(desk, f"/authenticate/{send(desk)}")
+    assert 'data-key="guide"' not in page(desk, f"/requests/{send(desk)}")
     text = page(desk, "/mechanisms?tab=guide")
     assert "Not here yet" not in words(text) and 'data-key="lamp-test"' in text, "the address of the empty list leads to the table"
 
@@ -282,10 +282,10 @@ def test_a_secret_in_the_words_of_a_program_is_masked(world):
     add(world, name=f"Lamp {secret}", looks_for=f"Warm {secret}", cost=secret)
     desk = start(world, admin=True)
     id = send(desk)
-    for text in (page(desk, f"/authenticate/{id}"), run(desk, id, "lamp-test")):
+    for text in (page(desk, f"/requests/{id}"), run(desk, id, "lamp-test")):
         assert "lamp-test" in rows(right(text)) and secret not in text
     book(desk).end(id, UNCLEAR, desk.app.state.studio.reports)
-    assert secret not in page(desk, f"/authenticate/{id}")
+    assert secret not in page(desk, f"/requests/{id}")
 
 
 # the table of all mechanisms -----------------------------------------------------------------
@@ -314,8 +314,8 @@ def test_only_the_admin_finds_a_program(world):
     add(world)
     client = start(world)
     session = session_id(client, "audit1", "wl_node_same1")
-    assert client.get("/mechanisms").status_code == 404 and client.get("/authenticate").status_code == 404
-    assert not [path for path in ("/", f"/sessions/{session}", "/reports") if "Lamp test" in page(client, path)]
+    assert client.get("/mechanisms").status_code == 404 and client.get("/requests").status_code == 404
+    assert not [path for path in ("/", f"/sessions/{session}/verify", "/reports") if "Lamp test" in page(client, path)]
 
 
 # the report ----------------------------------------------------------------------------------

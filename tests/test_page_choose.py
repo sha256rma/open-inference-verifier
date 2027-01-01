@@ -17,9 +17,9 @@ from oiv.sessions import opencode
 from oiv.sessions.probe_runs import load_turns
 from oiv.studio import words as said_by_oiv
 from oiv.studio.pages import reports as report_pages
-from oiv.studio.pages.sessions import places, ranges
+from oiv.studio.pages.verification import places, ranges
 from oiv.verify import SCALE, UNCLEAR
-from studio_kit import page, part, session_id, start, words
+from studio_kit import ALL, page, part, session_id, start, words
 from test_opencode import Database, text, tool
 from test_page_proofs import made as with_a_proof, proof_of
 from test_proofs import world as proofs_world  # noqa: F401
@@ -75,7 +75,7 @@ def coding(tmp_path):
 def late(client, name, records):
     """Adds a session to the made-up audit and returns its id."""
     write_jsonl(client.app.state.studio.config_path.parent / "runs" / "late" / f"fp8_{name}.jsonl", records)
-    page(client, "/")  # the next page finds the new file
+    page(client, ALL)  # the next page finds the new file
     return session_id(client, "late", f"fp8_{name}")
 
 
@@ -114,7 +114,7 @@ def seen(piece):
 
 def choosing(client, chosen, count=""):
     """The whole page while somebody chooses, and its pane."""
-    whole = page(client, f"/sessions/{chosen}?choose={count}")
+    whole = page(client, f"/sessions/{chosen}/verify?choose={count}")
     return whole, part(whole, "Authentication")
 
 
@@ -131,7 +131,7 @@ def addresses(whole):
 def send(client, chosen, picked, **more):
     """Presses the button and returns the newest request of the session."""
     answer = client.post(f"/sessions/{chosen}/send", data={"picked": picked, **more}, follow_redirects=False)
-    assert (answer.status_code, answer.headers["location"]) == (303, f"/sessions/{chosen}")
+    assert (answer.status_code, answer.headers["location"]) == (303, f"/sessions/{chosen}/verify")
     return book(client).of(chosen)
 
 
@@ -146,30 +146,30 @@ def end(client, kept, outcome):
 
 # the way in ------------------------------------------------------------------------------------
 def test_a_session_can_be_sent_from_under_the_button_that_verifies_it(reading, forty):
-    pane = part(page(reading, f"/sessions/{forty}"), "Verification")
-    assert re.findall(r'<a class="button[^"]*" href="([^"]*)">Send for authentication</a>', pane) == [f"/sessions/{forty}?choose=100"]
+    pane = part(page(reading, f"/sessions/{forty}/verify"), "Verification")
+    assert re.findall(r'<a class="button[^"]*" href="([^"]*)">Send for authentication</a>', pane) == [f"/sessions/{forty}/verify?choose=100"]
     said = words(pane)
     assert said.index("Verify inference") < said.index("It sends nothing.") < said.index("Send for authentication")
 
 
 def test_a_session_that_no_mechanism_fits_can_still_be_sent(reading):
-    said = words(part(page(reading, f"/sessions/{session_id(reading, 'audit_thinking', 'wl_node_same0')}"), "Verification"))
+    said = words(part(page(reading, f"/sessions/{session_id(reading, 'audit_thinking', 'wl_node_same0')}/verify"), "Verification"))
     assert "Verify inference" not in said and "Send for authentication" in said, "it holds 10 responses, the fewest a request takes"
 
 
 def test_a_session_with_too_few_responses_that_came_back_says_how_many_it_takes(client):
     nine = late(client, "nine", [line("t1-fruit", "Pear", ts=LATE + n) for n in range(9)] + [line("t1-fruit", "", status=502, ts=LATE + 9)])
     for chosen, holds in ((session_id(client, None, "gamma"), 3), (nine, 9)):
-        plain = page(client, f"/sessions/{chosen}")
-        assert "Send for authentication" not in plain and page(client, f"/sessions/{chosen}?choose=10") == plain
+        plain = page(client, f"/sessions/{chosen}/verify")
+        assert "Send for authentication" not in plain and page(client, f"/sessions/{chosen}/verify?choose=10") == plain
         assert words(part(plain, "Verification")).endswith(f"An authentication takes at least 10 responses. This session holds {holds}.")
 
 
 def test_a_response_with_a_proof_cannot_be_sent(tmp_path, proofs_world):  # noqa: F811
     client = with_a_proof(tmp_path)
     chosen = proof_of(client).id
-    plain = page(client, f"/sessions/{chosen}")
-    assert "Verify inference" in plain and "uthentication" not in words(plain) and page(client, f"/sessions/{chosen}?choose=10") == plain
+    plain = page(client, f"/sessions/{chosen}/verify")
+    assert "Verify inference" in plain and "uthentication" not in words(plain) and page(client, f"/sessions/{chosen}/verify?choose=10") == plain
     assert send(client, chosen, "0-9") is None
 
 
@@ -178,7 +178,7 @@ def test_the_way_in_waits_while_a_verification_runs(client, some):
     jobs.threaded = True
     job = jobs.start("verify", some, lambda job: done.wait(30))
     try:
-        assert "Send for authentication" not in page(client, f"/sessions/{some}?run={job.id}")
+        assert "Send for authentication" not in page(client, f"/sessions/{some}/verify?run={job.id}")
     finally:
         done.set()
 
@@ -190,7 +190,7 @@ def test_a_pick_stands_ready_so_that_one_press_sends_it(reading):
     assert field(pane, "choose") == "100" and numbers(field(pane, "picked")) == sorted(drawn(reading, chosen, 100))
     assert f'method="post" action="/sessions/{chosen}/send"' in pane and " disabled" not in pane
     assert re.fullmatch(r"Authentication Responses (Pick )?Send 100 responses OIV picked these at random\. Nothing leaves this computer\. Cancel", seen(pane))
-    assert f'href="/sessions/{chosen}">Cancel</a>' in pane
+    assert f'href="/sessions/{chosen}/verify">Cancel</a>' in pane
     assert "Verify inference" not in whole and 'name="mechanism"' not in whole
     assert re.search(r'<input type="number" name="choose"[^>]* autocomplete="off"', pane), "a browser that goes back would put an older number beside this pick"
 
@@ -220,14 +220,14 @@ def test_a_pick_of_everything_is_not_called_a_pick_at_random(client, some):
 def test_a_change_of_the_list_leaves_the_pick_open(reading, forty):
     shows = lambda whole: re.search(r'(?s)<form class="shows".*?</form>', whole)[0]
     assert '<input type="hidden" name="choose" value="12">' in shows(choosing(reading, forty, 12)[0])
-    assert 'name="choose"' not in shows(page(reading, f"/sessions/{forty}"))
+    assert 'name="choose"' not in shows(page(reading, f"/sessions/{forty}/verify"))
 
 
 def test_the_keyboard_starts_beside_the_button_and_not_before_every_prompt(reading, forty):
     """The page puts the keyboard on the element that names itself a heading. A long session has over a hundred stops before its button."""
     headings = lambda whole: re.findall(r"<(h\d)[^>]* data-heading>([^<]*)<", whole)
     assert headings(choosing(reading, forty, 12)[0]) == [("h2", "Authentication")]
-    assert headings(page(reading, f"/sessions/{forty}")) == [("h1", "Other2")]
+    assert headings(page(reading, f"/sessions/{forty}/verify")) == [("h1", "Other2")]
 
 
 # the boxes -------------------------------------------------------------------------------------
@@ -238,7 +238,7 @@ def test_each_prompt_has_a_box_and_says_how_many_of_its_responses_the_pick_holds
     for said, behind in found:
         assert said.endswith(f" {len(picked & set(behind))} of 8"), said
     assert len(re.findall(r'<label class="pickbox" hidden><input type="checkbox" data-places="[\d,-]+" aria-label="Responses to [^"]+"></label>', whole)) == 5
-    assert " of 8" not in words(page(reading, f"/sessions/{forty}")) and "pickbox" not in page(reading, f"/sessions/{forty}")
+    assert " of 8" not in words(page(reading, f"/sessions/{forty}/verify")) and "pickbox" not in page(reading, f"/sessions/{forty}/verify")
 
 
 def test_what_did_not_come_back_has_no_box(client):
@@ -268,7 +268,7 @@ def test_a_long_session_takes_no_more_elements_than_a_short_one(client):
 def test_a_session_ten_times_as_long_as_usual_opens_in_no_time(tmp_path):
     client = start(build_audit_world(tmp_path / "world", wide=True), admin=True)
     chosen = late(client, "long", many(80, EVERY))
-    page(client, f"/sessions/{chosen}")
+    page(client, f"/sessions/{chosen}/verify")
     began = time.perf_counter()
     whole, pane = choosing(client, chosen, 100)
     took = time.perf_counter() - began
@@ -398,7 +398,7 @@ def test_the_messages_of_a_coding_session_can_be_sent(coding):
 @pytest.mark.parametrize("picked", ["x", "1-", "-1", "1--3", "1,,2", "1,", ",1", "0-9 ", "1-2-3", "9-0", "1.5", "+1", "\u0661", "0-9\n", "0x10", "1e3", "9" * 5000, "0-" + "9" * 30])
 def test_a_choice_that_makes_no_sense_is_refused_in_a_sentence(reading, forty, picked):
     assert send(reading, forty, picked) is None
-    assert "OIV could not read your choice. Choose again." in words(page(reading, f"/sessions/{forty}"))
+    assert "OIV could not read your choice. Choose again." in words(page(reading, f"/sessions/{forty}/verify"))
 
 
 @pytest.mark.parametrize("picked, why", [
@@ -409,9 +409,9 @@ def test_a_choice_that_makes_no_sense_is_refused_in_a_sentence(reading, forty, p
 def test_a_choice_that_cannot_go_out_is_refused_at_once(reading, forty, picked, why):
     began = time.perf_counter()
     assert send(reading, forty, picked) is None and time.perf_counter() - began < 1
-    pane = part(page(reading, f"/sessions/{forty}"), "Session")
+    pane = part(page(reading, f"/sessions/{forty}/verify"), "Session")
     assert re.search(r'<p class="trouble" role="alert">([^<]*)</p>', pane)[1] == why
-    assert "trouble" not in part(page(reading, f"/sessions/{forty}"), "Session"), "it is told once"
+    assert "trouble" not in part(page(reading, f"/sessions/{forty}/verify"), "Session"), "it is told once"
 
 
 def test_places_and_ranges_say_the_same():
@@ -423,8 +423,8 @@ def test_places_and_ranges_say_the_same():
 def test_a_session_waits_for_its_result_before_it_can_be_sent_again(client, some):
     first = send(client, some, "0-9")
     assert send(client, some, "10-19") == first and len(book(client).all()) == 1
-    assert "You sent responses of this session already. Wait for the result." in words(page(client, f"/sessions/{some}"))
-    assert page(client, f"/sessions/{some}?choose=20") == page(client, f"/sessions/{some}")
+    assert "You sent responses of this session already. Wait for the result." in words(page(client, f"/sessions/{some}/verify"))
+    assert page(client, f"/sessions/{some}/verify?choose=20") == page(client, f"/sessions/{some}/verify")
 
 
 def test_a_request_that_ended_while_the_buyer_chose_takes_no_more(client, some):
@@ -433,7 +433,7 @@ def test_a_request_that_ended_while_the_buyer_chose_takes_no_more(client, some):
     pane = choosing(client, some)[1]
     end(client, kept, UNCLEAR)
     assert field(pane, "request") == kept.id and send(client, some, field(pane, "picked"), request=kept.id).id == kept.id
-    assert "This authentication has ended." in words(page(client, f"/sessions/{some}")) and len(book(client).all()) == 1
+    assert "This authentication has ended." in words(page(client, f"/sessions/{some}/verify")) and len(book(client).all()) == 1
 
 
 def test_a_session_that_grew_while_the_pick_stood_ready_still_sends_a_pick_at_random(client):
@@ -460,9 +460,9 @@ def test_two_presses_at_the_same_moment_make_one_request(client, some, monkeypat
 
 
 def test_a_session_that_cannot_be_read_just_now_sends_nothing_and_says_why(client, some, monkeypatch):
-    monkeypatch.setattr("oiv.studio.pages.sessions.load_turns", lambda session: (_ for _ in ()).throw(PermissionError(13, "Permission denied")))
+    monkeypatch.setattr("oiv.studio.pages.verification.load_turns", lambda session: (_ for _ in ()).throw(PermissionError(13, "Permission denied")))
     assert send(client, some, "0-9") is None
-    whole = page(client, f"/sessions/{some}?choose=10")
+    whole = page(client, f"/sessions/{some}/verify?choose=10")
     assert "OIV could not read this session." in words(whole) and "Send for authentication" not in whole and 'name="picked"' not in whole
     assert client.post("/sessions/none/send", data={"picked": "0-9"}).status_code == 404
 
@@ -470,14 +470,14 @@ def test_a_session_that_cannot_be_read_just_now_sends_nothing_and_says_why(clien
 # what became of it -----------------------------------------------------------------------------
 def test_the_buyer_sees_what_went_out_and_when_and_nothing_of_the_reading(client, some):
     kept = run(client, send(client, some, "0-29"))
-    whole = page(client, f"/sessions/{some}")
+    whole = page(client, f"/sessions/{some}/verify")
     assert kept.position is not None and words(part(whole, "Authentication")) == f"You sent 30 responses for authentication. {said_by_oiv.when(kept.at)}"
     assert "Send for authentication" not in whole and "Verify inference" in whole
     assert whole.index('aria-label="Verification"') < whole.index('aria-label="Authentication"') < whole.index("Verify inference")
 
 
 def test_the_page_asks_again_until_the_result_is_there(client, some):
-    lives = lambda: re.search(r'<section [^>]*aria-label="Authentication"[^>]*>', page(client, f"/sessions/{some}"))[0].count("data-live=")
+    lives = lambda: re.search(r'<section [^>]*aria-label="Authentication"[^>]*>', page(client, f"/sessions/{some}/verify"))[0].count("data-live=")
     kept = send(client, some, "0-9")
     assert lives() == 1
     book(client).ask(kept.id, 5)
@@ -489,9 +489,9 @@ def test_the_page_asks_again_until_the_result_is_there(client, some):
 def test_a_call_for_more_responses_names_the_number_and_leads_to_a_pick_of_that_size(client, some):
     first = send(client, some, field(choosing(client, some, 20)[1], "picked"))
     book(client).ask(first.id, 12)
-    whole = page(client, f"/sessions/{some}")
+    whole = page(client, f"/sessions/{some}/verify")
     block = part(whole, "Authentication")
-    assert words(block) == "The authenticator needs 12 more responses. Choose 12 more" and f'href="/sessions/{some}?choose=12"' in block
+    assert words(block) == "The authenticator needs 12 more responses. Choose 12 more" and f'href="/sessions/{some}/verify?choose=12"' in block
     assert "Send for authentication" not in whole
     gone = [copy["index"] for copy in first.responses]
     for count in (12, ""):  # without a number the pick holds as many as somebody asked for
@@ -500,7 +500,7 @@ def test_a_call_for_more_responses_names_the_number_and_leads_to_a_pick_of_that_
     second = send(client, some, field(pane, "picked"))
     assert second.id == first.id and [len(sent) for sent in second.sent] == [20, 12] and second.state == au.OPEN
     assert (second.record[-1]["how"], second.record[-1]["of"]) == (au.AT_RANDOM, 20)
-    assert f"You sent 32 responses for authentication. {said_by_oiv.when(second.record[-1]['at'])}" in words(page(client, f"/sessions/{some}"))
+    assert f"You sent 32 responses for authentication. {said_by_oiv.when(second.record[-1]['at'])}" in words(page(client, f"/sessions/{some}/verify"))
 
 
 def test_what_went_out_already_has_no_box_and_says_so(client, some):
@@ -523,7 +523,7 @@ def test_a_message_that_went_out_already_says_so(coding):
     book(client).ask(send(client, chosen, "0-10").id, 1)
     whole, pane = choosing(client, chosen)
     assert rows(whole)[3] == ("Fix file 3. Sent", None) and rows(whole)[11] == ("Fix file 11. 2 calls", [11]) and "Send 1 response " in words(pane)
-    assert "The authenticator needs 1 more response. Choose 1 more" in words(page(client, f"/sessions/{chosen}"))
+    assert "The authenticator needs 1 more response. Choose 1 more" in words(page(client, f"/sessions/{chosen}/verify"))
 
 
 def test_a_row_that_was_open_before_a_sending_is_filled_anew_after_it(client, some):
@@ -534,23 +534,23 @@ def test_a_row_that_was_open_before_a_sending_is_filled_anew_after_it(client, so
 
 def test_a_session_that_holds_fewer_than_somebody_needs_offers_what_it_holds(client, some):
     book(client).ask(send(client, some, "0-29").id, 21)
-    block = part(page(client, f"/sessions/{some}"), "Authentication")
+    block = part(page(client, f"/sessions/{some}/verify"), "Authentication")
     assert words(block) == "The authenticator needs 21 more responses. This session holds 10 more. Choose 10 more" and "?choose=10" in block
     assert field(choosing(client, some)[1], "choose") == "10"
 
 
 def test_a_session_that_holds_none_says_so(client, some):
     book(client).ask(send(client, some, "0-39").id, 21)
-    whole = page(client, f"/sessions/{some}")
+    whole = page(client, f"/sessions/{some}/verify")
     assert words(part(whole, "Authentication")) == "The authenticator needs 21 more responses. This session holds no more responses."
-    assert "Send for authentication" not in whole and page(client, f"/sessions/{some}?choose=21") == whole
+    assert "Send for authentication" not in whole and page(client, f"/sessions/{some}/verify?choose=21") == whole
 
 
 def test_a_session_that_cannot_be_read_just_now_does_not_say_how_much_it_holds(client, some, monkeypatch):
     session = client.app.state.studio.workspace.session(some)
     book(client).ask(book(client).open(session, "Other2 via Hub", *au.sending(session, load_turns(session), set(), range(10))), 21)
-    monkeypatch.setattr("oiv.studio.pages.sessions.load_turns", lambda session: (_ for _ in ()).throw(PermissionError(13, "Permission denied")))
-    assert words(part(page(client, f"/sessions/{some}"), "Authentication")) == "The authenticator needs 21 more responses."
+    monkeypatch.setattr("oiv.studio.pages.verification.load_turns", lambda session: (_ for _ in ()).throw(PermissionError(13, "Permission denied")))
+    assert words(part(page(client, f"/sessions/{some}/verify"), "Authentication")) == "The authenticator needs 21 more responses."
 
 
 def test_a_request_that_somebody_broke_by_hand_is_passed_over(client, some):
@@ -559,12 +559,12 @@ def test_a_request_that_somebody_broke_by_hand_is_passed_over(client, some):
     held = json.loads(path.read_text(encoding="utf-8"))
     for step in ({"did": "asked", "count": "-3"}, {"did": "ended", "outcome": "<b>great</b>"}):
         path.write_text(json.dumps({**held, "record": [*held["record"], {"at": kept.at, **step}]}), encoding="utf-8")
-        whole = page(client, f"/sessions/{some}")
+        whole = page(client, f"/sessions/{some}/verify")
         assert 'aria-label="Authentication"' not in whole and "Send for authentication" in whole
 
 
 def test_while_the_authenticator_waits_the_way_on_is_the_one_dark_button(client, some):
-    dark = lambda: [words(one) for one in re.findall(r'(?s)<(?:a|button) class="button[^"]* main\b[^>]*>.*?</(?:a|button)>', part(page(client, f"/sessions/{some}"), "Verification"))]
+    dark = lambda: [words(one) for one in re.findall(r'(?s)<(?:a|button) class="button[^"]* main\b[^>]*>.*?</(?:a|button)>', part(page(client, f"/sessions/{some}/verify"), "Verification"))]
     assert dark() == ["Verify inference"]
     kept = send(client, some, "0-9")
     assert dark() == ["Verify inference"]
@@ -578,14 +578,14 @@ def test_the_result_comes_back_with_its_sentence_and_its_report(tmp_path):
     kept = run(client, send(client, chosen, field(choosing(client, chosen, 200)[1], "picked")))
     assert kept.outcome == "differs"
     report = client.app.state.studio.reports.load(end(client, kept, "differs"))
-    whole = page(client, f"/sessions/{chosen}")
+    whole = page(client, f"/sessions/{chosen}/verify")
     block = part(whole, "Authentication")
     assert words(block) == f"Authentication Differs {report_pages.read(report)['said']} Open the report"
     assert 'data-outcome="differs"' in block and f'href="/reports/{report["id"]}"' in block and "Last report" not in whole
     assert "Send for authentication" in whole
     again = send(client, chosen, "0-9")
-    assert again.id != kept.id and "You sent 10 responses for authentication." in words(page(client, f"/sessions/{chosen}"))
-    assert "Last report" in page(client, f"/sessions/{chosen}")
+    assert again.id != kept.id and "You sent 10 responses for authentication." in words(page(client, f"/sessions/{chosen}/verify"))
+    assert "Last report" in page(client, f"/sessions/{chosen}/verify")
 
 
 def test_a_result_that_somebody_held_back_shows_what_they_sent(tmp_path):
@@ -593,25 +593,25 @@ def test_a_result_that_somebody_held_back_shows_what_they_sent(tmp_path):
     chosen = session_id(client, "audit1", "fp8_other2")
     kept = run(client, send(client, chosen, field(choosing(client, chosen, 200)[1], "picked")))
     end(client, kept, UNCLEAR)
-    block = part(page(client, f"/sessions/{chosen}"), "Authentication")
+    block = part(page(client, f"/sessions/{chosen}/verify"), "Authentication")
     assert kept.outcome == "differs" and 'data-outcome="unclear"' in block and "Can\u2019t tell" in words(block)
 
 
 def test_a_report_that_is_gone_leaves_the_outcome_alone(client, some):
     kept = send(client, some, "0-9")
     client.app.state.studio.reports.forget(end(client, kept, UNCLEAR))
-    assert words(part(page(client, f"/sessions/{some}"), "Authentication")) == "Authentication Can\u2019t tell"
+    assert words(part(page(client, f"/sessions/{some}/verify"), "Authentication")) == "Authentication Can\u2019t tell"
 
 
 # without admin ---------------------------------------------------------------------------------
 def test_without_admin_no_page_names_links_or_answers_any_of_it(client, some):
     book(client).ask(send(client, some, "0-9").id, 5)
-    owned, address = page(client, f"/sessions/{some}"), addresses(choosing(client, some, 5)[0])[0]
+    owned, address = page(client, f"/sessions/{some}/verify"), addresses(choosing(client, some, 5)[0])[0]
     client.app.state.studio.owner = False
-    plain = page(client, f"/sessions/{some}")
-    assert "choose.js" in owned and "choose.js" not in plain and "uthentic" not in plain
-    assert page(client, f"/sessions/{some}?choose=5") == plain and "pickbox" not in page(client, address)
-    assert "uthentic" not in page(client, f"/sessions/{session_id(client, None, 'gamma')}"), "nor does it say that a session holds too few"
+    plain = page(client, f"/sessions/{some}/verify")
+    assert "choose.js" in owned and "choose.js" not in plain and "The authenticator needs" in owned and "The authenticator needs" not in plain
+    assert page(client, f"/sessions/{some}/verify?choose=5") == plain and "pickbox" not in page(client, address)
+    assert "An authentication takes" not in page(client, f"/sessions/{session_id(client, None, 'gamma')}/verify"), "nor does it say that a session holds too few"
     before, missing = book(client).of(some), client.post("/no/such/page")
     answer = client.post(f"/sessions/{some}/send", data={"picked": "10-14"}, follow_redirects=False)
     assert (answer.status_code, words(answer.text)) == (404, words(missing.text)) and book(client).of(some) == before

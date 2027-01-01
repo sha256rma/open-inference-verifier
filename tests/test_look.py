@@ -54,7 +54,14 @@ def test_the_two_colors_of_the_scale_are_the_only_ones():
     assert named["--toward-match"] == "light-dark(#257de0, #338ced)" and named["--toward-differ"] == "light-dark(#f47230, #e76624)"
     hues = {name for name, value in named.items() for color in re.findall(r"#([0-9a-fA-F]{6})", value)
             if max(int(color[i:i + 2], 16) for i in (0, 2, 4)) - min(int(color[i:i + 2], 16) for i in (0, 2, 4)) > 40}
-    assert hues == {*POLES, "--trouble"}, "everything else is a gray"
+    pictures = {name for name in named if name.startswith("--pic-")}
+    assert hues - pictures == {*POLES, "--trouble"}, "everything else is a gray"
+
+
+def test_only_pictures_and_what_shows_a_sample_wear_the_colors_of_pictures():
+    worn = {(sheet.name, selects.strip()) for sheet in SHEETS for selects, sets in rules(sheet.read_text(encoding="utf-8")) if "var(--pic-" in sets}
+    for name, selects in worn:
+        assert name in ("samples.css", "pick.css") and all(re.match(r"\.(pic|picture|print|shot|experimental)\b", one.strip()) for one in selects.split(",")), (name, selects)
 
 
 def test_a_button_of_the_browser_is_ink_like_everything_that_is_no_side_of_the_scale():

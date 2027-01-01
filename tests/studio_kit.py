@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 from oiv.studio.app import create_app
 
+ALL = "/?sort=updated"  # the first page with every session on it. Without a word in the address it shows coding sessions alone
+
 
 def start(root: Path, admin: bool = False, **options) -> TestClient:
     """A studio over the config in a folder. It reads and works before it answers, so nothing has to be waited for.

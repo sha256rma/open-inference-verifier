@@ -58,13 +58,13 @@ def test_a_model_known_from_a_proof_alone_is_not_offered_for_a_mechanism(client,
 
 
 def test_it_shows_the_question_the_answer_and_what_the_proof_is(client):
-    said = words(part(page(client, f"/sessions/{proof_of(client).id}"), "Session"))
+    said = words(part(page(client, f"/sessions/{proof_of(client).id}/verify"), "Session"))
     assert "Name one fruit." in said and "A ripe pear" in said and "Example Prover 1.0" in said
     assert "It shows how a proof is verified." in said and "0 prompts" not in said
 
 
 def test_it_can_be_verified_with_its_proof_and_with_nothing_else(client):
-    said = words(part(page(client, f"/sessions/{proof_of(client).id}"), "Verification"))
+    said = words(part(page(client, f"/sessions/{proof_of(client).id}/verify"), "Verification"))
     assert "Verify inference" in said and "Proof" in said and "sends nothing" in said and "None needed" not in said
     assert "Compared with the model you trust Its maker, or somebody else you trust, vouches for it." in said
     assert "Token count" not in said and "authenticated" not in said and "Matches" not in said and "Holds" not in said
@@ -72,7 +72,7 @@ def test_it_can_be_verified_with_its_proof_and_with_nothing_else(client):
 
 def test_a_config_that_names_no_fingerprints_is_told_what_to_add_before_anything_is_pressed(tmp_path, proofs_world):  # noqa: F811
     client = made(tmp_path, trusted=None)
-    said = words(part(page(client, f"/sessions/{proof_of(client).id}"), "Verification"))
+    said = words(part(page(client, f"/sessions/{proof_of(client).id}/verify"), "Verification"))
     assert "No trusted model named yet" in said and "Compared with the model you trust" not in said
     assert "Name it as trusted in your settings file." in said
     assert "Until then, a proof that holds reads Can\u2019t tell." in said and "Verify inference" in said
@@ -80,7 +80,7 @@ def test_a_config_that_names_no_fingerprints_is_told_what_to_add_before_anything
 
 def test_other_sessions_are_not_offered_a_proof(client):
     other = next(s for s in client.app.state.studio.workspace.sessions if s.kind != "proof")
-    assert "Example Prover" not in words(part(page(client, f"/sessions/{other.id}"), "Verification"))
+    assert "Example Prover" not in words(part(page(client, f"/sessions/{other.id}/verify"), "Verification"))
 
 
 ONE_ANSWER = "A proof speaks for this one response and says nothing about other responses of the same host."
@@ -163,7 +163,7 @@ def test_the_mechanism_is_in_the_table_and_can_be_switched_off(client):
     row = re.search(r'(?s)<tr data-key="(proof-\w+)">(.*?)</tr>', text)
     assert "Proof" in words(row[2]) and "Example Prover" in words(row[2]) and "model-x" in words(row[2])
     client.post(f"/mechanisms/{row[1]}/switch", data={})
-    panel = part(page(client, f"/sessions/{proof_of(client).id}"), "Verification")
+    panel = part(page(client, f"/sessions/{proof_of(client).id}/verify"), "Verification")
     assert re.search(r'name="mechanism" value="proof-\w+"(?! checked)', panel)
 
 

@@ -1,8 +1,8 @@
 /* The look every page shares. A page's own rules are in a file of the page's name.
 
-   The one thing with color is the scale: blue is toward "matches" and orange is toward "differs".
-   Everything else is ink on paper, so the scale is what a reader sees first. Words never wear
-   the two colors. A small sign beside a word does. */
+   Two things have color. One is the scale: blue is toward "matches" and orange is toward "differs".
+   The other is the picture of a sample, which has colors of its own. Everything else is ink on
+   paper. Words never wear the two colors of the scale. A small sign beside a word does. */
 
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 400; font-display: swap; src: url("fonts/atkinson-hyperlegible-next-latin-400.woff2") format("woff2"); }
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 600; font-display: swap; src: url("fonts/atkinson-hyperlegible-next-latin-600.woff2") format("woff2"); }
@@ -26,9 +26,27 @@
   --toward-differ: light-dark(#f47230, #e76624);
   --on-pole: #101317;  /* a sign drawn on either of the two colors */
   --trouble: light-dark(#b3261e, #f2857c);
+  --shade: #0d0f1275;  /* what lies over the page behind a window */
+  /* The colors of pictures, which stand for a sample the way a photo does. Nothing else wears them. */
+  --pic-night: light-dark(#1b2027, #0a0c0f);
+  --pic-night-ink: #f2f5f8;
+  --pic-night-soft: #8a97a6;
+  --pic-night-bad: #ff9d92;
+  --pic-paper: light-dark(#ffffff, #1f2329);
+  --pic-bar: light-dark(#4f5966, #aab3bf);
+  --pic-bar-soft: light-dark(#b0b7c1, #59616d);
+  --pic-key: light-dark(#7a5bd0, #b39bf3);
+  --pic-good: light-dark(#1f8a78, #58c4af);
+  --pic-gone: light-dark(#b4475f, #ee8ba0);
+  --pic-dream: light-dark(#f2effb, #221f2e);
+  --pic-dream-ink: light-dark(#8b7bc4, #9a8cd6);
+  --pic-note: light-dark(#fdf7e4, #28220f);
+  --pic-note-line: light-dark(#e5cf94, #5b4c22);
+  --pic-note-ink: light-dark(#97700f, #d9b45a);
   --round: 6px;
   --round-box: 10px;
   --side-width: 256px;
+  --list-width: minmax(228px, 17%);  /* the script puts a width in pixels here once somebody drags the list */
   --font: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Atkinson Hyperlegible Mono", ui-monospace, Menlo, Consolas, monospace;
 }
@@ -75,9 +93,10 @@ main:focus, h1:focus { outline: none; }
 .side > ul:first-child { margin-bottom: auto; }
 .side-foot { padding-top: 10px; border-top: 1px solid var(--line); }
 .side-admin { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.side-folded { --side-width: 60px; }
-.side-folded .side-label { display: none; }
-.side-folded .side a { justify-content: center; padding: 0; }
+/* Folded it is a slim rail. Each name stands small under its sign, so nobody has to guess what a sign means. */
+.side-folded { --side-width: 88px; }
+.side-folded .side { padding-inline: 6px; }
+.side-folded .side a { flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 6px 2px; font-size: 11.5px; line-height: 1.2; text-align: center; }
 main { min-width: 0; min-height: 0; overflow: auto; }
 .page { max-width: 1320px; padding: 28px 32px 56px; margin: 0 auto; }
 .banner { margin: 12px 16px 0; padding: 10px 14px; border: 1px solid var(--line-strong); border-left: 3px solid var(--trouble); border-radius: var(--round); background: var(--surface); }
@@ -279,9 +298,9 @@ th .info { margin-left: 6px; }
 .notice .lede + .said, .notice .lede + p { margin-top: 18px; }
 
 @media (max-width: 1080px) {
-  .body { --side-width: 60px; }
-  .side-label { display: none; }
-  .side a { justify-content: center; padding: 0; }
+  .body { --side-width: 88px; }
+  .side { padding-inline: 6px; }
+  .side a { flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 6px 2px; font-size: 11.5px; line-height: 1.2; text-align: center; }
   .guide { grid-template-columns: 1fr; }
   .guide-steps { border-right: 0; border-bottom: 1px solid var(--line); }
 }
