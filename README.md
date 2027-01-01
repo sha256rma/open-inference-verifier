@@ -16,18 +16,19 @@ local studio in your browser verifies the sessions you pick and can refuse calls
 fails. OIV is early work. [spec/threats.md](spec/threats.md) says what it leaves open.
 
 <p align="center">
-  <img src="docs/figures/studio-session.png" width="100%" alt="A session from OpenCode open in the studio after a press of Verify inference. The list on the left shows each session's name, project and first words. The middle shows the open message with its tool calls as plain lines. On the right the result reads Matches over a scale, where the pointer reached the upper line after 86 responses.">
+  <img src="docs/figures/studio-session.png" width="100%" alt="A coding session open in the studio. Cards in the middle show what its model did, such as commands, edits and responses. On the right a tray holds ten frames. Six of them are filled with small pictures of samples, and the other four say what they need, such as a long response.">
 </p>
 
-<sub>A session that was verified, on made-up data.</sub>
+<sub>Samples of a session on their way to an authentication, on made-up data.</sub>
 
 ## What you can do with it
 
 | | In the studio | What happens |
 |---|---|---|
-| Audit | Sessions | Open a past session and press Verify inference. |
-| Audit | Authenticate, for the admin | Read responses that a buyer sent and send a result back. |
-| Prove | Sessions | OIV verifies a host's proof against fingerprints from the model's maker or from somebody else you trust. |
+| Audit | Sessions | Pick samples of what a model did in a coding session. |
+| Audit | Authenticate | See the samples side by side, with the mechanisms that can read them. |
+| Audit | Requests, for the admin | Read responses that a buyer sent and send a result back. |
+| Prove | Sessions, for the admin | OIV verifies a host's proof against fingerprints from the model's maker or from somebody else you trust. |
 | Pay | Guardrails | OpenCode's calls go only to the cheapest host that passed. |
 | Report | Reports | Every verification leaves a report to open, download and print. |
 | Attest | Verification mechanisms, for the admin | Build a reference for a model from a source you trust. |
@@ -47,13 +48,17 @@ uv run oiv studio
 the example config to `~/.config/oiv/config.toml`, which lists OpenCode's conversations.
 
 1. Press a session card to open it.
-2. In the Verification pane, press Verify inference.
-3. The result reads Matches, Differs or Can't tell.
+2. Drag what the model did into the ten frames, or press the plus on a card.
+3. Press Authenticate. The next page shows your samples as pictures and lists the mechanisms.
+
+The mechanisms on that page do not run yet. To see a result today, turn on the admin pages, open a
+session, press Older view and press Verify inference. The result reads Matches, Differs or Can't
+tell.
 
 ## Sessions
 
-The sidebar shows Sessions, Guardrails and Reports. The config says where sessions lie, and OIV
-never changes them.
+The sidebar shows Sessions and Authenticate, with Guardrails, Reports and Keys at its foot. The
+config says where sessions lie, and OIV never changes them.
 
 | Adapter | What it reads |
 |---|---|
@@ -61,15 +66,32 @@ never changes them.
 | `opencode` | The conversations OpenCode saves on this machine. |
 | `proofs` | Responses that came with a proof ([spec/proofs.md](spec/proofs.md)). |
 
-One dropdown picks a platform, OpenCode, Routstr or OpenRouter, or All platforms. A
+The list shows coding sessions. Untick Coding to see all of them. One dropdown picks a platform, OpenCode, Routstr or OpenRouter, or All platforms. A
 `[[source]]` can name its `platform` ([spec/probe-runs.md](spec/probe-runs.md)). Another sorts
 by Last updated, Created or Name. Drag the list's edge to resize it. A card shows the session's
 name, its project and the start of its first message. The tag Active recently stays for 30
 minutes after the last change.
 
-In an opened message, each tool call reads as one plain line, such as Ran a command, Read or
-Edited. It opens to its details. Thinking folds under its first words. The model's text shows
-formatted.
+An open session shows each thing its model did as a card, under the prompt it belongs to. Press a
+card to read all of it. Buttons on top narrow the page down to one kind or one model. The tray on
+the right has ten frames, and each says which kind of sample it needs. Authenticate opens once
+every frame is full. You can add more samples, up to 40, and it costs the same.
+[spec/samples.md](spec/samples.md) says what fits each frame and why.
+
+A session that is not about code can be authenticated too. The page then says that this is
+experimental.
+
+<p align="center">
+  <img src="docs/figures/studio-authenticate.png" width="100%" alt="The Authenticate page. Ten samples stand in a grid as small pictures. Commands look like dark screens, code keeps its indents and thinking is a string of dots. A list on the right names the mechanisms under who can run them, and those that need an expert are red. The pointer rests on one of them, and the samples it does not read have faded.">
+</p>
+
+<sub>Ten samples on the Authenticate page, on made-up data.</sub>
+
+### Older view
+
+With `admin = true` in the config, a session links to its older view. In an opened message there,
+each tool call reads as one plain line, such as Ran a command, Read or Edited. It opens to its
+details. Thinking folds under its first words. The model's text shows formatted.
 
 The Verification pane holds one button, Verify inference. It says "Compared with" and the
 reference's own label. A result comes with Open the report. For an OpenCode session, OIV sends
@@ -176,14 +198,14 @@ Four pages serve the owner. They show only with `admin = true` under `[studio]` 
 Without it their addresses respond with "not found", and no page links to them. The admin also
 sees each mechanism and its switch in a session's Verification pane.
 
-### Authenticate
+### Requests
 
 A buyer can send responses of a session to somebody who knows what to look for. So far both
 work in one studio, for the admin alone, and no request leaves your machine.
 
-1. In a session, press Send for authentication. At least 10 responses go out. OIV picks them at
+1. In the older view of a session, press Send for authentication. At least 10 responses go out. OIV picks them at
    random unless you choose them by hand.
-2. The Authenticate page shows them sorted by kind, without the host's name. Turn on the
+2. The Requests page shows them sorted by kind, without the host's name. Turn on the
    mechanisms to run, and watch how far each response moves the pointer.
 3. Ask the buyer for more responses, or send the result that the evidence gives. You can hold a
    result back as Can't tell and never send another one.
@@ -327,7 +349,8 @@ these cases.
 - OIV sends nothing of your past sessions anywhere.
 - The studio keeps what you make in `~/.local/share/oiv`. Only the owner can read it. A report
   and a receipt hold no prompt and no response. A request for an authentication does hold prompts
-  and responses, the ones you sent.
+  and responses, the ones you sent. So does an authentication, which keeps the samples you
+  picked.
 - The cache folder (`~/.cache/oiv` unless the config says otherwise) keeps what OIV can work
   out again. It holds none of your prompts and responses. `oiv validate` saves its last table
   beside the database as `validation.txt`. The database and the table can be read by their
@@ -339,8 +362,9 @@ these cases.
 - The studio refuses requests to another host name and forms from another site, and loads
   nothing from elsewhere.
 - OIV masks secrets before it shows anything. It knows some by their shape. These are ecash
-  tokens (`cashuA...`), private keys (`nsec1...`) and API keys (`sk-...`). So are the
-  credentials after `Bearer` or `Basic` or an `Authorization` header, and the user and password
+  tokens (`cashuA...`), private keys (`nsec1...` and blocks that say `PRIVATE KEY`) and API keys
+  (`sk-...`). Tokens of services that programmers use are others. They start with `gh`,
+  `github_pat_`, `AKIA`, `xox`, `AIza` or `hf_`. So are the credentials after `Bearer` or `Basic` or an `Authorization` header, and the user and password
   inside an address. It knows others by their name, such as `token`, `api_key`,
   `authorization`, `mnemonic` or `password`. The name counts at any depth, in text that holds
   JSON and in a `name=value` pair. OIV masks a secret under a longer name, such as
@@ -391,6 +415,7 @@ goes on from the responses it has, and you pay for nothing twice.
 
 ## What is not built yet
 
+- The mechanisms on the Authenticate page. It lists them and runs none.
 - A reference from weights on your own GPU, collected by this program. Another program has to
   collect such responses.
 - A reference service. `oiv fetch` and the studio read from one.

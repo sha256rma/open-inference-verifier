@@ -8,6 +8,7 @@ import re
 import runpy
 import tomllib
 from collections import Counter
+from dataclasses import fields as fields_of
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -35,7 +36,7 @@ from test_programs import STEADY, made, run as run_program
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ["README.md", "spec/evidence.md", "spec/results.md", "spec/threats.md", "spec/reference.md", "spec/proofs.md", "spec/live.md",
-        "spec/authentication.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
+        "spec/authentication.md", "spec/samples.md", "spec/probe-runs.md", "spec/rules.md", "spec/reading.md"]
 PATH_KEYS = {"runs", "questions", "routes", "proxy_db", "path", "reference_run", "honest_runs", "rules", "cache", "data", "database", "verifier",
              "text_audit", "text_audit_honest", "first_token", "token_file", "files"}
 SERVICE = "References from a reference service"
@@ -229,6 +230,8 @@ def test_files_the_docs_point_at_exist():
         targets += [s for s in re.findall(r"`([^`\n]+)`", without_blocks(text))
                     if re.fullmatch(r"(?:spec|src|tests)/[\w./-]+|[\w.-]+\.(?:md|toml)", s)]
         for target in targets:
+            if target.startswith("https://arxiv.org/abs/"):  # a paper may be named with its address, and nothing else outside
+                continue
             assert not target.startswith("http"), (name, target)
             here = (ROOT / name).parent / target
             assert here.exists() or (ROOT / target).exists(), (name, target)
@@ -925,7 +928,7 @@ def test_the_readme_has_a_part_on_every_admin_page_and_says_which_file_holds_res
     assert len(ADMIN) == 4 and "Four pages serve the owner." in pages
     for _, label, _, _ in ADMIN.values():
         assert f"### {label}\n" in pages, label
-    assert f"| Audit | {ADMIN['authenticate'][1]}, for the admin |" in did
+    assert f"| Audit | {ADMIN['requests'][1]}, for the admin |" in did and "| Audit | Authenticate |" in did
     assert "`models` under `[studio]`" in pages and "opens no connection" in flat(pages)
     assert "A request for an authentication does hold prompts and responses, the ones you sent." in flat(part(readme, "Privacy"))
     assert "the two admin pages" not in readme
@@ -972,7 +975,8 @@ def test_no_doc_speaks_of_a_switch_a_page_or_a_result_that_is_gone():
 def test_the_readme_leads_with_the_studio_and_names_its_button_as_the_page_does():
     text = doc("README.md")
     start = part(text, "Quick start")
-    assert ">Verify inference</button>" in doc("src/oiv/studio/templates/sessions.html") and "press Verify inference" in start
+    assert ">Authenticate</button>" in doc("src/oiv/studio/templates/sessions.html") and "Press Authenticate." in start
+    assert ">Verify inference</button>" in doc("src/oiv/studio/templates/verification.html") and "press Verify inference" in flat(start)
     assert "uv run oiv studio" in start and "uv run oiv replay" not in start
     for page in ("Sessions", "Verification mechanisms", "Guardrails"):
         assert part(text, page), page
@@ -1184,3 +1188,18 @@ def test_the_spec_of_an_authentication_names_every_word_of_the_guide():
     for name in [*guide.TEXTS, *guide.MORE, "gives", "needs", guide.DECIDES, guide.NOTE]:
         assert f"`{name}`" in spec, name
     assert "`guide` under `[studio]`" in flat(spec) and "OIV runs none of them." in flat(spec)
+
+
+def test_the_page_on_samples_says_what_the_code_does():
+    from oiv import catalog, samples
+    from oiv.studio.pages.sessions import HINTS
+    text = doc("spec/samples.md")
+    counted = {name: int(cells[0]) for name, cells in table(part(text, "The ten frames"), "Frame").items()}
+    assert counted == {samples.NAMES[kind]: samples.FRAMES.count(kind) for kind in samples.FRAMES}
+    said = flat(part(text, "The ten frames"))
+    assert f"takes {samples.LEAST} samples or more" in said and f"up to {samples.MOST} in all" in said and f"{samples.WORDS} words or more" in said and f"a script of {samples.SCRIPT} lines or more" in said
+    assert HINTS[samples.LONG] == f"{samples.WORDS} words or more"
+    listed = {who: cells[0] for who, cells in table(part(text, "The mechanisms on the list"), "Who").items()}
+    assert listed == {name: ", ".join(one.name for one in catalog.CATALOG if one.where == where) for where, name, _ in catalog.GROUPS}
+    fields = re.findall(r"(?m)^\| ((?:`\w+`(?:, )?)+) \|", part(text, "What OIV keeps"))
+    assert re.findall(r"`(\w+)`", " ".join(fields)) == [field.name for field in fields_of(samples.Set)]

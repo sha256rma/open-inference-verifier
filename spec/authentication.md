@@ -1,4 +1,4 @@
-# Authentications
+# Requests for an authentication
 
 A buyer who doubts a host can send some of its responses to somebody who knows what to look
 for. That person, the authenticator, picks the mechanisms, weighs the evidence and sends a
@@ -9,7 +9,7 @@ request leaves that machine.
 
 ## What the buyer sends
 
-A session holds a link, Send for authentication. A request needs at least 10 responses. 100
+The older view of a session holds a link, Send for authentication. A request needs at least 10 responses. 100
 stand ready at first, and at most 300 go out at once.
 
 OIV picks those that stand ready at random. It starts with the prompts that a mechanism can
@@ -52,7 +52,7 @@ buyer typed and what a tool read from their files.
 
 ## What the authenticator does
 
-The Authenticate page names the model that the responses claim to come from. It names neither
+The Requests page names the model that the responses claim to come from. It names neither
 the host nor the session. It sorts the responses by kind, and each one opens.
 
 1. Turn on the mechanisms to run. Each row says how many of the responses that mechanism can
@@ -94,7 +94,7 @@ request ends at Can't tell.
 ## The guide
 
 An authenticator knows more ways to look at a response than OIV can run. `guide` under
-`[studio]` in the config names a file that lists them. The Authenticate page shows that list
+`[studio]` in the config names a file that lists them. The Requests page shows that list
 under the mechanisms of OIV. It says how many of the sent responses hold what each one needs.
 Verification mechanisms shows the list as a table. OIV runs none of them. One leaves the list
 once the config names a program with its `id`.
@@ -167,7 +167,7 @@ and no other file can add one.
 | `gives` | `decides` or `note` |
 | `share` | its part of the 1 in 100, over 0 and under 1. A larger share brings its line closer. Only a program that decides has one |
 | `needs` | what a response has to hold, in the words of the guide. The usual is `text` |
-| `looks_for`, `cost` | what the Authenticate page says about it |
+| `looks_for`, `cost` | what the Requests page says about it |
 | `minutes` | how long it may take. The usual is 10 and the most is 1440 |
 
 The shares of the programs for one model add up to less than 1. The text audit takes the rest.
@@ -262,7 +262,7 @@ no network. It cannot write outside the folder, which is gone by then.
 
 The studio keeps one JSON file for each request, `authentications/<id>.json` in its data folder.
 Only its owner can read the file. It holds the copies and with them every prompt and response
-that went out. Delete on the Authenticate page removes it.
+that went out. Delete on the Requests page removes it.
 
 | Field | What it holds |
 |---|---|
@@ -275,7 +275,7 @@ that went out. Delete on the Authenticate page removes it.
 | `record` | every step, the oldest first |
 | `parts`, `references` | what each mechanism found in its last run and what OIV compared with, as in a report ([results.md](results.md)) |
 | `report` | the id of the report once the request ended |
-| `buyer` | the session, its source, its host, when it began and the hash of its file. The Authenticate page never shows them |
+| `buyer` | the session, its source, its host, when it began and the hash of its file. The Requests page never shows them |
 
 ### The record
 
