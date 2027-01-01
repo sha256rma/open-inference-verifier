@@ -17,7 +17,7 @@
 .roll-title p { font-size: 13.5px; }
 .roll-older { font-size: 13px; }
 .chips { display: flex; gap: 5px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.only { flex-basis: 100%; }
+.only { flex-basis: 100%; flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 12.25px; font-weight: 600; text-decoration: none; }
 .chip span { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
 .chip:hover { background: var(--hover); }
