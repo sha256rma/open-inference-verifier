@@ -37,6 +37,10 @@ Testing (Gao, Liang and Guestrin, 2025). That work tests two whole samples again
 other. It finds that the maximum mean discrepancy under a simple string kernel works well.
 This scale reads one response at a time, so it can stop as soon as the evidence is enough.
 
+Zhu and others (2025) published the use of ranks before this program did. Their test ranks a
+host's responses against those of the real model, and the ranks spread evenly when both behave the
+same. They run the real model on a machine of their own. OIV reads a stored reference in its place.
+
 ## How a place becomes points
 
 Two things can be true of a host. It may serve what the reference's source serves, and then
@@ -302,4 +306,8 @@ Jean Ville. Etude Critique de la Notion de Collectif. Thesis, 1939.
 
 Irena Gao, Percy Liang and Carlos Guestrin. Model Equality Testing: Which Model Is This API
 Serving? ICLR 2025.
+
+Xiaoyuan Zhu, Yaowen Ye, Tianyi Qiu, Hanlin Zhu, Sijun Tan, Ajraf Mannan, Jonathan Michala,
+Raluca Ada Popa and Willie Neiswanger. Auditing Black-Box LLM APIs with a Rank-Based Uniformity
+Test. arXiv 2506.06975, 2025.
 ```
