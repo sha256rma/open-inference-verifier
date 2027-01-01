@@ -242,7 +242,7 @@ class Sets:
         wanted = frames([one for one in held if (one.model, one.provider) in ways])
         empty = next((kind for kind, at in zip(wanted, place(picked, wanted)) if at is None), None)
         if empty:
-            raise Refused(f"One frame is still empty: {NAMES[empty]}.")
+            raise Refused(f'The frame "{NAMES[empty]}" is still empty.')
         now = time.time()
         made = f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}-{secrets.token_hex(3)}"
         ((model, provider),) = ways

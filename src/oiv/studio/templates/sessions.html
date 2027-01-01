@@ -50,7 +50,7 @@
           </ul>
         </section>
       {% else %}
-        {% if total %}<p class="soft none">{% if not coding %}No session fits. Change the choices above.{% elif shown %}No coding sessions from here. Show all platforms, or untick Coding.{% else %}No coding sessions yet. Untick Coding to see all {{ words.number(total) }}.{% endif %}</p>{% endif %}
+        {% if total %}<p class="soft none">{% if not coding %}No session fits. Change the choices at the top.{% elif shown %}No coding sessions from here. Show all platforms, or untick Coding.{% else %}No coding sessions yet. Untick Coding to see all {{ words.number(total) }}.{% endif %}</p>{% endif %}
       {% endfor %}
       </div>
     </div>

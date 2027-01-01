@@ -37,20 +37,20 @@ A coding session shows more than text. It shows what the model decides to do.
 
 - **Tool calls.** AgentProv tells models apart by the tool they pick when several would do. It
   caught all 630 swapped pairs it was tried on. A prompt that the provider had added misled it in
-  7% of cases, and it misled two tests that read text in 53% and 67%
+  7% of cases. The same kind of prompt misled two tests that read text in 53% and 67%
   ([Wang et al.](https://arxiv.org/abs/2609.00052)).
-- **After an edit and after an error.** LIDAR names the model behind a coding agent, OpenCode
-  among them, by how it tests its changes, recovers from a failure and settles a conflict. It was
-  right in 91% to 99% of cases among 24 known models, with tasks made for the purpose
-  ([Wang et al.](https://arxiv.org/abs/2609.28559)).
+- **After an edit and after an error.** LIDAR names the model behind a coding agent such as
+  OpenCode. It looks at how the agent tests its changes, recovers from a failure and settles a
+  conflict. Among 24 known models it was right in 91% to 99% of cases, with tasks made for the
+  purpose ([Wang et al.](https://arxiv.org/abs/2609.28559)).
 - **Code.** A classifier told the C programs of five models apart in 95% of cases
   ([Bisztray et al.](https://arxiv.org/abs/2506.17323)). Another did so for the JavaScript of five
-  models in 96%, and it still worked once the comments were gone
+  models in 96% of cases. It still worked once the comments were gone
   ([Tihanyi et al.](https://arxiv.org/abs/2510.10493)).
-- **Long and short responses.** A test that compares responses found that 11 of 31 endpoints
-  responded in another way than the real weights do
-  ([Gao et al.](https://arxiv.org/abs/2410.20247)). Each word adds a little evidence, so a long
-  response says more. A short one costs less to ask for again.
+- **Long and short responses.** Another test compares responses with those of the real weights. It
+  found a difference at 11 of 31 endpoints ([Gao et al.](https://arxiv.org/abs/2410.20247)). Each
+  word adds a little evidence, so a long response says more. A short one costs less to ask for
+  again.
 - **Thinking.** It is long text that the model writes freely. A host can also cut it short to
   save money.
 
@@ -61,9 +61,9 @@ session do. The numbers 10, 40 and 150 are a first choice and not a result.
 
 The list shows coding sessions. Untick Coding to see the others.
 
-A session from OpenCode counts as coding when the model changed a file or ran a command, looked
-into a project at least twice, or wrote code in at least two responses. A file of test prompts
-never does.
+A session from OpenCode counts as coding when the model changed a file or ran a command. It also
+counts when the model looked into a project at least twice, or wrote code in at least two
+responses. A file of test prompts never counts.
 
 You can authenticate any other session too. Its page and its authentication then say that it is
 experimental.
@@ -71,8 +71,8 @@ experimental.
 ## What a pick can do wrong
 
 Pick everyday work. Somebody who picks only the odd moments can make an honest host look bad. So
-a result from samples that a person picked by hand can never carry the promise that a pick at
-random has ([evidence.md](evidence.md)).
+samples picked by hand can never carry the promise that a pick at random has
+([evidence.md](evidence.md)).
 
 ## What OIV keeps
 
