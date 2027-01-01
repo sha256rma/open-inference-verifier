@@ -492,7 +492,7 @@ def test_a_session_whose_times_no_calendar_holds_goes_by_its_calls(pie):
 
 
 def test_the_mark_of_a_summary_went_up_with_its_new_fields(pie):
-    assert SUMMARY == "6" and {"project", "created", "updated"} <= set(pack(only(pie)))
+    assert SUMMARY == "7" and {"project", "created", "updated"} <= set(pack(only(pie)))
 
 
 # sessions that came from another one -------------------------------------------------------

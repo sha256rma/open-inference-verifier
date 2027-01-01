@@ -58,6 +58,10 @@ PREVIEW = 240  # Letters of a session's first message that a card shows.
 # How the router's names for closed models start. These are families offered without their weights, and the names under which the
 # router picks a model itself.
 CLOSED = ("anthropic/", "openai/", "google/gemini", "x-ai/", "amazon/nova", "perplexity/sonar", "openrouter/")
+# The tools of OpenCode by what they do to a project. They tell a coding session from a talk.
+CHANGES = ("write", "edit", "multiedit", "patch", "apply_patch")
+RUNS = ("shell", "bash", "execute")
+LOOKS = ("read", "grep", "glob", "list", "lsp")
 OPEN = ("openai/gpt-oss",)  # open models whose names start like those of a closed family
 
 # The tables that are read. Of the last one only these columns are, since it holds more than the name of a project.
@@ -297,6 +301,14 @@ def _exchanges(db: sqlite3.Connection, family: list[sqlite3.Row], parts: bool) -
     return found, unread
 
 
+def is_coding(found: list[Exchange]) -> bool:
+    """True for a session in which the model worked on a project or wrote code more than once. A talk about other things is none."""
+    parts = [part for exchange in found for step in exchange.steps for part in step.parts]
+    used = [part.name for part in parts if part.kind == "tool"]
+    return (any(name in CHANGES + RUNS for name in used) or sum(name in LOOKS for name in used) >= 2
+            or sum(part.kind == "text" and "```" in part.text for part in parts) >= 2)
+
+
 def _project(row: sqlite3.Row) -> str | None:
     """The name of a session's project. Somebody gave it one, or the last part of its folder stands for it. A scratch
     folder has none. Neither has the root or the person's own folder, whose last part would name an account."""
@@ -338,7 +350,7 @@ def _summary(source: Source, path: Path, row: sqlite3.Row, found: list[Exchange]
         prompt_tokens=sum(step.input + step.cache_read + step.cache_write for step in steps),
         completion_tokens=sum(step.output + step.reasoning for step in steps),
         reasoning=sum(step.reasoning > 0 for step in answered) > len(answered) / 2,
-        kind=KIND, title=redact(_text(row["title"])) or None, key=row["id"], project=_project(row))
+        kind=KIND, title=redact(_text(row["title"])) or None, key=row["id"], project=_project(row), coding=is_coding(found))
     if unread:
         session.error = f"{unread} message{'s' if unread > 1 else ''} of this session {'are' if unread > 1 else 'is'} unreadable"
     spread(session, [(step.ts, not step.error) for step in answered + failed if step.ts is not None])
@@ -391,7 +403,7 @@ def discover(source: Source, store=None) -> list[Session]:
             fingerprint = hashlib.sha256(repr((setup, [tuple(row) for row in family], marks)).encode("utf-8", "replace")).hexdigest()
             kept = store.get(KIND, key, fingerprint) if store else None
             if kept is None:
-                session = _summary(source, path, family[0], *_exchanges(db, family, parts=False))
+                session = _summary(source, path, family[0], *_exchanges(db, family, parts=True))  # its tools say if it is about code
                 if store and _settled(marks, now) and not (session and session.error):
                     store.put(KIND, key, fingerprint, pack(session) if session else {})  # one that is not listed is remembered as well
             else:

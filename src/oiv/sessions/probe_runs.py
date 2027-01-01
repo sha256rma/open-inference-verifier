@@ -107,6 +107,7 @@ class Session:
     project: str | None = None  # the name of the project it belongs to, where the program that kept it knows of projects
     created: float | None = None  # when it was made. For a run file this is the time of its first answer
     updated: float | None = None  # when it last changed. For a run file this is the time of its last answer
+    coding: bool = False  # True when the model worked on a project in it. A run file holds test prompts, so it is none
     preview: str = ""  # how the first message somebody wrote in it begins. It is read each time and never kept in the cache
 
     @property
@@ -363,7 +364,7 @@ def _summarise(session: Session) -> None:
         session.error += f" ({odd - 1} more line{'s' if odd > 2 else ''} with something unexpected)"
 
 
-SUMMARY = "6"  # Another one makes every reader work its summaries out again. It changes with their fields and with how they are filled.
+SUMMARY = "7"  # Another one makes every reader work its summaries out again. It changes with their fields and with how they are filled.
 
 
 def _stamp(path: Path | None) -> str:

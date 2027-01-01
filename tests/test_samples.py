@@ -1,154 +1,205 @@
-"""The first-token note for a few answers, held against the honest answers of a reference."""
-import math
-import time
+"""The samples of a session: what each thing a model did counts as, which frames it fills, and the copies that are kept."""
+import json
+from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
-from oiv.mechanisms import samples
-from oiv.mechanisms.samples import LEAST_QUESTIONS, POOL, SmallFirstToken
-from oiv.references.model import Answer, Reference, Run, whole
-from oiv.verify import Judge, Turn, as_turns
+from oiv import samples
+from oiv.home import Home
+from oiv.samples import AFTER_EDIT, AFTER_ERROR, ANY, CODE, FRAMES, LEAST, LONG, MOST, SHORT, THINKING, TOOL, Refused, Sets
+from oiv.config import Source
+from oiv.sessions import opencode
+from oiv.sessions.opencode import Exchange, Part, Step
+from oiv.sessions.probe_runs import Turn
+from test_opencode import Database
+from test_opencode import text as made_text
+from test_opencode import tool as made_tool
 
-NOTE = ["first-token"]
-WORDS = ("plum", "pear", "fig", "lime", "kiwi", "date", "melon", "grape")
-TESTS = {"w": {"temperature": 1.0, "max_tokens": 8, "statistics": ["one-word"]},
-         "c": {"temperature": 1.0, "max_tokens": 20, "statistics": ["hamming-50", "first-word"]}}
-QUESTIONS = [f"{test}-{number}" for test in ("w", "c") for number in range(12)]
-
-
-def says(rng, question: str, taste: int) -> str:
-    """An answer of a made-up model. Each question has its own likely words, and another taste shifts them."""
-    odds = np.exp(-0.7 * ((np.arange(8) + int(question[2:]) + taste) % 8))
-    picks = rng.choice(8, size=1 if question[0] == "w" else 6, p=odds / odds.sum())
-    return " ".join(WORDS[i] for i in picks)
+MODEL = "vendor/model-x"
+LONG_TEXT = "The pie needs less water and more time in the oven. " * 20
 
 
-def lists(rng, question: str, taste: int) -> dict[str, float]:
-    base = [0.6 - 0.02 * int(question[2:]), 0.2, 0.05]
-    return {WORDS[(i + int(question[2:])) % 8]: round(math.log(p) + 0.12 * taste * (1 if i else -1) + float(rng.normal(0, 0.03)), 3) for i, p in enumerate(base)}
+def tool(name, given=None, output="", status="completed", error="", **noted):
+    return Part("tool", "", name=name, status=status, input=json.dumps(given or {}), output=output, error=error, metadata=json.dumps(noted))
 
 
-def answers(rng, each: int, taste: int = 0, first: bool = True) -> list[Answer]:
-    return [Answer(q, says(rng, q, taste), 20, lists(rng, q, taste) if first else None) for _ in range(each) for q in QUESTIONS]
+def step(*parts, model=MODEL, router="openrouter", index=0):
+    return Step(index, 1.0, 1.0, model, router, "stop", 100, 0, 0, 20, 0, 0.001, list(parts))
 
 
-def reference(rng, each: int = 12, again: int = 10, honest: int = 3) -> Reference:
-    return Reference("r", "Alpha", "trusted-host", "model-x", TESTS, Run("reference", answers(rng, each)),
-                     [Run(f"run-{n}", answers(rng, again)) for n in range(honest)])
+def told(*steps, text="Fix the pie"):
+    return [Exchange(0, 1.0, text, [SimpleNamespace(**{**one.__dict__, "index": at}) for at, one in enumerate(steps)])]
 
 
-@pytest.fixture(scope="module")
-def judge():
-    return Judge(reference(np.random.default_rng(4)))
+def session(kind="opencode", model=MODEL, **more):
+    return SimpleNamespace(**{"id": "abc123", "kind": kind, "claimed_model": model, "title": "Pie", "source": "code", "provider": None, "via": "openrouter", "coding": True, **more})
 
 
-def note(judge, turns, **more):
-    """What the note finds in some answers."""
-    (part,) = judge.judge(turns, NOTE, **more).parts
-    return part
+def kinds(held):
+    return [(one.kind, one.after) for one in held]
 
 
-def found(judge, taste: int, each: int, times: int) -> list[str]:
-    rng = np.random.default_rng(100 + taste)
-    return [note(judge, as_turns(answers(rng, each, taste))).outcome for _ in range(times)]
+def test_each_thing_the_model_did_is_one_sample():
+    held = samples.of(session(), told(step(
+        Part("reasoning", "First I look at the recipe."), tool("read", {"path": "pie.md"}), Part("text", "It has too much water."), Part("text", LONG_TEXT))))
+    assert kinds(held) == [(THINKING, ""), (TOOL, ""), (SHORT, ""), (LONG, "")]
+    assert [one.prompt for one in held] == ["Fix the pie"] * 4 and len({one.id for one in held}) == 4
 
 
-# what it finds ------------------------------------------------------------------------------
-def test_one_answer_to_each_question_is_enough_for_token_probabilities(judge):
-    assert found(judge, 0, 1, 100).count("other") <= 5
-    assert found(judge, 1, 1, 10) == ["other"] * 10
-    part = note(judge, as_turns(answers(np.random.default_rng(1), 1)))
-    assert part.detail["baseline"] == "samples" and part.mark == pytest.approx(3 * part.detail["largest_baseline"])
+@pytest.mark.parametrize("part", [
+    tool("write", {"path": "pie.md", "content": "60 ml water\n"}), tool("edit", {"path": "pie.md", "oldString": "120", "newString": "60"}),
+    tool("shell", {"command": "python3 - <<'EOF'\nimport json\nx = 1\ny = 2\nprint(x + y)\nEOF"}),
+    Part("text", "Use this.\n```python\na = 1\nb = 2\nc = 3\nprint(a)\n```")])
+def test_a_file_a_script_and_a_block_of_code_are_code(part):
+    assert samples.of(session(), told(step(part)))[0].kind == CODE
 
 
-def test_a_note_decides_nothing(judge):
-    other = judge.judge(as_turns(answers(np.random.default_rng(1), 1, taste=1)), NOTE)
-    assert other.parts[0].outcome == "other" and other.outcome == "unclear"
+@pytest.mark.parametrize("part", [tool("shell", {"command": "npm test"}), tool("grep", {"pattern": "water"}), tool("shell", "not a record"), tool("", {"x": "1"})])
+def test_a_command_and_a_search_are_tool_calls(part):
+    assert samples.of(session(), told(step(part)))[0].kind == TOOL
 
 
-def test_another_mark_moves_the_line(judge):
-    few = as_turns(answers(np.random.default_rng(1), 5))
-    assert note(Judge(judge.reference, {"first-token": 0.0}), few).outcome == "other"
-    other = as_turns(answers(np.random.default_rng(1), 5, taste=3))
-    assert note(Judge(judge.reference, {"first-token": 1e6}), other).outcome == "same"
+def test_what_came_right_after_an_edit_or_an_error_says_so():
+    edit, failed = tool("edit", {"path": "a", "oldString": "1", "newString": "2"}), tool("shell", {"command": "npm test"}, exit=1)
+    held = samples.of(session(), told(step(edit, Part("reasoning", "Now I test it.")), step(failed), step(Part("text", "One test fails.")), step(tool("read", {"path": "a"}))))
+    # Thinking in between is passed over, since the next thing the model does is what tells.
+    assert kinds(held) == [(CODE, ""), (THINKING, ""), (TOOL, "edit"), (SHORT, "error"), (TOOL, "")]
+    assert held[2].before == held[0].part and held[3].before == failed
+    broken = samples.of(session(), told(step(tool("read", {"path": "x"}, status="error", error="No such file")), step(tool("glob", {"pattern": "*"}))))
+    assert broken[1].after == "error"
 
 
-# when it is used ----------------------------------------------------------------------------
-def test_a_session_with_many_answers_is_measured_as_before():
-    rng = np.random.default_rng(5)
-    large = Judge(reference(rng, each=40, again=12))
-    assert note(large, as_turns(answers(rng, 12))).detail["baseline"] == "honest"
-    assert note(large, as_turns(answers(rng, 4))).detail["baseline"] == "samples"
+def test_a_new_message_starts_over():
+    first, second = told(step(tool("edit", {"path": "a", "oldString": "1", "newString": "2"}))), told(step(Part("text", "Yes.")), text="Thanks?")
+    assert samples.of(session(), [*first, Exchange(1, 2.0, second[0].text, second[0].steps)])[1].after == ""
 
 
-def test_a_reference_with_too_few_honest_answers_is_measured_as_before():
-    rng = np.random.default_rng(6)
-    assert 3 * 1 < POOL, "three runs with one answer each hold fewer than a question needs"
-    assert note(Judge(reference(rng, each=16, again=1)), as_turns(answers(rng, 4))).detail["baseline"] in ("honest", "halves")
-    assert note(Judge(reference(rng, each=16, honest=0)), as_turns(answers(rng, 4))).detail["baseline"] == "halves"
+def test_what_holds_nothing_is_no_sample():
+    waiting = tool("shell", {"command": "sleep 9"}, status="running")
+    assert samples.of(session(), told(step(Part("text", "  \n"), waiting, Part("reasoning", "")))) == []
 
 
-# how much is read ---------------------------------------------------------------------------
-def test_only_the_first_answer_to_each_question_is_judged(judge):
-    kept = answers(np.random.default_rng(2), 1)
-    more = kept + [Answer(q, "zzz", 20, {"zzz": -0.1}) for q in QUESTIONS for _ in range(3)]
-    small = SmallFirstToken(judge.reference)
-    state, other = small.new_state(), small.new_state()
-    for turn in as_turns(kept):
-        state.add(turn)
-    for turn in as_turns(more):
-        other.add(turn)
-    assert state.result().value == other.result().value and other.result().answers == len(more)
+def test_a_sample_names_its_model_and_the_way_it_came():
+    held = samples.of(session(), told(step(Part("text", "Yes.")), step(Part("text", "No."), model="vendor/model-y", router="elsewhere")))
+    assert [(one.model, one.provider) for one in held] == [(MODEL, "openrouter"), ("vendor/model-y", "elsewhere")]
 
 
-def test_a_few_questions_are_not_enough(judge):
-    some = [a for a in answers(np.random.default_rng(3), 5) if a.question in QUESTIONS[:LEAST_QUESTIONS - 1]]
-    result = judge.judge(as_turns(some), NOTE)
-    assert [part.outcome for part in result.parts] == ["not-enough"] and result.outcome == "unclear"
-    assert str(LEAST_QUESTIONS) in result.parts[0].why
+@pytest.mark.parametrize("parts, coding", [
+    ([tool("edit", {"path": "a"})], True), ([tool("bash", {"command": "ls"})], True), ([tool("read"), tool("grep")], True), ([tool("read")], False),
+    ([Part("text", "```\na\n```"), Part("text", "```\nb\n```")], True), ([Part("text", "```\na\n```")], False), ([Part("text", "Apples and pears."), tool("webfetch")], False), ([], False)])
+def test_a_session_is_coding_when_the_model_worked_on_a_project(parts, coding):
+    assert opencode.is_coding(told(step(*parts))) is coding
 
 
-def test_an_honest_run_is_not_part_of_its_own_yardstick(judge):
-    run = judge.reference.honest[0]
-    few = as_turns(run.answers[:5 * len(QUESTIONS)])
-    without, with_it = note(judge, few, exclude=run.digest), note(judge, few)
-    assert (without.value, without.mark) != (with_it.value, with_it.mark)
+def test_the_list_of_sessions_knows_which_are_coding(tmp_path):
+    book = Database(tmp_path / "opencode.db")
+    for id, made in (("ses_code", made_tool("edit", {"path": "a"}, "Done")), ("ses_talk", made_text("Apples do."))):
+        book.session(id, at=1)
+        book.user(id, "Hello", 2)
+        book.step(id, 3, made)
+    found = opencode.discover(Source(name="code", adapter="opencode", database=tmp_path / "opencode.db"))
+    assert {one.key: one.coding for one in found} == {"ses_code": True, "ses_talk": False}
 
 
-# odd answers --------------------------------------------------------------------------------
-def test_odd_answers_are_read_without_trouble(judge):
-    odd = [Turn(q, text, None, listed) for q in [*QUESTIONS, "z-9"]
-           for text, listed in (("", {}), (None, {"plum": float("-inf"), "pear": None}), (whole("\x00\ud83c"), {"plum": -0.5}), ("a " * 400, None))]
-    part = note(judge, odd)
-    assert part.outcome == "other" and math.isfinite(part.value)
-    assert note(judge, [Turn(q, "plum", 20, None) for q in QUESTIONS]).outcome == "cannot"
+def test_the_responses_of_a_run_file_are_samples_too():
+    turns = [Turn(0, 1.0, "t1", "q1", "Name one fruit.", {}, 200, True, answer="Pear", model=MODEL, provider="Alpha"),
+             Turn(1, 2.0, "t1", "q2", "Tell me about pies.", {}, 200, True, answer=LONG_TEXT, model=MODEL, provider="Alpha"),
+             Turn(2, 3.0, "t1", "q3", "Hi", {}, 500, False, error="down"), Turn(3, 4.0, "t1", "q4", "Hi", {}, 200, True, answer="")]
+    held = samples.of(session(kind="probe-run", provider="Alpha"), turns)
+    assert kinds(held) == [(SHORT, ""), (LONG, "")] and held[0].prompt == "Name one fruit." and held[0].provider == "Alpha"
 
 
-def test_a_rounded_list_and_an_unrounded_one_count_as_the_same():
-    flat = {"plum": math.log(0.6), "pear": math.log(0.2)}
-    rounded = {token: round(value, 3) for token, value in flat.items()}
-    made = Reference("r", "Alpha", "trusted-host", "model-x", TESTS, Run("reference", [Answer(q, "plum", 20, rounded) for q in QUESTIONS for _ in range(10)]),
-                     [Run("run-1", [Answer(q, "plum", 20, rounded) for q in QUESTIONS for _ in range(15)])])
-    part = note(Judge(made), [Turn(q, "plum", 20, flat) for q in QUESTIONS])
-    assert part.outcome == "same" and part.value == 0
+# the frames --------------------------------------------------------------------------------------
+def rich():
+    """A session that can fill every frame."""
+    edit = tool("edit", {"path": "a", "oldString": "1", "newString": "2"})
+    return samples.of(session(), told(
+        step(Part("reasoning", "I look first."), tool("read", {"path": "a"}), tool("grep", {"pattern": "b"}), edit), step(tool("shell", {"command": "npm test"}, exit=1)),
+        step(tool("glob", {"pattern": "*.md"})), step(tool("write", {"path": "b", "content": "x\n"})), step(Part("text", LONG_TEXT)), step(Part("text", LONG_TEXT + "More.")),
+        step(Part("text", "Done.")), step(tool("todowrite", {"todos": []}))))
 
 
-def test_the_same_answers_give_the_same_result_and_quickly(judge):
-    few = as_turns(answers(np.random.default_rng(9), 5))
-    note(judge, few)
-    started = time.perf_counter()
-    values = {note(judge, few).value for _ in range(5)}
-    assert len(values) == 1 and time.perf_counter() - started < 2
-    assert values == {note(Judge(judge.reference), few).value}
+def test_there_are_ten_frames_and_a_rich_session_fills_each():
+    assert len(FRAMES) == LEAST == 10 and MOST == 40
+    held = rich()
+    assert samples.frames(held) == list(FRAMES)
+    placed = samples.place(held, samples.frames(held))
+    assert None not in placed and len(set(placed)) == 10
+    for frame, at in zip(FRAMES, placed):
+        assert frame in held[at].fits
 
 
-def test_it_says_what_it_can_use():
-    rng = np.random.default_rng(8)
-    assert SmallFirstToken.can_use(reference(rng)) and not SmallFirstToken.can_use(reference(rng, honest=0))
-    silent = Reference("r", "Alpha", "own-gpu", "model-x", TESTS, Run("reference", answers(rng, 12, first=False)), [Run("run-1", answers(rng, 12, first=False))])
-    assert not SmallFirstToken.can_use(silent)
+def test_a_frame_the_session_cannot_fill_takes_any_sample():
+    held = samples.of(session(), told(*[step(tool("read", {"path": str(at)})) for at in range(12)]))
+    assert samples.frames(held) == [TOOL if frame == TOOL else ANY for frame in FRAMES]
+    assert None not in samples.place(held[:10], samples.frames(held)) and samples.place(held[:9], samples.frames(held)).count(None) == 1
 
 
-def test_nothing_of_the_old_text_measure_is_left():
-    assert not [name for name in ("SmallTextAudit", "DRAWS", "MIN_ANSWERS", "MARK", "EXTRACTORS", "LENGTHS") if hasattr(samples, name)]
+def test_a_sample_moves_over_when_another_one_needs_its_frame():
+    held = rich()
+    after = next(one for one in held if one.after == "edit")
+    plain = [one for one in held if one.fits == (TOOL,)]
+    placed = samples.place([after, *plain], list(FRAMES))  # the first could stand as a plain tool call, and then the others would not fit
+    assert sum(at is not None for at in placed) == 1 + min(2, len(plain)) and FRAMES[placed.index(0)] in (AFTER_EDIT,)
+
+
+# the copies --------------------------------------------------------------------------------------
+@pytest.fixture
+def sets(tmp_path):
+    return Sets(Home(tmp_path / "data"))
+
+
+def test_an_authentication_keeps_exact_copies(sets):
+    held = rich()
+    made = sets.open(session(), held, [one.id for one in held])
+    kept = sets.load(made)
+    assert kept.model == MODEL and kept.provider == "openrouter" and kept.session == "abc123" and kept.coding and kept.title == "Pie"
+    assert [one["id"] for one in kept.samples] == [one.id for one in held]
+    assert samples.part(kept.samples[1]) == held[1].part and kept.samples[1]["prompt"] == "Fix the pie"
+    assert samples.part(kept.samples[4], "before") == held[3].part
+    assert [one.id for one in sets.all()] == [made]
+    assert sets.path(made).stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda ids: ids[:9], "Pick at least 10 samples."), (lambda ids: ids + ids[:1], "You picked a sample twice."), (lambda ids: ids[:-1] + ["9.9.9-abcdef"], "This session changed. Pick its samples again."),
+    (lambda ids: [], "Pick at least 10 samples.")])
+def test_a_pick_that_does_not_add_up_is_refused(sets, change, said):
+    held = rich()
+    with pytest.raises(Refused, match=said):
+        sets.open(session(), held, change([one.id for one in held]))
+    assert sets.all() == []
+
+
+def test_more_than_the_most_is_refused(sets):
+    held = samples.of(session(), told(*[step(tool("read", {"path": str(at)})) for at in range(MOST + 1)]))
+    with pytest.raises(Refused, match="Pick at most 40 samples."):
+        sets.open(session(), held, [one.id for one in held])
+
+
+def test_an_empty_frame_is_named(sets):
+    held = rich()
+    with pytest.raises(Refused, match="Thinking"):
+        extra = samples.of(session(), told(*[step(tool("read", {"path": str(at)})) for at in range(3)]))
+        sets.open(session(), held + extra, [one.id for one in held if one.kind != THINKING] + [one.id for one in extra][:1])
+
+
+def test_samples_of_two_models_are_refused(sets):
+    mixed = samples.of(session(), told(*[step(tool("read", {"path": str(at)}), model=MODEL if at else "vendor/model-y") for at in range(10)]))
+    with pytest.raises(Refused, match="one model"):
+        sets.open(session(), mixed, [one.id for one in mixed])
+
+
+@pytest.mark.parametrize("damage", ["", "{", "[]", '{"format": "oiv-samples/1"}', '{"format": "other"}'])
+def test_a_file_that_is_none_is_passed_over(sets, damage):
+    held = rich()
+    made = sets.open(session(), held, [one.id for one in held])
+    sets.path(made).write_text(damage, encoding="utf-8")
+    assert sets.load(made) is None and sets.all() == []
+
+
+def test_an_authentication_can_be_deleted(sets):
+    held = rich()
+    made = sets.open(session(), held, [one.id for one in held])
+    sets.forget(made)
+    assert sets.load(made) is None
