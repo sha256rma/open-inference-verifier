@@ -165,8 +165,7 @@ def _picture(sample: Sample, scene: str, rows: list[tuple[str, str]]) -> dict:
 def _named(sample: Sample, scene: str) -> tuple[str, str, str]:
     """The sign of a sample, what it is called, and what it was about."""
     if sample.kind == THINKING:
-        line = transcript._thought(sample.part)
-        return "thought", line["did"], ""
+        return "thought", NAMES[THINKING], ""
     if sample.part.kind != "tool":
         return {CODE: "code", LONG: "page", SHORT: "line"}[sample.kind], NAMES[sample.kind], ""
     line = transcript._tool(sample.part)

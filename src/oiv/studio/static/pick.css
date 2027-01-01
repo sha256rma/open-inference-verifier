@@ -18,7 +18,7 @@
 .roll-older { font-size: 13px; }
 .chips { display: flex; gap: 5px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .only { flex-basis: 100%; }
-.chip { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 28px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 12.25px; font-weight: 600; text-decoration: none; }
 .chip span { color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
 .chip:hover { background: var(--hover); }
 .chip[aria-pressed="true"], .chip[aria-current] { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
@@ -60,11 +60,11 @@
 .shot:has(.shot-after) .print[data-scene="line"] { --rows: 2; }
 .shot-after { position: absolute; top: 0; left: 0; right: 0; padding: 3px 12px; background: var(--pic-good); color: var(--on-ink); font-size: 11.5px; font-weight: 600; }
 .shot-after[data-after="error"] { background: var(--trouble); }
-.shot-foot { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 5px 0 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.shot-foot { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 5px 0 9px; border-top: 1px solid var(--line); font-size: 13px; }
 .shot-foot > .icon { color: var(--ink-2); }
 .shot-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot-name bdi { color: var(--ink-2); font-weight: 400; }
-.shot-size { flex: none; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.shot-size { flex: none; color: var(--ink-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .shot-pick { flex: none; position: relative; width: 26px; height: 26px; cursor: pointer; }
 .shot-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .shot-pick span { display: grid; place-items: center; width: 100%; height: 100%; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); }
@@ -123,7 +123,8 @@
 
 @media (max-width: 1080px) {
   .board, .board.list-folded { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(0, 1fr); }
-  .board .pane.list { grid-column: 1 / -1; max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .board:not(:has(.tray)), .board.list-folded:not(:has(.tray)) { grid-template-columns: minmax(0, 1fr); }
+  .board .finds { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
 }
 @media (max-width: 720px) {
   .board, .board.list-folded, .board:not(:has(.tray)) { display: block; height: auto; }

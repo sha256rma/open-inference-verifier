@@ -40,3 +40,10 @@
 /* a session that is not about code */
 .experimental { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 9px 14px; border: 1px solid var(--pic-note-line); border-radius: var(--round); background: var(--pic-note); font-size: 14px; }
 .experimental .icon { color: var(--pic-note-ink); }
+
+/* In a narrow window the list lies over the page, with its cards side by side. */
+@media (max-width: 1080px) {
+  .board .pane.list, .desk .pane.list { position: static; grid-column: 1 / -1; height: auto; max-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .board:not(:has(.tray)) .pane.list { max-height: 60dvh; }
+  .board .cards ul, .desk .cards ul { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+}

@@ -22,7 +22,7 @@
     <header class="sheet-head"><div><h1 data-heading>{{ a.name }}</h1><p>Claims to be <strong>{{ a.model }}</strong></p></div>
       <p class="sheet-count"><strong>{{ a.samples|length }}</strong> samples</p></header>
     {% if not a.coding %}<p class="experimental">{{ ui.icon("flask", 18) }}<span><strong>Experimental.</strong> OIV knows coding sessions best.</span></p>{% endif %}
-    <ul class="prints" data-prints>
+    <ul class="prints{% if a.samples|length <= 12 %} large{% endif %}" data-prints>
     {% for s in a.samples %}
       <li data-key="{{ s.id }}" data-fits="{{ s.fits }}"><button type="button" data-look="/authenticate/{{ a.id }}/samples/{{ loop.index0 }}" aria-label="Look closer. {{ s.after or s.name }}">{{ ui.picture(s.picture) }}</button><p>{{ s.after or s.label }}</p></li>
     {% endfor %}

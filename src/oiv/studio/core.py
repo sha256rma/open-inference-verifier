@@ -46,7 +46,7 @@ FOOT = {
 }
 # The pages for the owner alone, which the config turns on with admin, in the same shape.
 ADMIN = {
-    "requests": ("/requests", "Requests", "target", "Audit"),
+    "requests": ("/requests", "Requests", "inbox", "Audit"),
     "models": ("/models", "Hot models", "rise", ""),
     "mechanisms": ("/mechanisms", "Verification mechanisms", "shield", "Attest"),
     "attack": ("/attack", "Attack", "target", "Attack"),

@@ -23,7 +23,7 @@ def sample(*parts):
     (tool("edit", {"path": "/home/cook/pie.py", "oldString": "a = 1", "newString": "a = 2"}), "diff", "Edited"),
     (tool("shell", {"command": "python3 - <<'EOF'\na = 1\nb = 2\nc = 3\nprint(a)\nEOF"}), "code", "Ran a script"),
     (Part("text", "```python\na = 1\nb = 2\n```"), "code", "Code"), (Part("text", LONG_TEXT), "page", "Long response"), (Part("text", "Done."), "line", "Short response"),
-    (Part("reasoning", "First I look."), "notes", "Thinking"), (Part("reasoning", "First I look.", seconds=12.4), "notes", "Thought for 12 s")])
+    (Part("reasoning", "First I look."), "notes", "Thinking"), (Part("reasoning", "First I look.", seconds=12.4), "notes", "Thinking")])
 def test_each_kind_has_a_look_of_its_own(part, scene, name):
     tile = tiles.tile(sample(part))
     assert tile["scene"] == scene and tile["name"] == name and tile["lines"] and tile["picture"]["paths"]

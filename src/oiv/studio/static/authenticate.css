@@ -15,6 +15,7 @@
 .sheet-count { flex: none; }
 .sheet-count strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 .prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 16px; }
+.prints.large { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 20px; }
 .prints li { transition: opacity .16s, transform .16s; }
 .prints button { display: block; width: 100%; padding: 7px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface); transition: transform .16s, border-color .16s; }
 .prints button:hover { border-color: var(--ink); transform: translateY(-3px); }
@@ -42,4 +43,12 @@
 .way-group[data-where="expert"] .way:hover, .way-group[data-where="expert"] .way:focus { background: color-mix(in srgb, var(--trouble) 11%, var(--surface)); }
 .way-group[data-where="expert"] strong { color: var(--trouble); }
 .forget { margin-top: 20px; }
-@media (max-width: 1080px) { .desk, .desk.list-folded { display: block; height: auto; } .ways { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 1080px) {
+  .desk, .desk.list-folded { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(0, 1fr); }
+  .desk:not(:has(.ways)), .desk.list-folded:not(:has(.ways)) { grid-template-columns: minmax(0, 1fr); }
+  .prints.large { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 16px; }
+}
+@media (max-width: 720px) {
+  .desk, .desk.list-folded, .desk:not(:has(.ways)) { display: block; height: auto; }
+  .ways { border-left: 0; border-top: 1px solid var(--line); }
+}
