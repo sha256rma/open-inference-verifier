@@ -115,6 +115,9 @@ Guardrails stand between OpenCode and OpenRouter.
    that Matches gets the calls, else OIV tries the next host up. When none passes, OpenCode
    shows why. A model without a verification goes on as it is.
 
+OIV verifies calls in the chat form that OpenCode uses. Claude Code and Codex send theirs in other
+forms. OIV refuses those for a model it can verify, and says why.
+
 A hold stops the next call and nothing more. You pay nothing for a refused call. You did pay
 for the calls before it, at most 10 calls between two verifications unless you choose another
 number. Calls on their way at the same moment come on top. So do calls that go out while OIV

@@ -13,28 +13,37 @@ spend at most a set amount an hour on verifying. A change saves at once and keep
 verified so far.
 
 1. The model comes from the chat call itself. OIV refuses a call that names no model, with
-   these words. "This call names no model, so Guardrails cannot verify it."
+   these words. "This call names no model, so Guardrails cannot verify it." It also refuses a call
+   that it cannot read, such as a compressed one. The endings `:nitro`, `:floor` and `:exacto` of a
+   model's name only pick a host, so OIV leaves them out. Anything else after the name, such as
+   `:free` or `@preset/mine`, can change how the router serves the model. OIV refuses such a call
+   for a model that it can verify.
 2. Without a mechanism that reads the responses and targets the model, the call goes on as it
    came. Its receipt says "No verification for this model yet." When such a mechanism exists
-   and cannot run, OIV refuses the call and gives the reason.
-3. Otherwise the hosts of the model form a ladder, cheapest first. Cheapest means the lowest
+   and cannot run, OIV refuses the call and gives the reason. The router may also turn to another
+   model in the call's list `models`. OIV refuses a call whose list names one that it can verify.
+3. OIV can verify calls in one form, the chat form at `/chat/completions`. Other forms exist, such
+   as `/messages` from Claude Code and `/responses` from Codex. OIV refuses such a call when its
+   model has a verification. The refusal names the form, and the receipt reads held. Turn
+   Guardrails off to send such calls without a verification.
+4. Otherwise the hosts of the model form a ladder, cheapest first. Cheapest means the lowest
    blended price, (3 x prompt + completion) / 4. Ties go by tag. OIV leaves out a host that the
    list marks as down. For a call with tools, it also leaves out hosts that take no tools. The
    ladder comes from the router's public list. OIV reads it again only when a verification
    starts and its kept copy is older than one hour. If that read fails, the old copy stays in
    use.
-4. The call goes to the host in use when three things hold. That host read Matches. Its result
+5. The call goes to the host in use when three things hold. That host read Matches. Its result
    is younger than one day. Fewer calls than your setting went to it since. OIV sets `provider`
    to that one host and forbids others, and sets `usage` to ask for the cost. It removes the
    fields `models`, `route` and `preset`, so the router cannot send the call elsewhere.
-5. Otherwise a verification falls due, and the call waits for it. OIV walks up the ladder from
+6. Otherwise a verification falls due, and the call waits for it. OIV walks up the ladder from
    the cheapest host. It skips a host that read Differs in the past day. It also skips a host
    whose last verification ended with neither Matches nor Differs, until its wait ends. Matches
    makes a host the host in use, and the call goes to it. Any other result moves on to the next
    host. One waiting call has at most 3 hosts verified. Then OIV refuses it, and the next call
    goes on from there. A host may still be in use when a walk starts. Then the walk tries at
    most 2 cheaper hosts, then the host in use, then the dearer ones.
-6. When no host on the ladder passes, OIV refuses the call before it leaves your machine.
+7. When no host on the ladder passes, OIV refuses the call before it leaves your machine.
 
 A verification sends a host prompts of the reference and judges the responses as any other does
 ([results.md](results.md)). Every mechanism that is on and can ask takes part. Token counts and
@@ -43,7 +52,8 @@ nothing. The asking stops once the evidence suffices. Calls at the same moment w
 same verification. What OIV verified survives a restart of the studio.
 
 Let calls through on the page sends the calls of a held model on as they came, until a host
-passes. Their receipts read Let through. Meanwhile OIV keeps walking up the ladder.
+passes. Their receipts read Let through. Meanwhile calls in the chat form keep OIV walking up
+the ladder.
 
 ## What is paid
 
@@ -82,15 +92,19 @@ start and adds "You can raise the limit in Guardrails." Trust never stretches by
 
 ## A refused call
 
-OIV responds to a refused call with status 422, a body like this and the header
-`x-should-retry: false`. So the program shows the words and does not try again by itself.
+OIV responds to a refused call with a body like this and the header `x-should-retry: false`. The
+status is the one at which the program shows the words and does not try again by itself. That is
+422 in the chat form, 403 at `/messages` and 400 at `/responses`. Claude Code sends a call again at
+400 and 422. Codex does so at 403 and 422, by its source. One program goes its own way in the chat
+form. By its source, goose sends a call again up to 3 times at 422.
 
 ```json
 {"error": {"code": 422, "message": "No host of model-x passed. OIV held this call back, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."}}
 ```
 
 When OIV cannot reach the router, the program hears that too, with a status that lets it try
-again. Other requests pass through unchanged, and so does every call while Guardrails are off.
+again. Requests that are no calls pass through unchanged, such as one that counts the tokens of a
+prompt. So does every call while Guardrails are off.
 
 ## Keys
 
@@ -107,7 +121,7 @@ each day.
 |---|---|
 | `at`, `id` | when the call came, and a name for the receipt |
 | `state` | `paid`, `held` or `failed`. `passed` for a call that nobody verified. `allowed` for one you let through. `stopped` when the program hung up. |
-| `session` | the session the program named |
+| `session` | the session the program named in a header. OIV knows the headers of OpenCode, Claude Code, Codex, goose and pi |
 | `model`, `host`, `tag` | the model the call names, and the host OIV sent it to |
 | `report` | the report that allowed the call |
 | `generation`, `answered_by` | the router's id for the response, and the host it names |
@@ -156,8 +170,8 @@ nothing. The studio tells you so when you stop it.
 Open Inference Verifier is not running at http://127.0.0.1:8740, so this call was not sent. Start it with oiv studio, or run oiv disconnect opencode to have OpenCode call OpenRouter directly again.
 ```
 
-Another program can send its calls through the studio too, if it lets you set the address of an
-API like OpenAI's. Give it the address on the page and your OpenRouter key. Such a program has
+Another program can send its calls through the studio too, if it uses OpenAI's chat form and lets
+you set the address. Give it the address on the page and your OpenRouter key. Such a program has
 no plugin, so it does not ask the studio to prove itself.
 
 ## Limits

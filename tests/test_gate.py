@@ -12,7 +12,7 @@ import pytest
 from helpers import Source
 from made_up_host import KEY, Host, refusal, shown_of
 from oiv import ask, asking, gate, hosts, prices, wire
-from oiv.gate import CALLS, DAY, HOUR, NAMELESS, TRIES, Gate, Reading, Refused
+from oiv.gate import CALLS, DAY, HOUR, NAMELESS, TRIES, UNREAD, Gate, Reading, Refused
 from oiv.prices import Listing
 from oiv.reports import Reports
 from oiv.studio.jobs import Jobs
@@ -706,11 +706,13 @@ def test_other_requests_are_passed_on_untouched(setting):
     assert guard.receipts() == [], "only calls leave a receipt"
 
 
-def test_a_call_that_is_no_json_is_passed_on(setting):
+def test_a_call_that_oiv_cannot_read_is_held_and_goes_on_with_guardrails_off(setting):
     guard, _ = setting
+    with pytest.raises(Refused, match=UNREAD):
+        guard.admit(CALLS, b"not json", HEADERS)
+    guard.turn_off()
     call = guard.admit(CALLS, b"not json", HEADERS)
     assert not call.tag and call.body == b"not json"
-    assert isinstance(Host, type)
 
 
 def test_a_model_of_another_maker_with_the_same_short_name_counts_as_not_verified(setting):
@@ -1025,3 +1027,41 @@ def test_a_verification_by_hand_starts_over_when_every_host_differed_today(setti
     guard.verify(MODEL, KEY, by_hand=True)
     state = settled(guard)
     assert state.tag == "alpha/us" and list(state.hosts) == ["alpha/us"] and behind.rounds() == 3 and state.held == ""
+
+
+def test_no_call_that_names_a_guarded_model_goes_out_without_its_host(setting):
+    """Three thousand calls with odd addresses, names, lists and bodies. Each one is pinned to the host that passed, held, or has nothing to do with the model."""
+    guard, behind = setting
+    behind(taste=1)
+    through(guard)
+    chance, seen = random.Random(11), {"pinned": 0, "held": 0, "free": 0}
+    ends = ["", "", ":nitro", ":FLOOR", ":exacto ", ":free", ":online", ":thinking", "@preset/a", ":nitro@preset/a", ":online:nitro", ":free:floor", "@", ":", ":nitro:nitro"]
+    dress = [str, str.upper, str.title, lambda name: f"  {name}", lambda name: f"{name}\n"]
+    guarded = lambda: chance.choice(dress)(MODEL + chance.choice(ends))
+    others = ["other/model", "other/model:free", "vendor/model-xy", "vendor/model", "@preset/a", "", " "]
+    forms = [*["/chat/completions"] * 6, "/responses", "/messages", "/completions", "/messages/batches", "/responses/compact", "/tomorrow"]
+    wraps = [str, lambda path: path + "/", lambda path: "/" + path, lambda path: "/v1" + path, lambda path: path.replace("/", "//")]
+    for _ in range(3000):
+        says = {"stream": True}
+        if chance.random() < 0.9:
+            says["model"] = guarded() if chance.random() < 0.5 else chance.choice(others)
+        if chance.random() < 0.4:
+            says["models"] = chance.choice([[guarded(), "other/model"], ["other/model"], [], None, guarded(), [None, 3, guarded()], {"a": guarded()}])
+        if chance.random() < 0.1:
+            says["preset"] = "mine"
+        path = chance.choice(wraps)(chance.choice(forms))
+        named = [says.get("model"), *(says["models"] if isinstance(says.get("models"), list) else [])]
+        mine = any(isinstance(name, str) and name.strip().lower().split(":")[0].split("@")[0] == MODEL for name in named)
+        try:
+            call = guard.admit(path, json.dumps(says).encode(), HEADERS)
+        except Refused:
+            seen["held"] += 1
+            continue
+        went = json.loads(call.body)
+        if call.tag:
+            assert went["provider"]["only"] == [call.tag] and not went["provider"]["allow_fallbacks"] and "models" not in went and "preset" not in went, (path, says)
+            seen["pinned"] += 1
+        else:
+            assert not mine, (path, says)
+            seen["free"] += 1
+    assert min(seen.values()) > 50, f"the calls tell nothing when one kind is missing, {seen}"

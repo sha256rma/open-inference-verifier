@@ -1,4 +1,5 @@
 """The way a program's calls take through the studio. What the router answers reaches the program unchanged and as it comes."""
+import gzip
 import http.client
 import json
 import socket
@@ -77,6 +78,164 @@ def test_every_other_request_is_passed_on_with_its_question_and_its_status(clien
     monkeypatch.setattr(Router, "answer", lambda self, number, asked: (404, {"Content-Type": "application/json", "X-Odd": "1"}, b'{"error":{"message":"No such model"}}'))
     lost = client.post(ADDRESS, content=body("other/model"), headers=HEADERS)
     assert lost.status_code == 404 and lost.json() == {"error": {"message": "No such model"}} and lost.headers["x-odd"] == "1"
+
+
+# Three more forms of a call that the router takes. OIV can verify none of them yet.
+ASKS = "Which fruit goes in a pie?"
+FORMS = {"/responses": {"input": ASKS}, "/messages": {"max_tokens": 64, "messages": [{"role": "user", "content": ASKS}]}, "/completions": {"prompt": ASKS}}
+STOPPING = {"/responses": 400, "/messages": 403}  # what makes the programs that speak these forms stop asking
+
+
+def sent(client, path: str, model: str = MODEL, **more):
+    return client.post(f"/v1{path}", content=json.dumps({"model": model, **FORMS.get(path, {}), **more}).encode(), headers=HEADERS)
+
+
+@pytest.mark.parametrize("path, form", [*((form, form) for form in FORMS), ("/messages?beta=true", "/messages"), ("//messages/", "/messages"), ("/v1/messages", "/messages"), ("/responses/compact", "/responses"),
+                                        ("/a-form-of-tomorrow", "/a-form-of-tomorrow")])
+def test_a_call_in_a_form_that_oiv_cannot_verify_is_held_back(client, setting, path, form):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    answer = sent(client, path)
+    why = f"This program sends its calls to {form}, and OIV can verify model-x for calls to {CALLS} alone."
+    assert answer.status_code == STOPPING.get(form, 422) == answer.json()["error"]["code"] and answer.headers["x-should-retry"] == "false"
+    assert words_of(answer) == f"{why} OIV held this call back, so you paid nothing for it. Turn Guardrails off to send such calls without a verification."
+    assert not router.requests, "nothing reaches the router, and no host is asked"
+    (receipt,) = guard.receipts()
+    assert (receipt["state"], receipt["model"], receipt["dollars"], receipt["why"]) == ("held", MODEL, 0.0, why)
+    assert guard.of(MODEL).held == "" and guard.last == "", "what the page and the plugin say about the chat calls stays as it was"
+
+
+@pytest.mark.parametrize("path", FORMS)
+def test_such_a_call_goes_on_as_it_came_where_nothing_guards_it_and_leaves_a_receipt(client, setting, path):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=2)
+    assert sent(client, path, "other/model").status_code == 200, "no verification exists for that model"
+    assert client.post(ADDRESS, content=body(), headers=HEADERS).status_code == 422, "no host passes"
+    guard.allow(MODEL)  # as the page does once somebody presses Let calls through
+    before = len(router.requests)
+    assert sent(client, path).status_code == 200
+    guard.turn_off()
+    assert sent(client, path).status_code == 200
+    assert [a.path for a in router.requests[before:]] == [f"/v1{path}"] * 2 and not any("provider" in a.body for a in router.requests[before:]), "and it starts no verification"
+    assert [one["state"] for one in reversed(guard.receipts())] == ["passed", "held", "allowed", "passed"]
+
+
+@pytest.mark.parametrize("path", [CALLS, *FORMS, "/messages/batches"])
+@pytest.mark.parametrize("given, why", [({"models": [MODEL]}, gate.NAMELESS), ({"preset": "mine"}, gate.NAMELESS), ({"model": "@preset/mine"}, gate.NAMELESS), ({"requests": [{"params": {"model": MODEL}}]}, gate.NAMELESS), (None, gate.UNREAD)])
+def test_a_call_that_hides_its_model_is_held_in_every_form(client, setting, path, given, why):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    content = gzip.compress(body()) if given is None else json.dumps(given).encode()
+    answer = client.post(f"/v1{path}", content=content, headers={**HEADERS, **({"content-encoding": "gzip"} if given is None else {})})
+    assert answer.status_code in (400, 403, 422) and words_of(answer) == why and not router.requests
+    assert [(one["state"], one["why"]) for one in guard.receipts()] == [("held", why)]
+
+
+def test_a_call_whose_fallback_oiv_can_verify_is_held(client, setting):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    answer = sent(client, CALLS, "other/model", models=["other/model", MODEL], messages=[{"role": "user", "content": ASKS}])
+    assert answer.status_code == 422 and words_of(answer).startswith("This call can fall back to model-x.") and not router.requests
+    assert sent(client, CALLS, "other/model", models=["other/model", "a/third"], messages=[], stream=True).status_code == 200
+
+
+def test_a_fallback_is_held_as_well_when_its_verification_cannot_run_or_the_model_itself_was_let_through(client, setting, monkeypatch):  # noqa: F811
+    guard, behind = setting
+    router, real = behind(taste=2), gate.Gate.choices
+    monkeypatch.setattr(gate.Gate, "blocker", lambda self, model: "Its mechanism is off." if model == "a/third" else "")
+    assert words_of(sent(client, CALLS, "other/model", models=["a/third"], messages=[], stream=True)).startswith("This call can fall back to third.")
+    monkeypatch.setattr(gate.Gate, "choices", lambda self, model: real(self, MODEL if model == "other/guarded" else model))
+    assert client.post(ADDRESS, content=body(), headers=HEADERS).status_code == 422, "no host passes"
+    guard.allow(MODEL)
+    before = len(router.calls)
+    for path in (CALLS, "/messages"):
+        assert words_of(sent(client, path, models=[MODEL, "other/guarded:nitro"], messages=[], stream=True)).startswith("This call can fall back to guarded.")
+    assert len(router.calls) == before and sent(client, CALLS, models=[MODEL], messages=[], stream=True).status_code == 200
+
+
+@pytest.mark.parametrize("path", [CALLS, *FORMS])
+@pytest.mark.parametrize("more", ["@preset/mine", ":online", ":free", ":thinking"])
+def test_a_name_that_asks_for_more_than_the_model_is_held(client, setting, path, more):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    answer = sent(client, path, MODEL + more)
+    why = f"This call adds {more} to the name of model-x, and OIV can verify model-x alone."
+    assert words_of(answer) == f"{why} OIV held this call back, so you paid nothing for it. Turn Guardrails off to send such calls without a verification."
+    assert not router.requests and guard.receipts()[0]["why"] == why
+    assert sent(client, path, "other/model" + more, stream=True).status_code == 200, "a model without a verification goes on as it came"
+
+
+@pytest.mark.parametrize("ending", [":nitro", ":floor", ":exacto", ":NITRO", ":nitro "])
+def test_an_ending_that_picks_a_host_leads_around_no_verification(client, setting, ending):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    assert client.post(ADDRESS, content=body(MODEL + ending), headers=HEADERS).status_code == 200
+    (call,) = router.calls
+    assert call["provider"]["only"] == ["alpha/us"] and call["model"] == MODEL and guard.receipts()[0]["state"] == "paid"
+
+
+@pytest.mark.parametrize("path", ["//chat/completions", "/chat/completions/"])
+def test_an_address_with_a_slash_too_many_is_the_chat_form(client, setting, path):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    assert client.post(f"/v1{path}", content=body(), headers=HEADERS).status_code == 200
+    assert router.calls[0]["provider"]["only"] == ["alpha/us"] and guard.receipts()[0]["state"] == "paid"
+
+
+def test_a_request_that_is_no_call_goes_on_and_leaves_no_receipt(client, setting):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    for given in (b"", b"{}", b"[1, 2]", b"not json"):
+        assert client.post("/v1/keys", content=given, headers=HEADERS).status_code == 200
+    for path in ("/messages/count_tokens?beta=true", "/responses/input_tokens"):  # they count a prompt, and no model responds
+        assert sent(client, path).status_code == 200
+    assert client.get("/v1/responses/resp_1", headers=HEADERS).status_code == 200
+    assert client.post("/v1/responses/resp_1/cancel", content=b"{}", headers=HEADERS).status_code == 200
+    assert len(router.requests) == 8 and not guard.receipts()
+
+
+def test_an_address_that_names_the_version_twice_is_mended(client, setting):  # noqa: F811
+    """Claude Code adds /v1 to an address that ends with it already."""
+    guard, behind = setting
+    guard.turn_off()
+    router = behind(taste=1)
+    assert sent(client, "/v1/messages?beta=true").status_code == 200 and router.requests[0].path == "/v1/messages?beta=true"
+
+
+@pytest.mark.parametrize("path, pieces, found", [
+    ("/responses", [{"type": "response.created", "response": {"id": "resp_9", "model": "a/b"}}, {"type": "response.completed", "response": {"id": "resp_9", "usage": {"input_tokens": 40, "output_tokens": 5, "cost": 0.0007}}}], ("passed", "resp_9", 40, 5, 0.0007)),
+    ("/messages", [{"type": "message_start", "message": {"id": "msg_9", "usage": {"input_tokens": 40, "output_tokens": 1}}}, {"type": "message_delta", "usage": {"output_tokens": 5}}], ("passed", "msg_9", 40, 5, None)),
+    ("/messages", [{"type": "message_start", "message": {"id": "msg_9", "usage": {"input_tokens": 3, "cache_read_input_tokens": 50000, "cache_creation_input_tokens": 200}}}, {"type": "message_delta", "usage": {"output_tokens": 5}}],
+     ("passed", "msg_9", 50203, 5, None)),
+    ("/responses", [{"type": "error", "message": "It broke."}], ("failed", None, None, None, None)),
+    ("/responses", [{"type": "response.failed", "response": {"id": "resp_9", "error": {"message": "It broke."}}}], ("failed", "resp_9", None, None, None)),
+])
+def test_a_receipt_holds_what_each_form_calls_by_another_name(client, setting, monkeypatch, path, pieces, found):  # noqa: F811
+    guard, behind = setting
+    behind(taste=1)
+    monkeypatch.setattr(Router, "answer", lambda self, number, asked: (200, {"Content-Type": "text/event-stream"}, b"".join(said(piece) for piece in pieces)))
+    assert sent(client, path, "other/model", stream=True).status_code == 200
+    (receipt,) = guard.receipts()
+    assert tuple(receipt.get(name) for name in ("state", "generation", "tokens_in", "tokens_out", "dollars")) == found
+
+
+@pytest.mark.parametrize("header", ["x-opencode-session-id", "X-Claude-Code-Session-Id", "session-id", "agent-session-id", "x-session-id", "session_id", "x-session-affinity"])
+def test_a_receipt_names_the_session_by_the_header_that_each_program_sends(client, setting, header):  # noqa: F811
+    guard, behind = setting
+    guard.turn_off()
+    behind(taste=1)
+    plain = {name: value for name, value in HEADERS.items() if name != "x-opencode-session-id"}
+    client.post(ADDRESS, content=body(), headers={**plain, header: "ses_pear", "x-client-request-id": "another for each call"})
+    client.post(ADDRESS, content=body(), headers=plain)
+    assert [one["session"] for one in guard.receipts()] == ["", "ses_pear"]
+
+
+def test_a_request_that_names_no_model_is_no_call(client, setting):  # noqa: F811
+    guard, behind = setting
+    router = behind(taste=1)
+    for given in (b"", b"{}", b"[1, 2]", b"not json"):
+        assert client.post("/v1/keys", content=given, headers=HEADERS).status_code == 200
+    assert len(router.requests) == 4 and not guard.receipts()
 
 
 def test_headers_the_server_would_refuse_are_mended(served, setting, monkeypatch):  # noqa: F811

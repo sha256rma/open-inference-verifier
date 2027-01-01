@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import secrets
 import threading
 import time
@@ -40,6 +41,7 @@ from typing import Callable
 
 from oiv import asking, hosts
 from oiv.library import Choice, Library
+from oiv.pipeline import unpicked
 from oiv.prices import ROUTER, Listing
 from oiv.reports import Reports
 from oiv.sessions.probe_runs import Session
@@ -49,6 +51,8 @@ from oiv.wire import WireError, open_upstream
 
 KIND, SESSION = "live", "live"  # the kind of its jobs, and what its reports name in place of a session
 REFUSED = 422  # a program that gets this shows the words and does not try again
+# The headers with which programs name a session: OpenCode, Claude Code, Codex, goose, then the three names that pi uses.
+SESSIONS = ("x-opencode-session-id", "x-claude-code-session-id", "session-id", "agent-session-id", "x-session-id", "session_id", "x-session-affinity")
 EVERY = (5, 10, 25, 50)  # calls between two verifications, to choose from
 PACE = 10
 CAPS = (0.25, 1.0, 5.0, 25.0)  # dollars that verifying may cost in an hour, to choose from
@@ -58,18 +62,29 @@ HOUR = 3600  # seconds over which the cost of verifying is added up, and the age
 DAY = 86400  # seconds for which a result counts
 TRIES = 3  # hosts that one waiting call has verified at most
 SETTINGS, KEPT, SPENT = "guardrails", "guarded", "live-paid"  # the settings that keep the switch, what was verified, and what verifying cost
-CALLS = "/chat/completions"
+CALLS = "/chat/completions"  # the one form of a call that OIV can verify
+OTHERS = ("/responses", "/messages", "/completions")  # forms that it knows and cannot verify. Any other it knows by the model that its body names
+COUNTS = ("/messages/count_tokens", "/responses/input_tokens")  # requests that count a prompt, so no model responds
+# What makes the programs that speak a form stop asking, where that is not REFUSED. Claude Code sends a call to /messages again at 400 and 422,
+# and Codex one to /responses at 403 and 422.
+STOPS = {"/messages": 403, "/responses": 400}
 LONGEST = 5_000_000  # bytes of an answer that is no stream, up to which its usage is read
 PAID, HELD, PASSED, FAILED, STOPPED, ALLOWED = "paid", "held", "passed", "failed", "stopped", "allowed"
 NONE = "No verification for this model yet"
 RAISE = "You can raise the limit in Guardrails."
 AWAY = ("models", "route", "preset")  # fields of a call with which the router could send it to another model or host
 NAMELESS = "This call names no model, so Guardrails cannot verify it."
+UNREAD = "OIV cannot read this call, so Guardrails cannot verify it."
 TAIL = "OIV held this call back, so you paid nothing for it. Open Guardrails in Open Inference Verifier, then write continue here."
+OFF = "OIV held this call back, so you paid nothing for it. Turn Guardrails off to send such calls without a verification."
 
 
 class Refused(Exception):
-    """A call that is not passed on. The message is what the program shows."""
+    """A call that is not passed on. The message is what the program shows, and it goes out with the status."""
+
+    def __init__(self, words: str, status: int = REFUSED):
+        super().__init__(words)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -125,6 +140,17 @@ def _short(model: str) -> str:
     return model.split("/")[-1]
 
 
+def _parted(model: str) -> tuple[str, str]:
+    """A model's name, and what a call adds to it after a colon or an at sign. The router can then serve it in another way."""
+    return re.match(r"([^:@]*)(.*)", model, re.DOTALL).groups()
+
+
+def _listed(says: dict | None) -> list[str]:
+    """The names in a call's list of models, which the router may try in turn."""
+    found = says.get("models") if says else None
+    return [name for name in (found if isinstance(found, list) else [found]) if isinstance(name, str) and name.strip()]
+
+
 def keyed(model: str) -> str:
     """What the gate keeps a model's state and its jobs under. Two makers can give a model the same short name."""
     return model.strip().lower()
@@ -158,6 +184,12 @@ def _guarded(model: str, kept) -> Guarded:
     made = kept.get("mechanisms") if isinstance(kept.get("mechanisms"), list) else []
     return Guarded(model, text("tag"), {tag: one for tag, one in ((tag, _standing(one)) for tag, one in seen.items()) if one}, text("held"),
                    kept.get("allowed") is True, tuple(m for m in made if isinstance(m, str)))
+
+
+def form_of(path: str) -> str:
+    """The form of a call by its address, with whatever stands under it, a slash too many or the version named twice. An address of no known form is its own."""
+    plain = re.sub(r"^(/v1)+(?=/)", "", re.sub(r"/+", "/", path)).rstrip("/")
+    return plain if plain in COUNTS else next((form for form in OTHERS if plain.startswith(form + "/")), plain)
 
 
 def refusal(words: str, status: int = REFUSED, again: bool = False) -> tuple[int, dict, bytes]:
@@ -197,18 +229,24 @@ class Reading:
             return
         if not isinstance(says, dict):
             return
+        inner = next((says[name] for name in ("response", "message") if isinstance(says.get(name), dict)), {})  # where the pieces of two other forms keep it
+        says = {**says, **inner}
         for name in ("id", "provider", "model"):
             if isinstance(says.get(name), str):
                 self.found[name] = says[name][:200]
         if isinstance(says.get("usage"), dict):
-            self.found["usage"] = says["usage"]
-        if isinstance(says.get("error"), dict):
-            self.trouble = str(says["error"].get("message") or "The router reported an error.")[:300]
+            self.found["usage"] = {**self.found.get("usage", {}), **says["usage"]}
+        error = says.get("error") if isinstance(says.get("error"), dict) else says if says.get("type") == "error" else None
+        if error is not None:
+            self.trouble = str(error.get("message") or "The router reported an error.")[:300]
 
     def receipt(self) -> dict:
         usage = self.found.get("usage") or {}
-        return {"generation": self.found.get("id"), "answered_by": self.found.get("provider"), "tokens_in": _number(usage.get("prompt_tokens")),
-                "tokens_out": _number(usage.get("completion_tokens")), "dollars": _number(usage.get("cost"))}
+        if _number(usage.get("input_tokens")) is not None:  # one form counts the part of a prompt that was kept from earlier calls by itself
+            usage = {"prompt_tokens": sum(_number(usage.get(name)) or 0 for name in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
+                     "completion_tokens": usage.get("output_tokens"), **usage}
+        return {"generation": self.found.get("id"), "answered_by": self.found.get("provider"),
+                "tokens_in": _number(usage.get("prompt_tokens")), "tokens_out": _number(usage.get("completion_tokens")), "dollars": _number(usage.get("cost"))}
 
 
 class Gate:
@@ -506,39 +544,65 @@ class Gate:
     # one call ---------------------------------------------------------------------------
     def admit(self, path: str, body: bytes, headers: dict[str, str]) -> Call:
         """Looks at a call before it goes out. Raises Refused for one that is held back."""
-        session = next((value for name, value in headers.items() if name.lower() == "x-opencode-session-id"), "")[:120]
-        says = None
-        if path == CALLS:
-            try:
-                says = json.loads(body)
-            except (ValueError, RecursionError):
-                says = None
-        model = says.get("model")[:200] if isinstance(says, dict) and isinstance(says.get("model"), str) else ""
-        if not self.on or not isinstance(says, dict):
+        named, form = {name.lower(): value for name, value in headers.items()}, form_of(path)
+        session = next((named[name] for name in SESSIONS if named.get(name)), "")[:120]
+        path = CALLS if form == CALLS else re.sub(r"^/+(?:v1/+)*", "/", path) if form in (*OTHERS, *COUNTS) else path
+        try:
+            says = json.loads(body) if body else None
+        except (ValueError, RecursionError):
+            says = None
+        says = says if isinstance(says, dict) else None
+        asked = says.get("model")[:200] if says and isinstance(says.get("model"), str) else ""
+        model = unpicked(asked)
+        base, more = _parted(model)
+
+        def hold(why: str, tail: str = ""):
+            self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
+            raise Refused(f"{why} {tail}".strip(), STOPS.get(form, REFUSED))
+
+        def as_it_came(**told) -> Call:
+            backup = self._backup(says, model)
+            if backup:
+                hold(f"This call can fall back to {_short(backup)}. OIV can verify that model only when a call names it alone.", OFF)
+            return Call(path, model, session, body=body, **told)
+
+        if form in COUNTS:
+            return Call(path, "", session, body=body)
+        known = form == CALLS or form in OTHERS
+        if not self.on or not body or (says == {} and form != CALLS) or not (known or model or _listed(says)):  # the last three are requests that are no calls
             return Call(path, model, session, body=body or None)
-        if not model.strip():
-            self.keep(Call(path, model, session), HELD, dollars=0.0, why=NAMELESS)
-            raise Refused(NAMELESS)
-        with self._lock:
-            if self.last != model:
-                self._set(last=model)
+        if says is None:
+            hold(UNREAD)
+        if not base:
+            hold(NAMELESS)
+        if form == CALLS:
+            with self._lock:
+                if self.last != model:
+                    self._set(last=model)
         chosen = self.choices(model)
         if not chosen:
             blocker = self.blocker(model)
+            if not blocker and more and self._guards(base):
+                if self.of(base).allowed:
+                    return as_it_came(let=True)
+                hold(f"This call adds {more} to the name of {_short(base)}, and OIV can verify {_short(base)} alone.", OFF)
             if not blocker:
-                return Call(path, model, session, body=body or None, why=NONE)
+                return as_it_came(why=NONE)
             if self.of(model).allowed:
-                return Call(path, model, session, body=body, let=True)
-            why = f"OIV cannot verify {_short(model)} now. {blocker}"
-            self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
-            raise Refused(f"{why} {TAIL}")
+                return as_it_came(let=True)
+            hold(f"OIV cannot verify {_short(model)} now. {blocker}", TAIL)
         with self._lock:
             state = self._fresh(model, chosen)
+        if form != CALLS:
+            if state.allowed:
+                return as_it_came(let=True)
+            hold(f"This program sends its calls to {form}, and OIV can verify {_short(model)} for calls to {CALLS} alone.", OFF)
         tools, key = bool(says.get("tools")), key_of(headers)
         if state.allowed:
+            call = as_it_came(tools=tools, let=True)
             if self.verifying(model) is None and not self._blocked(model, state, tools):
                 self._walk(model, key, tools)  # the call goes on in the meantime
-            return Call(path, model, session, body=body, tools=tools, let=True)
+            return call
         listing, why = self._in_use(model, state, tools), ""
         if listing is None:
             due = self._in_use(model, state, tools, counted=False)
@@ -551,14 +615,22 @@ class Gate:
                 state = self.of(model)
                 listing = self._in_use(model, state, tools)
         if listing is None:
-            why = why or state.held or self._none_passed(model, state, self.ladder(model, tools))
-            self.keep(Call(path, model, session), HELD, dollars=0.0, why=why)
-            raise Refused(f"{why} {TAIL}")
+            hold(why or state.held or self._none_passed(model, state, self.ladder(model, tools)), TAIL)
         call = Call(path, model, session, listing.tag, listing.host, report=state.hosts[listing.tag].report, tools=tools)
         already = says.get("provider") if isinstance(says.get("provider"), dict) else {}
+        says = {**says, "model": model}
         call.body = json.dumps({**{name: value for name, value in says.items() if name not in AWAY}, "provider": {**already, "only": [listing.tag], "allow_fallbacks": False}, "usage": {"include": True}},
                                ensure_ascii=False).encode("utf-8", "surrogatepass")
         return call
+
+    def _guards(self, model: str) -> bool:
+        """True for a model with a verification, also when that cannot run now."""
+        return bool(self.choices(model) or self.blocker(model))
+
+    def _backup(self, says: dict, model: str) -> str:
+        """Another model that the router may turn to for this call, where OIV holds unverified calls of that one. Or nothing."""
+        names = dict.fromkeys(one for name in map(unpicked, _listed(says)) for one in (name, _parted(name)[0]) if one and keyed(one) != keyed(model))
+        return next((name for name in names if self._guards(name) and not self.of(name).allowed), "")
 
     def open(self, call: Call, method: str, query: str, headers: dict[str, str]):
         """Sends a call to the router and gives back the answer as it comes. A router that cannot be reached is told as one."""
@@ -573,7 +645,7 @@ class Gate:
         `whole` is False when the program hung up, which it may do once it read the last line. `trouble` says why an
         answer broke off."""
         reading.end()
-        if call.path != CALLS:
+        if call.path != CALLS and not call.model:
             return
         found, trouble = reading.receipt(), trouble or reading.trouble
         state = FAILED if status >= 400 or trouble else ALLOWED if call.let else PASSED if not call.tag else PAID if whole or reading.done else STOPPED

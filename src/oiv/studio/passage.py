@@ -13,7 +13,7 @@ from typing import Callable
 import anyio
 from anyio import CapacityLimiter, create_task_group, to_thread
 
-from oiv.gate import CALLS, STOPPED, Gate, Reading, Refused, key_of, refusal
+from oiv.gate import CALLS, STOPPED, Gate, Reading, Refused, form_of, key_of, refusal
 from oiv.wire import WireError
 
 AT = "/v1"  # where the studio answers in the router's place
@@ -46,7 +46,7 @@ class Passage:
         headers = {name.decode("latin-1"): value.decode("latin-1") for name, value in scope["headers"]}
         if not self.ready():
             return await _say(send, *refusal(NOT_YET, 503, again=True))
-        if path == CALLS and not key_of(headers):
+        if form_of(path) == CALLS and not key_of(headers):
             return await _say(send, *refusal(NO_KEY, 401))
         connection = _Connection(receive)
         async with create_task_group() as group:
@@ -58,9 +58,9 @@ class Passage:
         try:
             call = await self._run(self.gate.admit, path, body, headers)
         except Refused as held:
-            return await _say(send, *refusal(str(held)))
+            return await _say(send, *refusal(str(held), held.status))
         if connection.gone:  # it left while the host was asked, so nobody waits for this answer
-            if path == CALLS:
+            if call.path == CALLS or call.model:
                 await self._run(lambda: self.gate.keep(call, STOPPED, dollars=0.0, why="The program hung up before OIV sent this call."))
             return
         try:

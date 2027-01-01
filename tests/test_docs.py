@@ -796,7 +796,9 @@ def test_the_proof_spec_says_what_the_program_for_flashprove_2_does_and_where_it
 def test_the_live_spec_says_what_the_gate_does_as_the_code_has_it():
     text = " ".join(doc("spec/live.md").split())
     listed = f"{', '.join(str(n) for n in gate.EVERY[:-1])} or {gate.EVERY[-1]}"
-    assert listed in text and "status 422" in text and "`x-should-retry: false`" in text
+    others = " and ".join(f"{status} at `{path}`" for path, status in gate.STOPS.items())
+    assert listed in text and "`x-should-retry: false`" in text and f"{gate.REFUSED} in the chat form, {others}" in text
+    assert f"the chat form at `{gate.CALLS}`" in text
     status, headers, body = gate.refusal(f"No host of model-x passed. {gate.TAIL}")
     assert status == 422 and headers["x-should-retry"] == "false"
     assert json.loads(body) in [json.loads(block) for block in fenced(doc("spec/live.md"), "json")]

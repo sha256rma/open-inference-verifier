@@ -392,3 +392,9 @@ def test_the_name_of_a_source_in_the_config(tmp_path):
     (tmp_path / "config.toml").write_text('[service]\nname = 5\n')
     with pytest.raises(ConfigError, match="name"):
         load_config(tmp_path / "config.toml")
+
+
+def test_a_name_that_only_picks_a_host_names_the_same_model():
+    from oiv.pipeline import _model
+    assert {_model(name) for name in ("vendor/model-x", "Vendor/Model-X:nitro", "model-x:floor ", "vendor/model-x:EXACTO")} == {"model-x"}
+    assert _model("vendor/model-x:free") == "model-x:free", "this one can be served in another way"

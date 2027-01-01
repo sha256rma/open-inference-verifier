@@ -49,8 +49,13 @@ def _stamp(path) -> str:
         return "absent"
 
 
+def unpicked(name: str) -> str:
+    """A model's name without an ending that only says how the router picks a host. What is left names the same model."""
+    return next((name.strip()[:-len(end)] for end in (":nitro", ":floor", ":exacto") if name.strip().lower().endswith(end)), name.strip())
+
+
 def _model(name: str | None) -> str:
-    return (name or "").split("/")[-1].strip().lower()
+    return unpicked((name or "").split("/")[-1]).lower()
 
 
 @dataclass(frozen=True)

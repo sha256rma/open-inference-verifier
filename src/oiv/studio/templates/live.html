@@ -61,7 +61,7 @@
       {{ press("connect", "Connect OpenCode", "", "bolt", "main") }}
       <p class="small soft">This adds a small plugin to {{ plugin }}. OIV leaves your own settings alone. Disconnect removes the folder.</p>
       {% endif %}
-      <details class="other"><summary>Another program</summary><p class="small soft">Give this address and your OpenRouter key to any program that accepts an OpenAI address.</p>{{ ui.copied(address, "Copy the address") }}</details>
+      <details class="other"><summary>Another program</summary><p class="small soft">Give this address and your OpenRouter key to any program that sends its calls in OpenAI's chat form. OIV refuses other forms for a model it can verify.</p>{{ ui.copied(address, "Copy the address") }}</details>
     </aside>
   </div>
   {% if tiles %}
