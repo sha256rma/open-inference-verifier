@@ -369,3 +369,31 @@ def test_what_a_coding_session_can_print_is_masked(secret):
 @pytest.mark.parametrize("plain", ["ghp_short", "AKIA is a prefix", "the hf_hub client", "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----"])
 def test_names_that_only_look_like_one_stay(plain):
     assert redact(plain) == plain
+
+
+# a key or a cookie in a header line of plain text -------------------------------------------
+@pytest.mark.parametrize("text, shown", [
+    ("x-api-key: 1234567890abcdef", f"x-api-key: {MASK}"),
+    ("api-key:1234567890abcdef", f"api-key:{MASK}"),
+    ("curl -H 'x-api-key: 1234567890abcdef' https://service.example/v1", f"curl -H 'x-api-key: {MASK}' https://service.example/v1"),
+    ('curl -H "X-Goog-Api-Key: 1234567890abcdef" https://service.example', f'curl -H "X-Goog-Api-Key: {MASK}" https://service.example'),
+    ("headers: { 'x-api-key': '1234567890abcdef', accept: '*/*' }", f"headers: {{ 'x-api-key': '{MASK}', accept: '*/*' }}"),
+    ("> Cookie: session=abc123; theme=dark\n> Accept: */*", f"> Cookie: {MASK}\n> Accept: */*"),
+    ("< Set-Cookie: id=a3fWa; Path=/; HttpOnly", f"< Set-Cookie: {MASK}"),
+    ("curl -H 'Cookie: session=abc123' https://service.example", f"curl -H 'Cookie: {MASK}' https://service.example"),
+])
+def test_a_key_or_a_cookie_in_a_header_line_is_masked(text, shown):
+    assert redact(text) == shown
+    assert redact(shown) == shown, "masking twice changes nothing more"
+
+
+@pytest.mark.parametrize("text", ["api-key: required", "Cookie: a small cake", "cookie: bake for 12 minutes", "send the x-api-key: header", "api-key: <your key here>",
+                                  "The cookie: 3 parts flour, 2 parts butter"])
+def test_prose_about_keys_and_cookies_stays_whole(text):
+    assert redact(text) == text
+
+
+def test_a_long_line_of_dashes_costs_little():
+    began = time.perf_counter()
+    redact("a-" * 200_000 + "api-key:" + " " * 200_000 + "cookie:" * 50_000)
+    assert time.perf_counter() - began < 2

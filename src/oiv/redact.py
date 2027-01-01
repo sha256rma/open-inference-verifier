@@ -48,6 +48,10 @@ _DECODER = json.JSONDecoder()
 # credentials, or credentials alone. A name in double quotes is JSON's way and is left to _PAIR.
 _HEADER = re.compile(
     r"""(authorization'?[ \t]*[:=][ \t]*["']?)(?:[a-z][a-z0-9_\-]*[ \t]+)?[^\s"',;&\\<>()\[\]{}]+""", re.IGNORECASE)
+# A key in a header line written out as text, under `api-key` or a longer name that ends so. A plain word after it is prose.
+_KEY = re.compile(r"""(?<![A-Za-z0-9_\-])((?:[a-z]+-)*api-key'?[ \t]*:[ \t]*["']?)([^\s"',;&\\<>()\[\]{}]{8,})""", re.IGNORECASE)
+# A cookie in such a line. Its pairs are masked up to the end of the line or the next quote.
+_COOKIE = re.compile(r"""(?<![A-Za-z0-9_\-])((?:set-)?cookie'?[ \t]*:[ \t]*["']?)[^\s=;,"'<>]+=[^\r\n"'<>]*""", re.IGNORECASE)
 # The user and password an address carries in front of its host.
 _USER = re.compile(r"(://)[^/?#\s\"'<>]*@")
 # A name=value pair as a query string, a cookie or a settings line writes it. The value is in
@@ -63,6 +67,10 @@ def _secret(name) -> bool:
 
 def _scheme(match: re.Match) -> str:
     return match[0] if _WORD.fullmatch(match[1]) else MASK
+
+
+def _key(match: re.Match) -> str:
+    return match[0] if _WORD.fullmatch(match[2]) else match[1] + MASK
 
 
 def _pair(match: re.Match) -> str:
@@ -120,8 +128,8 @@ def redact(value: Any, depth: int = DEPTH) -> Any:
     A secret is known by its shape, or by the name its value is kept under. The name counts
     in a structure and in text that holds JSON, so a structure can be redacted before or
     after it is written out as text. In text it also counts in a name=value pair. What
-    follows an authorization header is masked, and so are the user and password that an
-    address carries.
+    follows an authorization, a key or a cookie header is masked, and so are the user and
+    password that an address carries.
 
     A structure is read `depth` levels down, and JSON kept as text inside it counts as a
     level. Whatever is nested deeper is masked whole, so no input can use up the stack.
@@ -135,9 +143,15 @@ def redact(value: Any, depth: int = DEPTH) -> Any:
             text = _SCHEME.sub(_scheme, text)
         if '"' in text:
             text = _embedded(_PAIR.sub(_pair, text), depth)
-        # These three come after the JSON is read, so nothing they change can keep it from being read.
-        if (":" in text or "=" in text) and "authorization" in text.lower():
-            text = _HEADER.sub(r"\1" + MASK, text)
+        # These come after the JSON is read, so nothing they change can keep it from being read.
+        if ":" in text or "=" in text:
+            low = text.lower()
+            if "authorization" in low:
+                text = _HEADER.sub(r"\1" + MASK, text)
+            if "api-key" in low:
+                text = _KEY.sub(_key, text)
+            if "cookie" in low:
+                text = _COOKIE.sub(r"\1" + MASK, text)
         if "@" in text:
             text = _USER.sub(r"\1" + MASK + "@", text)
         if "=" in text:

@@ -363,14 +363,14 @@ these cases.
   nothing from elsewhere.
 - OIV masks secrets before it shows anything. It knows some by their shape. These are ecash
   tokens (`cashuA...`), private keys (`nsec1...` and blocks that say `PRIVATE KEY`) and API keys
-  (`sk-...`). Tokens of services that programmers use are others. They start with `gh`,
-  `github_pat_`, `AKIA`, `xox`, `AIza` or `hf_`. So are the credentials after `Bearer` or `Basic` or an `Authorization` header, and the user and password
-  inside an address. It knows others by their name, such as `token`, `api_key`,
-  `authorization`, `mnemonic` or `password`. The name counts at any depth, in text that holds
-  JSON and in a `name=value` pair. OIV masks a secret under a longer name, such as
-  `service_token`, only when its value has one of those shapes. The same goes for a secret
-  after such a name in a header line of plain text. OIV leaves out token probabilities that
-  spell out masked text.
+  (`sk-...`). It also knows the tokens of services that programmers use, which start with `gh`,
+  `github_pat_`, `AKIA`, `xox`, `AIza` or `hf_`. It masks the credentials after `Bearer`, `Basic`
+  or an `Authorization` header, and the user and password inside an address.
+- It knows other secrets by their name, such as `token`, `api_key`, `authorization`, `mnemonic`
+  or `password`. The name counts at any depth, in text that holds JSON and in a `name=value`
+  pair. In a header line of plain text it also counts for cookies and for names that end in
+  `api-key`. OIV masks a secret under any other name, such as `service_token`, only when its
+  value has one of those shapes. OIV leaves out token probabilities that spell out masked text.
 - Connecting OpenCode writes one folder, `plugins/oiv` in OpenCode's config folder. It holds
   the plugin, the studio's address and a secret that the plugin and the studio share. Only the
   owner can read either copy. OIV never sends or shows it, and disconnecting removes both.
