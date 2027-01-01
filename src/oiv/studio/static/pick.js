@@ -10,30 +10,20 @@
 
   function each(list, run) { Array.prototype.forEach.call(list, run); }
 
-  function Page(board) {
-    var tray = board.querySelector("[data-tray]");
-    this.board = board; this.tray = tray; this.roll = board.querySelector("[data-roll]"); this.closer = board.querySelector("[data-closer]");
-    this.frames = Array.from(tray.querySelectorAll("[data-frame]")); this.least = +tray.dataset.least; this.most = +tray.dataset.most;
-    this.key = "oiv-samples:" + tray.dataset.session;
-    this.shots = {}; this.held = []; this.filled = this.frames.map(function () { return null; });
-    var self = this, kept = {};
-    each(board.querySelectorAll(".shot"), function (tile) { self.shots[tile.dataset.id] = tile; });
-    try { kept = JSON.parse(window.sessionStorage.getItem(this.key) || "{}"); } catch (error) { /* nothing was kept */ }
-    each(kept.filled || [], function (id, at) { if (self.shots[id] && self.frames[at] && self.fits(id, at)) { self.filled[at] = id; self.held.push(id); } });
-    each(kept.held || [], function (id) { if (self.shots[id] && self.held.indexOf(id) < 0) { self.held.push(id); self.seat(id, []); } });
-    each(board.querySelectorAll("[data-onlys]"), function (one) { one.hidden = false; });
-    this.draw();
+  // What stands where. `frames` names the kind each frame needs, and `fits` tells the kinds a sample can fill. It knows nothing of the page.
+  function Tray(frames, fits, most) {
+    this.frames = frames; this.fits = fits; this.most = most; this.held = [];
+    this.filled = frames.map(function () { return null; });
   }
 
-  Page.prototype.fits = function (id, frame) {
-    var kind = this.frames[frame].dataset.frame;
-    return kind === "any" || this.shots[id].dataset.fits.split(" ").indexOf(kind) >= 0;
-  };
+  Tray.prototype.takes = function (id, at) { return this.frames[at] === "any" || this.fits(id).indexOf(this.frames[at]) >= 0; };
+  Tray.prototype.left = function () { var filled = this.filled; return this.held.filter(function (id) { return filled.indexOf(id) < 0; }); };
+  Tray.prototype.ready = function () { return this.filled.indexOf(null) < 0 && this.held.length <= this.most; };
 
   // Finds a frame for a sample, the hardest to fill first. Where each that fits is taken, a sample in one of them moves over.
-  Page.prototype.seat = function (id, tried) {
-    var self = this, mine = this.frames.map(function (_, at) { return at; }).filter(function (at) { return self.fits(id, at) && tried.indexOf(at) < 0; });
-    mine.sort(function (a, b) { return SCARCE.indexOf(self.frames[a].dataset.frame) - SCARCE.indexOf(self.frames[b].dataset.frame) || a - b; });
+  Tray.prototype.seat = function (id, tried) {
+    var self = this, mine = this.frames.map(function (_, at) { return at; }).filter(function (at) { return self.takes(id, at) && tried.indexOf(at) < 0; });
+    mine.sort(function (a, b) { return SCARCE.indexOf(self.frames[a]) - SCARCE.indexOf(self.frames[b]) || a - b; });
     var free = mine.filter(function (at) { return self.filled[at] === null; });
     if (free.length) { this.filled[free[0]] = id; return true; }
     return mine.some(function (at) {
@@ -45,9 +35,52 @@
     });
   };
 
+  // Takes a sample in, at a frame somebody dropped it on or wherever it fits. False when the tray holds the most it can.
+  Tray.prototype.add = function (id, at) {
+    if (this.held.indexOf(id) < 0) {
+      if (this.held.length >= this.most) { return false; }
+      this.held.push(id);
+    }
+    if (at === undefined || !this.takes(id, at) || this.filled[at] !== null) {
+      // the one that stood in a full frame goes under the frames when nothing else can be done
+      if (this.filled.indexOf(id) < 0 && !this.seat(id, []) && at !== undefined && this.takes(id, at)) { this.filled[at] = id; }
+    } else {
+      if (this.filled.indexOf(id) >= 0) { this.filled[this.filled.indexOf(id)] = null; }
+      this.filled[at] = id;
+      this.settle();
+    }
+    return true;
+  };
+
+  Tray.prototype.remove = function (id) {
+    var at = this.filled.indexOf(id);
+    this.held = this.held.filter(function (one) { return one !== id; });
+    if (at >= 0) { this.filled[at] = null; }
+    this.settle();
+  };
+
+  // A sample from under the frames takes a place that came free.
+  Tray.prototype.settle = function () { var self = this; each(this.left(), function (id) { self.seat(id, []); }); };
+
+  function Page(board) {
+    var tray = board.querySelector("[data-tray]");
+    this.board = board; this.tray = tray; this.roll = board.querySelector("[data-roll]"); this.closer = board.querySelector("[data-closer]");
+    this.frames = Array.from(tray.querySelectorAll("[data-frame]")); this.least = +tray.dataset.least; this.most = +tray.dataset.most;
+    this.key = "oiv-samples:" + tray.dataset.session;
+    this.shots = {};
+    var self = this, kept = {};
+    each(board.querySelectorAll(".shot"), function (shot) { self.shots[shot.dataset.id] = shot; });
+    this.set = new Tray(this.frames.map(function (frame) { return frame.dataset.frame; }), function (id) { return self.shots[id].dataset.fits.split(" "); }, this.most);
+    try { kept = JSON.parse(window.sessionStorage.getItem(this.key) || "{}"); } catch (error) { /* nothing was kept */ }
+    each(kept.filled || [], function (id, at) { if (self.shots[id] && at < self.frames.length) { self.set.add(id, at); } });
+    each(kept.held || [], function (id) { if (self.shots[id]) { self.set.add(id); } });
+    each(board.querySelectorAll("[data-onlys]"), function (one) { one.hidden = false; });
+    this.draw();
+  }
+
   Page.prototype.draw = function () {
-    var self = this, filled = this.filled, left = this.held.filter(function (id) { return filled.indexOf(id) < 0; });
-    var full = filled.filter(Boolean).length, ready = full === this.frames.length && this.held.length <= this.most, missing = this.frames.length - full;
+    var self = this, held = this.set.held, filled = this.set.filled, left = this.set.left();
+    var full = filled.filter(Boolean).length, ready = this.set.ready(), missing = this.frames.length - full;
     this.frames.forEach(function (frame, at) {
       var id = filled[at], old = frame.querySelector(".frame-held");
       if (old && old.dataset.id === id) { return; }
@@ -62,16 +95,16 @@
     list.textContent = "";
     left.forEach(function (id) { var one = document.createElement("li"); one.draggable = true; one.dataset.id = id; one.appendChild(self.print(id, "")); list.appendChild(one); });
     Object.keys(this.shots).forEach(function (id) {
-      var is = self.held.indexOf(id) >= 0;
+      var is = held.indexOf(id) >= 0;
       self.shots[id].classList.toggle("in-tray", is);
       self.shots[id].querySelector(".shot-pick input").checked = is;
     });
     each(this.tray.querySelectorAll("[data-ticks] i"), function (tick, at) { tick.classList.toggle("on", at < full); });
-    this.tray.querySelector("[data-count]").textContent = this.held.length > this.least && ready ? this.held.length + " of up to " + this.most : full + " of " + this.least;
+    this.tray.querySelector("[data-count]").textContent = held.length > this.least && ready ? held.length + " of up to " + this.most : full + " of " + this.least;
     this.tray.querySelector("[data-go]").disabled = !ready;
     var said = this.tray.querySelector("[data-said]");
     if (said) { said.textContent = ready ? "Ready. Every frame has its sample." : full ? missing + (missing === 1 ? " frame" : " frames") + " to go." : "Drag samples into the frames, or press their plus."; }
-    try { window.sessionStorage.setItem(this.key, JSON.stringify({ held: this.held, filled: this.filled })); } catch (error) { /* the picks last as long as the page then */ }
+    try { window.sessionStorage.setItem(this.key, JSON.stringify({ held: held, filled: filled })); } catch (error) { /* the picks last as long as the page then */ }
   };
 
   // A small picture of a sample with its name and a way to take it out again.
@@ -95,33 +128,21 @@
     return made.documentElement;
   };
 
+  Page.prototype.has = function (id) { return this.set.held.indexOf(id) >= 0; };
+
   Page.prototype.add = function (id, frame) {
     if (!this.shots[id]) { return; }
-    var already = this.held.indexOf(id) >= 0;
-    if (!already && this.held.length >= this.most) {
+    var already = this.has(id), from = this.shots[id].getBoundingClientRect();
+    if (!this.set.add(id, frame)) {
       this.tray.querySelector("[data-said]").textContent = this.most + " samples is the most.";
       this.shots[id].querySelector(".shot-pick input").checked = false;
       return;
-    }
-    var from = this.shots[id].getBoundingClientRect();
-    if (!already) { this.held.push(id); }
-    if (frame === undefined || this.filled[frame] !== null) {
-      if (this.filled.indexOf(id) < 0 && !this.seat(id, []) && frame !== undefined) { this.filled[frame] = id; }  // the one that stood there goes under the frames
-    } else {
-      if (this.filled.indexOf(id) >= 0) { this.filled[this.filled.indexOf(id)] = null; }
-      this.filled[frame] = id;
     }
     this.draw();
     if (!already) { this.fly(id, from); }
   };
 
-  Page.prototype.remove = function (id) {
-    var self = this, at = this.filled.indexOf(id);
-    this.held = this.held.filter(function (one) { return one !== id; });
-    if (at >= 0) { this.filled[at] = null; }
-    each(this.held, function (one) { if (self.filled.indexOf(one) < 0) { self.seat(one, []); } });  // one from under the frames can take the place
-    this.draw();
-  };
+  Page.prototype.remove = function (id) { this.set.remove(id); this.draw(); };
 
   // The picture travels from the roll to its frame, so the eye sees where it went.
   Page.prototype.fly = function (id, from) {
@@ -151,7 +172,7 @@
       if (answer.ok) { each(Array.from(new DOMParser().parseFromString(text, "text/html").body.childNodes), function (node) { closer.appendChild(document.importNode(node, true)); }); }
       else { closer.textContent = text; }
       var pick = closer.querySelector("[data-pick]");
-      if (pick && self.held.indexOf(pick.dataset.pick) >= 0) { pick.textContent = "Take it out"; }
+      if (pick && self.has(pick.dataset.pick)) { pick.textContent = "Take it out"; }
       if (!closer.open) { closer.showModal(); }
     }); }).catch(function () { window.location.reload(); });
   };
@@ -160,7 +181,7 @@
   function carry(id) {
     carried = id;
     page.board.classList.toggle("carrying", !!id);
-    page.frames.forEach(function (frame, at) { frame.classList.toggle("takes", !!id && page.fits(id, at)); frame.classList.remove("over"); });
+    page.frames.forEach(function (frame, at) { frame.classList.toggle("takes", !!id && page.set.takes(id, at)); frame.classList.remove("over"); });
   }
 
   document.addEventListener("dragstart", function (event) {
@@ -180,10 +201,10 @@
   document.addEventListener("dragover", function (event) {
     if (!carried) { return; }
     var tray = event.target.closest && event.target.closest("[data-tray]"), roll = event.target.closest && event.target.closest("[data-roll]");
-    if (!tray && !(roll && page.held.indexOf(carried) >= 0)) { return; }
+    if (!tray && !(roll && page.has(carried))) { return; }
     event.preventDefault();
     var over = event.target.closest("[data-frame]");
-    page.frames.forEach(function (frame, at) { frame.classList.toggle("over", frame === over && page.fits(carried, at)); });
+    page.frames.forEach(function (frame, at) { frame.classList.toggle("over", frame === over && page.set.takes(carried, at)); });
   });
 
   document.addEventListener("drop", function (event) {
@@ -191,7 +212,7 @@
     event.preventDefault();
     var id = carried, over = event.target.closest("[data-frame]"), at = page.frames.indexOf(over);
     carry(null);
-    if (event.target.closest("[data-tray]")) { page.add(id, at >= 0 && page.fits(id, at) ? at : undefined); } else { page.remove(id); }
+    if (event.target.closest("[data-tray]")) { page.add(id, at >= 0 && page.set.takes(id, at) ? at : undefined); } else { page.remove(id); }
   });
 
   document.addEventListener("dragend", function () {
@@ -209,7 +230,7 @@
     if (!page || !event.target.closest) { return; }
     var out = event.target.closest("[data-out]"), look = event.target.closest("[data-look]"), only = event.target.closest("[data-only]"), pick = event.target.closest("[data-pick]");
     if (out) { page.remove(out.dataset.out); }
-    else if (pick) { if (page.held.indexOf(pick.dataset.pick) >= 0) { page.remove(pick.dataset.pick); } else { page.add(pick.dataset.pick); } page.closer.close(); }
+    else if (pick) { if (page.has(pick.dataset.pick)) { page.remove(pick.dataset.pick); } else { page.add(pick.dataset.pick); } page.closer.close(); }
     else if (look) { page.look(look.dataset.look); }
     else if (only && only.nodeName === "BUTTON") { page.only(only.dataset.only); }
     else if (event.target.closest("[data-close]") || event.target === page.closer) { page.closer.close(); }
@@ -225,5 +246,6 @@
     page = board && board.querySelector("[data-tray]") ? new Page(board) : null;
   }
   document.addEventListener("oiv:shown", start);
+  window.oivTray = Tray;  // for its tests
   start();
 })();

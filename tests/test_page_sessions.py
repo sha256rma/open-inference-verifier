@@ -1,7 +1,12 @@
 """The Sessions page: cards, the coding box, what the model did as samples, and the tray with ten frames."""
 import html
+import json
+import random
 import re
-import time
+import shutil
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -194,3 +199,47 @@ def test_another_site_cannot_send_samples(world):
     picked = list(shots(page(client, f"/sessions/{ids['ses_bake']}")))
     answer = client.post(f"/sessions/{ids['ses_bake']}/authenticate", data={"sample": picked}, headers={"origin": "https://elsewhere.example"})
     assert answer.status_code == 403 and Sets(client.app.state.studio.home).all() == []
+
+
+# the tray as the script works it -----------------------------------------------------------------------
+NODE, HERE = shutil.which("node"), Path(__file__).resolve().parent
+
+
+def works(*cases):
+    """What the tray holds after each step of each case: {frames, samples, most, steps}."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    done = subprocess.run([NODE, str(HERE / "pick_driver.mjs"), str(HERE.parent / "src/oiv/studio/static/pick.js"), json.dumps(cases)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_the_script_fills_as_many_frames_as_the_server_would():
+    """Samples come one by one in any order, and some go again. The button opens exactly when the server would take them."""
+    chance, cases, made = random.Random(7), [], []
+    kinds = [("tool",), ("after-edit", "tool"), ("after-error", "tool"), ("code", "tool"), ("after-edit", "code", "tool"), ("long",), ("after-edit", "long"), ("after-error", "short"), ("short",), ("thinking",)]
+    for _ in range(60):
+        held = {f"s{at}": chance.choice(kinds) for at in range(chance.randint(8, 30))}
+        ones = [SimpleNamespace(id=id, fits=fits) for id, fits in held.items()]
+        wanted, order = samples.frames(ones), chance.sample(list(held), len(held))
+        steps = [["add", id, None] for id in order]
+        steps += [["remove", id, None] for id in chance.sample(order, 3)] + [["add", order[0], None]]
+        cases.append({"frames": wanted, "samples": held, "most": samples.MOST, "steps": steps})
+        made.append((wanted, {one.id: one for one in ones}))
+    for case, (wanted, ones), shown in zip(cases, made, works(*cases)):
+        for step in shown:
+            there = samples.place([ones[id] for id in step["held"]], wanted)
+            assert sum(one is not None for one in step["filled"]) == sum(one is not None for one in there), (case, step)
+            assert step["ready"] == (None not in there)
+            assert sorted([*filter(None, step["filled"]), *step["left"]]) == sorted(step["held"]), "every sample stands in one place"
+            assert all(kind == "any" or kind in ones[id].fits for kind, id in zip(wanted, step["filled"]) if id)
+
+
+def test_a_sample_goes_to_the_frame_it_is_dropped_on():
+    held = {"a": ["tool"], "b": ["tool"], "c": ["tool"], "d": ["long"]}
+    ((first, second, third, wrong, gone),) = works({"frames": ["tool", "tool", "long"], "samples": held, "most": 3, "steps": [["add", "a", 1], ["add", "b", 1], ["add", "c", 1], ["add", "d", 0], ["remove", "c", None]]})
+    assert first["filled"] == [None, "a", None]
+    assert second["filled"] == ["b", "a", None], "the frame is taken, and another one fits"
+    assert third["filled"] == ["b", "c", None] and third["left"] == ["a"], "no other one fits, so the sample that stood there makes room"
+    assert wrong["went"] is False and wrong["held"] == ["a", "b", "c"], "the tray holds the most it can"
+    assert gone["filled"] == ["b", "a", None], "one from under the frames takes the free place"
